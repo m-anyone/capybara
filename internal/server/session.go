@@ -1,0 +1,107 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"capybara/internal/openwrt"
+)
+
+const (
+	cookieName  = "capybara_session"
+	sessionPath = "/api/session"
+)
+
+func cookie(w http.ResponseWriter, r *http.Request, id string, age int) {
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: id, Path: sessionPath, HttpOnly: true,
+		MaxAge: age, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil})
+}
+
+func respond(w http.ResponseWriter, info openwrt.System) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		User   string         `json:"user"`
+		System openwrt.System `json:"system"`
+	}{"root", info})
+}
+
+func failure(w http.ResponseWriter, err error) {
+	if errors.Is(err, openwrt.ErrUnauthorized) {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	w.WriteHeader(http.StatusServiceUnavailable)
+}
+
+func sessionID(r *http.Request) string {
+	if c, err := r.Cookie(cookieName); err == nil {
+		return c.Value
+	}
+	return ""
+}
+
+func (a *api) handle(w http.ResponseWriter, r *http.Request) {
+	if (r.Method == http.MethodPost || r.Method == http.MethodDelete) && !allowWrite(w, r) {
+		return
+	}
+	id := sessionID(r)
+	switch r.Method {
+	case http.MethodPost:
+		a.login(w, r, id)
+	case http.MethodGet:
+		if a.authorized(w, r, id) {
+			a.status(w, r)
+		}
+	case http.MethodDelete:
+		if err := a.db.Revoke(r.Context(), id); err != nil {
+			failure(w, err)
+			return
+		}
+		cookie(w, r, "", -1)
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		w.Header().Set("Allow", "GET, POST, DELETE")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
+// 读取和写入都要核对持久会话及当前 root 账号的凭据版本.
+func (a *api) authorized(w http.ResponseWriter, r *http.Request, id string) bool {
+	if id == "" {
+		w.WriteHeader(http.StatusUnauthorized)
+		return false
+	}
+	version, err := a.router.AccountVersion()
+	if err != nil {
+		if errors.Is(err, openwrt.ErrUnauthorized) {
+			if e := a.db.Revoke(r.Context(), id); e != nil {
+				failure(w, e)
+				return false
+			}
+			cookie(w, r, "", -1)
+		}
+		failure(w, err)
+		return false
+	}
+	valid, err := a.db.Valid(r.Context(), id, version)
+	if err != nil {
+		failure(w, err)
+		return false
+	}
+	if !valid {
+		cookie(w, r, "", -1)
+		w.WriteHeader(http.StatusUnauthorized)
+		return false
+	}
+	return true
+}
+
+func (a *api) status(w http.ResponseWriter, r *http.Request) {
+	info, err := a.router.Status(r.Context())
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	respond(w, info)
+}

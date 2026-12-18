@@ -1,0 +1,103 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+
+	"capybara/internal/openwrt"
+	"capybara/internal/store"
+)
+
+type configPreview struct {
+	Hostname          string           `json:"hostname"`
+	Timezone          string           `json:"timezone"`
+	Hosts             int              `json:"hosts"`
+	DeviceNotes       int              `json:"deviceNotes"`
+	SessionTTLSeconds int64            `json:"sessionTTLSeconds"`
+	MaxSessions       int              `json:"maxSessions"`
+	RebootPlan        store.RebootPlan `json:"rebootPlan"`
+}
+
+func (a *api) snapshot(ctx context.Context, zone string) (backupConfig, error) {
+	status, err := a.router.Status(ctx)
+	if err != nil {
+		return backupConfig{}, err
+	}
+	hosts, err := a.router.Hosts(ctx)
+	if err != nil {
+		return backupConfig{}, err
+	}
+	if hosts == nil {
+		hosts = []openwrt.Host{}
+	}
+	app, err := a.db.ExportConfig(ctx)
+	if err != nil {
+		return backupConfig{}, err
+	}
+	return backupConfig{Format: backupFormat, Version: backupVersion, Hostname: status.Hostname, Timezone: zone, Hosts: hosts, App: app}, nil
+}
+
+func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) {
+	ctx := r.Context()
+	var next backupConfig
+	var err error
+	if r.Method != http.MethodGet {
+		next, err = parseBackup(data)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+	}
+	zones, err := a.router.Timezones(ctx)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	if r.Method != http.MethodGet && next.Timezone != zones.Current && !slices.Contains(zones.Zones, next.Timezone) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		return
+	}
+	if r.Method == http.MethodPost {
+		preview(w, configPreview{
+			Hostname: next.Hostname, Timezone: next.Timezone, Hosts: len(next.Hosts), DeviceNotes: len(next.App.DeviceNotes),
+			SessionTTLSeconds: next.App.SessionTTLSeconds, MaxSessions: next.App.MaxSessions, RebootPlan: next.App.RebootPlan,
+		})
+		return
+	}
+	current, err := a.snapshot(ctx, zones.Current)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	if r.Method == http.MethodGet {
+		data, err := json.Marshal(current)
+		if len(data) > maxBackupBytes {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
+		}
+		// 导出前走一次相同的格式校验, 避免提供无法导入的文件.
+		if _, invalid := parseBackup(data); err != nil || invalid != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		download(w, "capybara.json", "application/json", data)
+		return
+	}
+
+	err = a.restoreConfig(ctx, current, next)
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, errRollback):
+		w.WriteHeader(http.StatusInternalServerError)
+	case errors.Is(err, openwrt.ErrHostConflict):
+		w.WriteHeader(http.StatusConflict)
+	case errors.Is(err, openwrt.ErrInvalidTimezone):
+		w.WriteHeader(http.StatusUnprocessableEntity)
+	default:
+		failure(w, err)
+	}
+}

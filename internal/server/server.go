@@ -1,0 +1,105 @@
+package server
+
+import (
+	"context"
+	"io/fs"
+	"net/http"
+	"sync"
+	"time"
+
+	"capybara/internal/openwrt"
+	"capybara/internal/reboot"
+	"capybara/internal/store"
+	"capybara/internal/traffic"
+)
+
+type router interface {
+	traffic.Source
+	FirmwareIdentity(context.Context) (openwrt.FirmwareIdentity, error)
+	BackupFiles(context.Context) ([]string, error)
+	BackupOpenWrt(context.Context) ([]byte, error)
+	RestoreOpenWrt(context.Context, []byte) error
+	SetupTraffic(context.Context) error
+	Authenticate(context.Context, string) ([32]byte, error)
+	AccountVersion() ([32]byte, error)
+	Status(context.Context) (openwrt.System, error)
+	SetHostname(context.Context, string) error
+	Reboot(context.Context) error
+	BootInfo(context.Context) (openwrt.BootInfo, error)
+	Timezones(context.Context) (openwrt.Timezones, error)
+	SetTimezone(context.Context, string) error
+	Devices(context.Context) ([]openwrt.Device, error)
+	DeviceLimits(context.Context) (openwrt.LimitConfig, error)
+	RefreshDeviceLimits(context.Context) error
+	SetDeviceLimit(context.Context, openwrt.DeviceLimit) error
+	WiFi(context.Context) (openwrt.WiFiConfig, error)
+	AddWiFi(context.Context, openwrt.WiFiInput) error
+	EditWiFi(context.Context, openwrt.WiFiRef, string, string) error
+	SetWiFiAccess(context.Context, openwrt.WiFiRef, bool, *bool, *bool) error
+	SetWiFiBands(context.Context, openwrt.WiFiRef, []string) error
+	SetWiFiEnabled(context.Context, openwrt.WiFiRef, bool) error
+	DeleteWiFi(context.Context, openwrt.WiFiRef) error
+	Hosts(context.Context) ([]openwrt.Host, error)
+	SetHosts(context.Context, []openwrt.Host) error
+}
+
+type api struct {
+	http.Handler
+	traffic   traffic.History
+	setup     trafficTask
+	router    router
+	db        *store.Store
+	state     state
+	manual    rebootGuard
+	migration sync.RWMutex
+}
+
+type Handler interface {
+	http.Handler
+	WaitForSetup()
+	RunRebootPlan(context.Context)
+	RunDeviceLimits(context.Context)
+}
+
+func (a *api) RunRebootPlan(ctx context.Context) {
+	reboot.Run(ctx, a.db, a.router, a.migration.RLocker())
+}
+
+func New(client router, web fs.FS, db *store.Store) Handler {
+	a := &api{router: client, db: db, state: state{attempts: make(map[string][]time.Time)}}
+	mux := http.NewServeMux()
+	origin := http.NewCrossOriginProtection()
+	mux.Handle(sessionPath, origin.Handler(http.HandlerFunc(a.handle)))
+	mux.Handle(sessionPath+"/hostname", origin.Handler(a.setting(a.hostname)))
+	mux.Handle(sessionPath+"/reboot", origin.Handler(a.setting(a.reboot)))
+	mux.Handle(sessionPath+"/reboot-plan", origin.Handler(a.setting(a.rebootPlan)))
+	mux.Handle(sessionPath+"/power-history", origin.Handler(http.HandlerFunc(a.powerHistory)))
+	mux.Handle(sessionPath+"/timezone", origin.Handler(a.setting(a.timezone)))
+	mux.Handle(sessionPath+"/hosts", origin.Handler(a.setting(a.hosts)))
+	mux.Handle(sessionPath+"/devices", origin.Handler(a.setting(a.devices)))
+	mux.Handle(sessionPath+"/device-limits", origin.Handler(a.setting(a.deviceLimits)))
+	mux.Handle(sessionPath+"/wifi", origin.Handler(a.setting(a.wifi)))
+	mux.Handle(sessionPath+"/device-traffic", origin.Handler(http.HandlerFunc(a.deviceTraffic)))
+	mux.Handle(sessionPath+"/speed", origin.Handler(a.speed()))
+	mux.Handle(sessionPath+"/traffic-setup", origin.Handler(http.HandlerFunc(a.trafficSetup)))
+	mux.Handle(sessionPath+"/config", origin.Handler(a.transfer(false)))
+	mux.Handle(sessionPath+"/openwrt-backup", origin.Handler(a.transfer(true)))
+	mux.HandleFunc("/api/", http.NotFound)
+	files := http.FileServerFS(web)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+	a.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Cache-Control", "no-store")
+		mux.ServeHTTP(w, r)
+	})
+	return a
+}
