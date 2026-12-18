@@ -1,0 +1,26 @@
+#!/bin/sh /etc/rc.common
+
+START=95
+STOP=10
+USE_PROCD=1
+
+start_service() {
+    # 服务在前台监听 8080, 以 root 身份管理系统配置.
+    procd_open_instance
+    procd_set_param command /usr/bin/capybara
+    procd_set_param user root
+    procd_set_param group root
+    # 进程退出后等待 5 秒重启, 连续短时退出时限制重试次数.
+    procd_set_param respawn 3600 5 5
+    # 给已由用户发起的包管理任务留出收尾时间.
+    procd_set_param term_timeout 190
+    procd_set_param stdout 1
+    procd_set_param stderr 1
+    procd_close_instance
+}
+
+# OpenWrt 执行关机流程时调用 shutdown. 日常更新服务使用单独的 restart 流程.
+shutdown() {
+    /usr/bin/capybara record-shutdown || logger -t capybara "Failed to record shutdown"
+    stop
+}
