@@ -1,0 +1,185 @@
+import type { Host } from "./hosts";
+import type { DeviceLimit } from "./limits";
+import type { RebootPlan } from "./reboot";
+import type { WiFiInput, WiFiRef } from "./wifi";
+
+export interface NetworkInterface {
+  up: boolean;
+  address: string;
+  protocol: string;
+  device: string;
+  uptime: number;
+}
+
+export interface Session {
+  user: "root";
+  system: {
+    hostname: string;
+    model: string;
+    version: string;
+    kernel: string;
+    target: string;
+    uptime: number;
+    // 依次为 1, 5, 15 分钟平均负载, null 表示设备未上报.
+    load: number[] | null;
+    memoryTotal: number;
+    memoryFree: number;
+    memoryAvailable: number;
+    lan: NetworkInterface;
+    wan: NetworkInterface;
+  };
+}
+
+type Action = "session" | "hostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
+  | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup"
+  | "config" | "importConfig" | "openwrt" | "wifi" | "limits";
+type Endpoint = "/api/session" | "/api/session/hostname" | "/api/session/reboot-plan"
+  | "/api/session/reboot" | "/api/session/timezone" | "/api/session/hosts" | "/api/session/power-history"
+  | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup"
+  | "/api/session/config" | "/api/session/openwrt-backup" | "/api/session/wifi" | "/api/session/device-limits";
+type WiFiAccess = { internet: boolean; lan: boolean; admin: boolean };
+type WiFiBody = (Omit<WiFiInput, "radio" | "secondary"> & WiFiAccess & { radio: string | string[] })
+  | WiFiRef | (WiFiRef & WiFiAccess) | (WiFiRef & { radios: string[] }) | (WiFiRef & { enabled: boolean })
+  | (WiFiRef & { newSSID: string; password?: string });
+
+// 操作相关提示优先于通用提示, 所有错误均使用本地文案.
+const hostErrors = { 400: "主机记录无效, 请检查域名和 IP 地址", 409: "域名与已有 DNS 记录冲突" };
+const configErrors = {
+  0: "配置响应格式异常, 请稍后重试",
+  400: "配置文件内容无效或版本不受支持",
+  409: "路由器已有同名 DNS 记录, 请处理冲突后重试",
+  413: "配置文件过大, 最大支持 4 MiB",
+  422: "当前路由器不支持配置文件中的时区",
+  503: "暂时无法执行配置迁移, 请稍后重试",
+};
+const errors: Record<Action, Partial<Record<number, string>>> = {
+  session: {
+    401: "密码错误, 请重新输入",
+    429: "登录尝试过于频繁, 请稍后再试",
+    503: "暂时无法连接 OpenWrt, 请稍后重试",
+  },
+  hostname: { 400: "名称格式无效", 503: "保存失败, 请稍后重试" },
+  reboot: { 400: "重启计划无效" },
+  rebootNow: { 429: "已收到重启请求, 请稍后查看路由器状态", 503: "重启请求失败, 请稍后重试" },
+  power: { 503: "开关机记录加载失败, 请稍后重试" },
+  timezone: { 400: "时区无效", 503: "时区加载失败, 请稍后重试" },
+  saveTimezone: { 400: "时区无效", 503: "时区保存失败, 请稍后重试" },
+  hosts: { ...hostErrors, 503: "主机记录加载失败, 请稍后重试" },
+  saveHosts: { ...hostErrors, 503: "主机记录保存失败, 请稍后重试" },
+  devices: { 503: "连接设备加载失败, 请稍后重试" },
+  limits: {
+    0: "设备限速数据格式异常, 请稍后重试",
+    400: "MAC 地址或限速值无效",
+    424: "当前系统或局域网配置缺少 nftables 限速支持",
+    503: "设备限速暂时不可用, 请稍后重试",
+  },
+  wifi: {
+    0: "WiFi 配置响应格式异常, 请稍后重试",
+    400: "WiFi 配置无效, 请检查后重试",
+    409: "WiFi 配置冲突, 请检查同名网络, 无线设备状态或局域网配置",
+    422: "有 WiFi 仍与有线 LAN 共用网段, 请先为这些 WiFi 启用独立网段",
+    500: "WiFi 配置回滚失败, 请通过有线 LAN 在 LuCI 中核对无线和防火墙设置",
+    503: "WiFi 操作暂时失败, 请稍后重试",
+  },
+  saveDeviceNote: { 400: "MAC 地址或备注无效", 503: "设备备注保存失败, 请稍后重试" },
+  traffic: {
+    0: "设备流量数据格式异常, 请稍后重试",
+    400: "MAC 地址无效",
+    409: "请将 nlbwmon 设置为按天统计",
+    424: "路由器尚未安装 nlbwmon",
+    502: "nlbwmon 服务未运行",
+    503: "设备流量加载失败, 请稍后重试",
+  },
+  trafficSetup: {
+    0: "流量统计设置状态异常, 请稍后重试",
+    503: "流量统计设置暂时不可用, 请稍后重试",
+  },
+  config: configErrors,
+  importConfig: { ...configErrors, 500: "部分配置回滚失败, 请检查系统配置" },
+  openwrt: {
+    0: "OpenWrt 备份响应格式异常, 请稍后重试",
+    400: "OpenWrt 备份文件无效",
+    409: "备份中的设备型号, 固件版本或文件与当前路由器不兼容",
+    413: "OpenWrt 备份文件过大, 最大支持 16 MiB",
+    500: "恢复 OpenWrt 备份失败, 请检查系统配置",
+    503: "OpenWrt 备份操作失败, 请稍后重试",
+  },
+};
+
+export class SessionError extends Error {
+  readonly status: number;
+
+  constructor(status: number, action: Action = "session") {
+    super(errors[action][status] ?? errors.session[status] ?? "连接失败, 请检查网络并重试");
+    this.status = status;
+  }
+}
+
+// 仅访问同源管理接口. 浏览器负责管理会话 Cookie.
+export async function request(
+  path: Endpoint,
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  body?: { password: string } | { hostname: string } | RebootPlan | { zone: string } | { hosts: Host[] }
+    | { mac: string; note: string } | DeviceLimit | Blob | WiFiBody,
+  signal?: AbortSignal,
+  extraHeaders?: HeadersInit,
+) {
+  const headers = new Headers(extraHeaders);
+  if (method !== "GET") headers.set("X-Capybara-Request", "1");
+  if (body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  return fetch(path, {
+    method, headers, mode: "same-origin", referrerPolicy: "same-origin", cache: "no-store", redirect: "error",
+    // 配置文件按原始字节发送, 保留重复键和编码信息供服务端校验.
+    body: body instanceof Blob ? body : JSON.stringify(body),
+    signal: signal ?? AbortSignal.timeout(15_000),
+  });
+}
+
+// JSON 格式异常使用本地状态 0, 保留 HTTP 状态用于判断服务运行情况.
+export async function readJSON<T>(response: Response, action: Action): Promise<T> {
+  try {
+    return await response.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new SessionError(0, action);
+    throw error;
+  }
+}
+
+async function read(response: Response): Promise<Session> {
+  if (!response.ok) throw new SessionError(response.status);
+  const session = await response.json();
+  if (session?.user !== "root" || !session.system) throw new SessionError(502);
+  return session;
+}
+
+export async function currentSession(signal?: AbortSignal) {
+  const response = await request("/api/session", "GET", undefined, signal);
+  return response.status === 401 ? null : read(response);
+}
+
+export async function login(password: string) {
+  return read(await request("/api/session", "POST", { password }));
+}
+
+export async function logout() {
+  const response = await request("/api/session", "DELETE");
+  if (!response.ok && response.status !== 401) throw new SessionError(response.status);
+}
+
+export function validHostname(name: string): boolean {
+  // 校验完整的单个主机名标签, 包括首尾空格和换行.
+  return name.length >= 1 && name.length <= 63 && !/[^A-Za-z0-9-]/.test(name)
+    && !name.startsWith("-") && !name.endsWith("-");
+}
+
+export async function setHostname(hostname: string): Promise<Session | null> {
+  if (!validHostname(hostname)) throw new SessionError(400, "hostname");
+  const response = await request("/api/session/hostname", "PUT", { hostname });
+  if (response.status === 401) return null;
+  if (!response.ok) throw new SessionError(response.status, "hostname");
+  return read(response);
+}
+
+export function message(error: unknown) {
+  return (error instanceof SessionError ? error : new SessionError(0)).message;
+}

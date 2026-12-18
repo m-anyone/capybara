@@ -1,0 +1,78 @@
+package openwrt
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os/exec"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestStatus(t *testing.T) {
+	const board = `"board":{"hostname":"OpenWrt","model":"GL-MT6000","release":{"version":"25.12.6"}}`
+	for _, tc := range []struct {
+		name, output string
+		commandErr   error
+		want         System
+		wantErr      error
+	}{
+		{name: "load and network", output: `{
+            "board":{"hostname":"Flint","model":"GL-MT6000","kernel":"6.12.1","release":{"version":"25.12.6","target":"mediatek/filogic"}},
+            "info":{"uptime":100,"load":[32768,65536,147456],"memory":{"total":1024,"free":32,"available":400}},
+            "lan":{"up":true,"proto":"static","device":"eth0","l3_device":"br-lan","uptime":90,
+                "ipv4-address":[{"address":"192.168.1.1"},{"address":"192.168.2.1"}]},
+            "wan":{"up":true,"proto":"dhcp","device":"eth1","uptime":88,"ipv4-address":[{"address":"203.0.113.7"}]}
+        }`, want: System{
+			Hostname: "Flint", Model: "GL-MT6000", Version: "25.12.6", Kernel: "6.12.1", Target: "mediatek/filogic",
+			Uptime: 100, Load: []float64{0.5, 1, 2.25}, MemoryTotal: 1024, MemoryFree: 32, MemoryAvailable: 400,
+			LAN: Interface{Up: true, Address: "192.168.1.1", Protocol: "static", Device: "br-lan", Uptime: 90},
+			WAN: Interface{Up: true, Address: "203.0.113.7", Protocol: "dhcp", Device: "eth1", Uptime: 88},
+		}},
+		{name: "missing WAN", output: `{` + board + `,"info":{"uptime":2,"memory":{"total":100,"free":10}},"lan":{"up":true},"wan":null}`,
+			want: System{Hostname: "OpenWrt", Model: "GL-MT6000", Version: "25.12.6", Uptime: 2, MemoryTotal: 100, MemoryFree: 10, MemoryAvailable: 10, LAN: Interface{Up: true}}},
+		{name: "bad optional metrics", output: `{
+            "board":{"hostname":"Router","kernel":[],"release":{"version":"25.12.6","target":123}},
+            "info":{"uptime":0,"load":[1,"?",3],"memory":{"total":100,"free":20,"available":"unknown"}},
+            "lan":{"up":"?","l3_device":99,"device":"eth0","ipv4-address":[{"address":"::1"}],"uptime":-1},
+            "wan":[]
+        }`, want: System{Hostname: "Router", Version: "25.12.6", MemoryTotal: 100, MemoryFree: 20, MemoryAvailable: 20, LAN: Interface{Device: "eth0"}}},
+		{name: "live system", output: `{` + board + `,"info":{"uptime":12,"memory":{"total":8589934592,"free":52,"available":62}}}`,
+			want: System{Hostname: "OpenWrt", Model: "GL-MT6000", Version: "25.12.6", Uptime: 12, MemoryTotal: 8589934592, MemoryFree: 52, MemoryAvailable: 62}},
+		{name: "zero values", output: `{` + board + `,"info":{"uptime":0,"memory":{"total":100,"free":0}}}`,
+			want: System{Hostname: "OpenWrt", Model: "GL-MT6000", Version: "25.12.6", MemoryTotal: 100}},
+		{name: "malformed", output: "!", wantErr: errResponse},
+		{name: "missing info", output: `{` + board + `}`, wantErr: errResponse},
+		{name: "impossible memory", output: `{` + board + `,"info":{"uptime":1,"memory":{"total":100,"free":101}}}`, wantErr: errResponse},
+		{name: "too large", output: strings.Repeat(" ", maxResponse+1), wantErr: errResponse},
+		{name: "command failed", commandErr: errors.New("private detail"), wantErr: errUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := testClient(t)
+			c.run = func(cmd *exec.Cmd) error {
+				if cmd.Path != "/usr/bin/ucode" || !slices.Equal(cmd.Args, []string{cmd.Path, "-e", statusCode}) || cmd.Stdin != nil || cmd.Stderr != nil {
+					t.Fatal("unexpected ucode command")
+				}
+				if tc.commandErr != nil {
+					return tc.commandErr
+				}
+				_, err := io.WriteString(cmd.Stdout, tc.output)
+				return err
+			}
+			got, err := c.Status(t.Context())
+			if !reflect.DeepEqual(got, tc.want) || err != tc.wantErr {
+				t.Fatalf("status: %+v, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestCanceledStatus(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := New().Status(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancel: %v", err)
+	}
+}

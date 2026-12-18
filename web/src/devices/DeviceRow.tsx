@@ -1,0 +1,69 @@
+import { Button } from "@heroui/react";
+import type { Device } from "../api/devices";
+import { Icon } from "../components/Icon";
+import { duration } from "../format";
+import { deviceBand } from "./connection";
+import { DeviceLimitsPanel } from "./DeviceLimitsPanel";
+import { DeviceTrafficPanel } from "./DeviceTrafficPanel";
+import type { SessionExpired } from "./useDeviceList";
+
+interface Props {
+  device: Device;
+  expanded: boolean;
+  toggle: () => void;
+  edit: () => void;
+  onChange: SessionExpired;
+}
+
+const connections = {
+  wifi: { title: "WiFi", icon: "wifi" },
+  wired: { title: "有线", icon: "wired" },
+  unknown: { title: "未知", icon: "lan" },
+} as const;
+
+export function DeviceRow({ device, expanded, toggle, edit, onChange }: Props) {
+  const { mac, hostname, connection, ssid, signal, connectedSeconds, addresses, note } = device;
+  const { title, icon } = connections[connection];
+  const band = deviceBand(device);
+  return (
+    <div className="device-entry" data-expanded={expanded}>
+      <div className="device-line device-summary" onClick={toggle}>
+        <div className="device-identity">
+          <Icon name="chevron" />
+          <div>
+            <strong>{hostname || "未知设备"}</strong>
+            <small>{mac.toUpperCase()}</small>
+          </div>
+        </div>
+        <div className="device-link">
+          <span><Icon name={icon} />{band ? title + " " + band : title}</span>
+          {(ssid || device.interface) && <small>{ssid || device.interface}</small>}
+        </div>
+        <div className="device-address">
+          {addresses[0] || "-"}
+          {addresses.length > 1 && <small>另有 {addresses.length - 1} 个地址</small>}
+        </div>
+        <div className="device-note" onClick={event => event.stopPropagation()}>
+          {note ? <span>{note}</span> : (
+            <Button size="sm" variant="ghost" onPress={edit}>添加备注<Icon name="edit" /></Button>
+          )}
+          {note && <Button variant="ghost" size="sm" isIconOnly aria-label="编辑备注"
+            onPress={edit}><Icon name="edit" /></Button>}
+        </div>
+      </div>
+      {expanded && (
+        <div className="device-details">
+          <dl className="device-facts">
+            <div><dt>网络接口</dt><dd>{device.interface || "-"}</dd></div>
+            {band && <div><dt>连接频段</dt><dd>{band}</dd></div>}
+            {signal !== null && <div><dt>信号强度</dt><dd>{signal} dBm</dd></div>}
+            {connectedSeconds !== null && <div><dt>连接时长</dt><dd>{duration(connectedSeconds)}</dd></div>}
+            {addresses.length > 1 && <div><dt>全部 IP 地址</dt><dd>{addresses.join(", ")}</dd></div>}
+          </dl>
+          <DeviceLimitsPanel device={device} onChange={onChange} />
+          <DeviceTrafficPanel mac={mac} onChange={onChange} />
+        </div>
+      )}
+    </div>
+  );
+}

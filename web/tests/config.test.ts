@@ -1,0 +1,119 @@
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import { exportConfig, importConfig, previewConfig, type ConfigPreview } from "../src/api/config.ts";
+import { message, SessionError } from "../src/api/session.ts";
+
+const endpoint = "/api/session/config";
+const preview: ConfigPreview = {
+  hostname: "router-1", timezone: "Asia/Shanghai", hosts: 2, deviceNotes: 3,
+  sessionTTLSeconds: 259200, maxSessions: 8, rebootPlan: { enabled: true, days: [1, 7], time: "03:30" },
+};
+const json = '{\n  "format": "capybara", "version": 1\n}\n';
+const file = new File([json], "settings.json", { type: "text/plain" });
+
+test("同源导出保留配置版本及原始字节, 校验响应类型和空文件", async t => {
+  const headers = { "Content-Type": "application/json; charset=utf-8" };
+  const api = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, endpoint);
+    assert.equal(init.method, "GET");
+    assert.equal(init.mode, "same-origin");
+    assert.equal(init.cache, "no-store");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.body, undefined);
+    assert.equal(new Headers(init.headers).has("X-Capybara-Confirm"), false);
+    return new Response(json, { headers });
+  });
+  const exported = await exportConfig();
+  assert.ok(exported instanceof Blob);
+  assert.equal(await exported.text(), json);
+  api.mock.mockImplementation(() => new Response("<html>"));
+  await assert.rejects(exportConfig(), SessionError);
+  api.mock.mockImplementation(() => new Response("", { headers }));
+  await assert.rejects(exportConfig(), SessionError);
+});
+
+test("预检和导入提交同一个原始文件, 导入使用 60 秒超时, 仅 204 确认完成", async t => {
+  const signal = new AbortController().signal;
+  const timeout = t.mock.method(AbortSignal, "timeout", () => signal);
+  const api = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, endpoint);
+    assert.equal(init.mode, "same-origin");
+    assert.equal(init.cache, "no-store");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.signal, signal);
+    assert.equal(init.body, file);
+    const headers = new Headers(init.headers);
+    assert.equal(headers.get("X-Capybara-Request"), "1");
+    assert.equal(headers.has("X-Capybara-Confirm"), false);
+    assert.equal(headers.get("Content-Type"), "application/json");
+    if (init.method === "POST") return Response.json(preview);
+    assert.equal(init.method, "PUT");
+    return new Response(null, { status: 204 });
+  });
+  assert.deepEqual(await previewConfig(file), preview);
+  assert.equal(await importConfig(file), true);
+  assert.equal(api.mock.callCount(), 2);
+  assert.deepEqual(timeout.mock.calls.at(-1)?.arguments, [60_000]);
+  api.mock.mockImplementation(() => Response.json(preview));
+  await assert.rejects(importConfig(file), SessionError);
+});
+
+test("预检和导入都原样发送含重复键和异常编码的 Blob, 由服务端校验", async t => {
+  const raw = new Blob(['{"version":1,"version":2}', new Uint8Array([0xff])]);
+  const api = t.mock.method(globalThis, "fetch", async (_: string, init: RequestInit) => {
+    assert.equal(init.body, raw);
+    return new Response(null, { status: 400 });
+  });
+  await assert.rejects(previewConfig(raw), /配置文件内容无效/);
+  await assert.rejects(importConfig(raw), /配置文件内容无效/);
+  assert.equal(api.mock.callCount(), 2);
+});
+
+test("预检和导入接受 4 MiB, 超过上限在发送前拦截", async t => {
+  const limit = new Blob([new Uint8Array(4 * 1024 * 1024)]);
+  const oversized = new Blob([limit, "a"]);
+  const api = t.mock.method(globalThis, "fetch", async () => Response.json(preview));
+  assert.deepEqual(await previewConfig(limit), preview);
+  api.mock.mockImplementation(() => new Response(null, { status: 204 }));
+  assert.equal(await importConfig(limit), true);
+  for (const call of [previewConfig, importConfig]) {
+    await assert.rejects(call(oversized), err => err instanceof SessionError && err.status === 413);
+  }
+  assert.equal(api.mock.callCount(), 2);
+});
+
+test("预检摘要校验路由器名称, 时区, 记录数量, 会话配置和重启计划", async t => {
+  const api = t.mock.method(globalThis, "fetch", async () => new Response("invalid JSON"));
+  await assert.rejects(previewConfig(file), SessionError);
+  const minimum = { ...preview, timezone: "UTC", hosts: 0, deviceNotes: 0, sessionTTLSeconds: 60, maxSessions: 1 };
+  api.mock.mockImplementation(() => Response.json(minimum));
+  assert.deepEqual(await previewConfig(file), minimum);
+  for (const fields of [
+    { hostname: null }, { hostname: "bad name" }, { timezone: "" }, { timezone: "UTC\n" },
+    { hosts: 257 }, { hosts: -1 }, { deviceNotes: 0.5 }, { deviceNotes: "2" },
+    { sessionTTLSeconds: 59 }, { sessionTTLSeconds: 259201 }, { maxSessions: 0 }, { maxSessions: 1025 },
+    { rebootPlan: null }, { rebootPlan: { ...preview.rebootPlan, days: [1, 1] } },
+  ]) {
+    api.mock.mockImplementation(() => Response.json({ ...preview, ...fields }));
+    await assert.rejects(previewConfig(file), err => err instanceof SessionError && err.status === 0);
+  }
+});
+
+test("配置迁移处理会话过期, 导入失败使用本地提示并保留状态码", async t => {
+  const api = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 401 }));
+  assert.equal(await exportConfig(), null);
+  assert.equal(await previewConfig(file), null);
+  assert.equal(await importConfig(file), null);
+  for (const [status, expected] of [
+    [400, /版本/], [409, /同名 DNS/], [413, /4 MiB/], [422, /时区/], [500, /部分配置回滚失败/], [503, /暂时无法执行/],
+  ] as const) {
+    api.mock.mockImplementation(() => new Response("internal detail", { status }));
+    await assert.rejects(importConfig(file), err => {
+      assert.ok(err instanceof SessionError);
+      assert.equal(err.status, status);
+      assert.match(message(err), expected);
+      assert.doesNotMatch(message(err), /internal detail/);
+      return true;
+    });
+  }
+});

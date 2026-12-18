@@ -1,0 +1,159 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	"capybara/internal/openwrt"
+)
+
+// 复用备注的编码检查. 保留 SSID 和密码中的空格, 阻止解码器替换损坏的字符.
+type wifiText string
+
+func (s *wifiText) UnmarshalJSON(data []byte) error {
+	if len(data) == 0 || data[0] != '"' || !validNoteEncoding(data) {
+		return openwrt.ErrInvalidWiFi
+	}
+	return json.Unmarshal(data, (*string)(s))
+}
+
+// 新增接口兼容原来的单个 ID, 数组按顺序映射为主频段和第二频段.
+type wifiRadios []string
+
+func (ids *wifiRadios) UnmarshalJSON(data []byte) error {
+	var radios []string
+	if len(data) > 0 && data[0] == '"' {
+		var id string
+		if err := json.Unmarshal(data, &id); err != nil {
+			return err
+		}
+		radios = []string{id}
+	} else if err := json.Unmarshal(data, &radios); err != nil {
+		return err
+	}
+	if !openwrt.ValidWiFiBands(radios) {
+		return openwrt.ErrInvalidWiFi
+	}
+	*ids = radios
+	return nil
+}
+
+func (a *api) wifi(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+	default:
+		w.Header().Set("Allow", "GET, POST, PUT, PATCH, DELETE")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if !sameOrigin(r) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	if r.Method != http.MethodGet && !allowWrite(w, r) {
+		return
+	}
+	if !a.authorized(w, r, sessionID(r)) {
+		return
+	}
+	if r.Method != http.MethodGet {
+		// 访问权限切换可能触发无线网络和防火墙重载, 为结果校验预留时间.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Minute))
+		if !a.writeWiFi(w, r) {
+			return
+		}
+	}
+
+	// 各方法统一读取仅含公开字段的最新状态, 密码仅用于新增和编辑请求.
+	config, err := a.router.WiFi(r.Context())
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	if config.Radios == nil {
+		config.Radios = []openwrt.WiFiRadio{}
+	}
+	if config.Networks == nil {
+		config.Networks = []openwrt.WiFiNetwork{}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(config)
+}
+
+func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
+	ctx := r.Context()
+	var err error
+	var internet *bool // 显式 false 表示仅内网, 缺失值和 null 均为无效请求.
+	if r.Method == http.MethodPost {
+		var input openwrt.WiFiInput
+		var radios wifiRadios
+		enabled := true // 旧版请求省略此字段时沿用新增即启用的行为.
+		if !readObject(w, r, 2048, map[string]any{
+			"radio": &radios, "ssid": (*wifiText)(&input.SSID),
+			"encryption": &input.Encryption, "password": (*wifiText)(&input.Password),
+			"enabled":  &optionalField{&enabled},
+			"internet": &internet, "lan": &optionalField{&input.LAN}, "admin": &optionalField{&input.Admin},
+		}) {
+			return false
+		}
+		input.Radio, input.Disabled = radios[0], !enabled
+		if len(radios) == 2 {
+			input.Secondary = radios[1]
+		}
+		if internet == nil || !openwrt.ValidWiFiInput(input) {
+			w.WriteHeader(http.StatusBadRequest)
+			return false
+		}
+		input.Internet = *internet
+		err = a.router.AddWiFi(ctx, input)
+	} else {
+		// 原接口由 id, radio 和修改前的 ssid 联合标识.
+		var ref openwrt.WiFiRef
+		var patch wifiPatch
+		// 更新时省略字段表示保留各自的权限, 明确传入 false 才关闭.
+		var lan, admin *bool
+		fields := map[string]any{
+			"id": &ref.ID, "radio": &ref.Radio, "ssid": (*wifiText)(&ref.SSID),
+		}
+		switch r.Method {
+		case http.MethodPut:
+			fields["internet"] = &internet
+			fields["lan"] = &optionalField{&lan}
+			fields["admin"] = &optionalField{&admin}
+		case http.MethodPatch:
+			patch.addFields(fields)
+		}
+		if !readObject(w, r, 2048, fields) {
+			return false
+		}
+		switch {
+		case !openwrt.ValidWiFiRef(ref):
+			err = openwrt.ErrInvalidWiFi
+		case r.Method == http.MethodPut && internet != nil:
+			err = a.router.SetWiFiAccess(ctx, ref, *internet, lan, admin)
+		case r.Method == http.MethodPatch:
+			err = patch.apply(ctx, a.router, ref)
+		case r.Method == http.MethodDelete:
+			err = a.router.DeleteWiFi(ctx, ref)
+		default:
+			err = openwrt.ErrInvalidWiFi
+		}
+	}
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, openwrt.ErrInvalidWiFi):
+		w.WriteHeader(http.StatusBadRequest)
+	case errors.Is(err, openwrt.ErrWiFiSharedLAN):
+		w.WriteHeader(http.StatusUnprocessableEntity)
+	case errors.Is(err, openwrt.ErrWiFiRollback):
+		w.WriteHeader(http.StatusInternalServerError)
+	case errors.Is(err, openwrt.ErrWiFiConflict):
+		w.WriteHeader(http.StatusConflict)
+	default:
+		failure(w, err)
+	}
+	return false
+}

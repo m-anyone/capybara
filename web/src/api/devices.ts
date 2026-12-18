@@ -1,0 +1,63 @@
+import { request, SessionError } from "./session.ts";
+
+export interface Device {
+  mac: string;
+  hostname: string;
+  addresses: string[];
+  connection: "wifi" | "wired" | "unknown";
+  interface: string;
+  ssid: string;
+  band?: string;
+  signal: number | null;
+  connectedSeconds: number | null;
+  note: string;
+}
+
+type DeviceNote = Pick<Device, "mac" | "note">;
+const endpoint = "/api/session/devices";
+
+export function validMAC(mac: string): boolean {
+  // 以非零单播地址作为设备标识, 首字节最低位为 0.
+  return typeof mac === "string" && /^(?:[a-f0-9]{2}:){5}[a-f0-9]{2}$/i.test(mac)
+    && mac !== "00:00:00:00:00:00" && (Number.parseInt(mac.slice(0, 2), 16) & 1) === 0;
+}
+
+export function noteError(note: string): string {
+  // 先识别控制字符及孤立代理项, 再按 Unicode 码点统计去掉首尾空白后的长度.
+  if (typeof note !== "string" || /[\p{Cc}\p{Cs}]/u.test(note)) return "请使用单行文本, 去掉控制字符";
+  return [...note.trim()].length > 64 ? "备注最多 64 个字符" : "";
+}
+
+function readDevice(row: Device): Device {
+  if (!validMAC(row?.mac) || noteError(row.note)
+    || typeof row.hostname !== "string" || typeof row.interface !== "string" || typeof row.ssid !== "string"
+    || (row.band !== undefined && typeof row.band !== "string")
+    || !Array.isArray(row.addresses) || !row.addresses.every(value => typeof value === "string" && value.length > 0)
+    || !["wifi", "wired", "unknown"].includes(row.connection)
+    || (row.signal !== null && !Number.isSafeInteger(row.signal))
+    || (row.connectedSeconds !== null && (!Number.isSafeInteger(row.connectedSeconds) || row.connectedSeconds < 0))) {
+    throw new SessionError(502);
+  }
+  return { ...row, mac: row.mac.toLowerCase(), note: row.note.trim() };
+}
+
+export async function loadDevices(signal?: AbortSignal): Promise<Device[] | null> {
+  const response = await request(endpoint, "GET", undefined, signal);
+  if (response.status === 401) return null;
+  if (!response.ok) throw new SessionError(response.status, "devices");
+  const devices = (await response.json())?.devices;
+  if (!Array.isArray(devices)) throw new SessionError(502);
+  return devices.map(readDevice);
+}
+
+export async function saveDeviceNote(mac: string, note: string): Promise<DeviceNote | null> {
+  if (!validMAC(mac) || noteError(note)) throw new SessionError(400, "saveDeviceNote");
+  // 空字符串表示清除备注. 只提交设备标识和备注, 并核对响应所属设备.
+  const body = { mac: mac.toLowerCase(), note: note.trim() };
+  const response = await request(endpoint, "PUT", body);
+  if (response.status === 401) return null;
+  if (!response.ok) throw new SessionError(response.status, "saveDeviceNote");
+  const saved: DeviceNote = await response.json();
+  if (!validMAC(saved?.mac) || saved.mac.toLowerCase() !== body.mac || noteError(saved.note)) throw new SessionError(502);
+  return { mac: body.mac, note: saved.note.trim() };
+}
