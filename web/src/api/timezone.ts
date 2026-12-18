@@ -1,0 +1,33 @@
+import { request, SessionError } from "./session.ts";
+import { validRouterTime } from "./time.ts";
+
+export interface Timezones {
+  current: string;
+  zones: string[];
+  routerTime: string;
+}
+
+const endpoint = "/api/session/timezone";
+
+// 支持的时区由路由器提供, 名称中可包含空格.
+function validZone(zone: string): boolean {
+  return typeof zone === "string" && zone.length > 0 && zone.trim() === zone && !/[\x00-\x1f\x7f]/.test(zone);
+}
+
+async function readTimezones(response: Response, action: "timezone" | "saveTimezone"): Promise<Timezones | null> {
+  if (response.status === 401) return null;
+  if (!response.ok) throw new SessionError(response.status, action);
+  const data: Timezones = await response.json();
+  if (!validZone(data?.current) || !Array.isArray(data.zones) || !data.zones.length
+    || !data.zones.every(validZone) || !validRouterTime(data.routerTime)) throw new SessionError(502);
+  return data;
+}
+
+export async function loadTimezones(signal?: AbortSignal): Promise<Timezones | null> {
+  return readTimezones(await request(endpoint, "GET", undefined, signal), "timezone");
+}
+
+export async function setTimezone(zone: string): Promise<Timezones | null> {
+  if (!validZone(zone)) throw new SessionError(400, "saveTimezone");
+  return readTimezones(await request(endpoint, "PUT", { zone }), "saveTimezone");
+}
