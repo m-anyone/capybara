@@ -1,0 +1,10 @@
+.DS_Store
+/build/
+/web/node_modules/
+/web/dist/
+/web/*.tsbuildinfo
+*.utm/
+*.qcow2
+.env*
+*.db
+*.db-*
