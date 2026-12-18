@@ -1,0 +1,152 @@
+package openwrt
+
+import (
+	"context"
+	"encoding/json"
+	"os/exec"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const testWiFiName = "cbw1234abcd"
+
+type testWiFiManager struct {
+	t          *testing.T
+	events     []string
+	fail       string
+	current    string
+	internet   bool
+	lan, admin *bool
+	cancel     context.CancelFunc
+}
+
+func (m *testWiFiManager) event(step string) error {
+	m.events = append(m.events, step)
+	if m.fail == step {
+		m.fail = ""
+		return errUnavailable
+	}
+	return nil
+}
+
+func (m *testWiFiManager) prepareWiFiNetwork(ctx context.Context, current string, internet bool, lan, admin *bool) (wifiProvision, error) {
+	if current != m.current || internet != m.internet || !reflect.DeepEqual(lan, m.lan) || !reflect.DeepEqual(admin, m.admin) {
+		m.t.Fatal("wrong network or access policy")
+	}
+	if err := m.event("setup"); err != nil {
+		return wifiProvision{}, err
+	}
+	// 网段变更可能使发起请求的客户端断开连接.
+	m.cancel()
+	return wifiProvision{Name: testWiFiName, Undo: func(ctx context.Context) error {
+		if ctx.Err() != nil {
+			m.t.Fatal("rollback used disconnected request context")
+		}
+		return m.event("undo")
+	}}, nil
+}
+
+func (m *testWiFiManager) removeWiFiNetwork(ctx context.Context, name string) error {
+	if name != testWiFiName {
+		m.t.Fatal("wrong network removed")
+	}
+	return m.event("remove")
+}
+
+func TestWiFiAccess(t *testing.T) {
+	input := exampleWiFi()
+	dual := input
+	dual.Internet, dual.LAN, dual.Secondary = false, true, "radio1"
+	ref := WiFiRef{ID: "cfg123", Radio: input.Radio, SSID: input.SSID}
+	off := false
+	add := wifiChange{Add: &input}
+	toggle := wifiChange{Toggle: &ref, Internet: true}
+	remove := wifiChange{Delete: &ref}
+	for _, tc := range []struct {
+		name    string
+		change  wifiChange
+		current string
+		fail    string
+		events  string
+		want    error
+	}{
+		{"add", add, "", "", "check setup write reload", nil},
+		{"add dual", wifiChange{Add: &dual}, "", "", "check setup write reload", nil},
+		{"migrate shared", toggle, "", "", "check setup write reload", nil},
+		{"keep LAN and admin", toggle, testWiFiName, "", "check setup write", nil},
+		{"disable LAN", wifiChange{Toggle: &ref, LAN: &off}, testWiFiName, "", "check setup write", nil},
+		{"disable admin", wifiChange{Toggle: &ref, Admin: &off}, testWiFiName, "", "check setup write", nil},
+		{"setup failure", add, "", "setup", "check setup", errUnavailable},
+		{"stale migration", toggle, "", "conflict", "check setup write undo", ErrWiFiConflict},
+		{"network changed", toggle, testWiFiName, "conflict", "check setup write undo", ErrWiFiConflict},
+		{"write failure", add, "", "write", "check setup write undo", errUnavailable},
+		{"reload failure", add, "", "reload", "check setup write reload rollback reload undo", errUnavailable},
+		{"delete independent", remove, testWiFiName, "", "write reload remove", nil},
+		{"delete shared", remove, "", "", "write reload", nil},
+		{"delete failure", remove, testWiFiName, "reload", "write reload rollback reload", errUnavailable},
+		{"cleanup failure", remove, testWiFiName, "remove", "write reload remove rollback reload", errUnavailable},
+		{"invalid cleanup target", remove, "lan", "", "write", errResponse},
+		{"invalid current", toggle, "lan", "", "check", errResponse},
+		{"add on occupied network", add, testWiFiName, "", "check", errResponse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := testClient(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			m := &testWiFiManager{t: t, fail: tc.fail, current: tc.current, cancel: cancel, internet: tc.change.Internet, lan: tc.change.LAN, admin: tc.change.Admin}
+			if v := tc.change.Add; v != nil {
+				m.internet, m.lan, m.admin = v.Internet, &v.LAN, &v.Admin
+			}
+			c.run = func(cmd *exec.Cmd) error {
+				if slices.Equal(cmd.Args, []string{"/sbin/wifi", "reload"}) {
+					return m.event("reload")
+				}
+				if slices.Equal(cmd.Args, []string{"/usr/bin/ucode", "-e", wifiRollbackCode}) {
+					return m.event("rollback")
+				}
+				if !slices.Equal(cmd.Args, []string{"/usr/bin/ucode", "-e", wifiWriteCode}) {
+					t.Fatal("unexpected command")
+				}
+				var change wifiChange
+				if json.NewDecoder(cmd.Stdin).Decode(&change) != nil {
+					t.Fatal("bad WiFi request")
+				}
+				reply := wifiResult{State: "ok", Before: "b2xk", After: "bmV3", Current: tc.current, LAN: tc.current != "", Admin: tc.current != ""}
+				want := tc.change
+				if change.Check {
+					want.Check = true
+					m.event("check")
+					reply.State = "checked"
+				} else {
+					if err := m.event("write"); err != nil {
+						return err
+					}
+					if want.Delete == nil {
+						want.Expect, want.Current, want.Target = reply.Before, tc.current, testWiFiName
+						if want.Toggle != nil && want.LAN == nil {
+							want.LAN = &reply.LAN
+						}
+						if want.Toggle != nil && want.Admin == nil {
+							want.Admin = &reply.Admin
+						}
+						if tc.current != "" {
+							reply.State = "same"
+						}
+						if m.fail == "conflict" {
+							reply.State = "conflict"
+						}
+					}
+				}
+				if !reflect.DeepEqual(change, want) {
+					t.Fatal("incorrect WiFi target, snapshot or policy")
+				}
+				return json.NewEncoder(cmd.Stdout).Encode(reply)
+			}
+			if err := c.applyWiFi(ctx, tc.change, m); err != tc.want || strings.Join(m.events, " ") != tc.events {
+				t.Fatalf("err=%v events=%v", err, m.events)
+			}
+		})
+	}
+}

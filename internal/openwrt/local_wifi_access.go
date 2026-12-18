@@ -1,0 +1,141 @@
+package openwrt
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"time"
+)
+
+type wifiProvision struct {
+	Name string
+	Undo func(context.Context) error
+}
+
+type wifiZone struct {
+	Gateway  string `json:"gateway"`
+	Ports    string `json:"ports,omitempty"`
+	Internet bool   `json:"internet"`
+	LAN      bool   `json:"lan"`
+	Admin    bool   `json:"admin"`
+}
+
+type zoneChange struct {
+	Name   string    `json:"name"`
+	Before *wifiZone `json:"before"`
+	After  *wifiZone `json:"after"`
+	Probe  bool      `json:"probe,omitempty"`
+	Undo   bool      `json:"undo,omitempty"`
+}
+
+type zoneResult struct {
+	State     string        `json:"state"`
+	Existing  *wifiZone     `json:"existing"`
+	Addresses []wifiAddress `json:"addresses"`
+}
+
+func (c *Client) zoneScript(ctx context.Context, change zoneChange) (zoneResult, error) {
+	var result zoneResult
+	if !wifiManagedName.MatchString(change.Name) {
+		return result, ErrWiFiConflict
+	}
+	if err := c.runUCIScript(ctx, localWiFiCode, change, &result); err != nil {
+		return result, err
+	}
+	switch {
+	case result.State == "shared":
+		return result, ErrWiFiSharedLAN
+	case result.State == "conflict":
+		return result, ErrWiFiConflict
+	case change.Probe && result.State == "ready", !change.Probe && result.State == "applied":
+		return result, nil
+	default:
+		return result, errResponse
+	}
+}
+
+func (c *Client) prepareWiFiNetwork(ctx context.Context, current string, internet bool, lan, admin *bool) (wifiProvision, error) {
+	name := current
+	if name == "" {
+		var id [4]byte
+		rand.Read(id[:])
+		name = "cbw" + hex.EncodeToString(id[:])
+	}
+	snapshot, err := c.zoneScript(ctx, zoneChange{Name: name, Probe: true})
+	if err != nil {
+		return wifiProvision{}, err
+	}
+	if (snapshot.Existing == nil) != (current == "") {
+		return wifiProvision{}, ErrWiFiConflict
+	}
+	next := wifiZone{Internet: internet, Ports: c.managementPorts}
+	if snapshot.Existing == nil {
+		next.Gateway, err = c.wifiGateway(ctx, snapshot.Addresses)
+		if err != nil {
+			return wifiProvision{}, err
+		}
+	} else {
+		next.Gateway, next.LAN, next.Admin = snapshot.Existing.Gateway, snapshot.Existing.LAN, snapshot.Existing.Admin
+	}
+	if lan != nil {
+		next.LAN = *lan
+	}
+	if admin != nil {
+		next.Admin = *admin
+	}
+	return c.applyWiFiZone(ctx, zoneChange{Name: name, Before: snapshot.Existing, After: &next})
+}
+
+func (c *Client) removeWiFiNetwork(ctx context.Context, name string) error {
+	snapshot, err := c.zoneScript(ctx, zoneChange{Name: name, Probe: true})
+	if err != nil {
+		return err
+	}
+	if snapshot.Existing == nil {
+		return ErrWiFiConflict
+	}
+	_, err = c.applyWiFiZone(ctx, zoneChange{Name: name, Before: snapshot.Existing})
+	return err
+}
+
+// 与自定义 host 共用 DHCP 写锁. UCI 逐段校验原值, 回滚时只接管本次变更.
+func (c *Client) commitZone(ctx context.Context, change zoneChange) error {
+	select {
+	case dhcpWrites <- struct{}{}:
+		defer func() { <-dhcpWrites }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if _, err := c.zoneScript(ctx, change); err != nil {
+		return err
+	}
+	if err := c.reloadZone(ctx, change.Before == nil || change.After == nil); err != nil {
+		return err
+	}
+	if change.After != nil {
+		return c.checkZone(ctx, change.Name, *change.After)
+	}
+	return nil
+}
+
+func (c *Client) applyWiFiZone(ctx context.Context, change zoneChange) (wifiProvision, error) {
+	if err := ctx.Err(); err != nil {
+		return wifiProvision{}, err
+	}
+	restore := func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+		defer cancel()
+		return c.commitZone(ctx, zoneChange{Name: change.Name, Before: change.After, After: change.Before, Undo: true})
+	}
+	// 重载会中断当前管理连接, 提交后继续核对运行中的防火墙.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
+	if err := c.commitZone(ctx, change); err != nil {
+		if !errors.Is(err, ErrWiFiConflict) && !errors.Is(err, ErrWiFiSharedLAN) && restore(ctx) != nil {
+			return wifiProvision{}, ErrWiFiRollback
+		}
+		return wifiProvision{}, err
+	}
+	return wifiProvision{Name: change.Name, Undo: restore}, nil
+}
