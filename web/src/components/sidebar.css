@@ -1,0 +1,86 @@
+.sidebar {
+  --rail: 76px;
+  --panel: clamp(208px, 17vw, 258px);
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  height: 100dvh;
+  width: var(--panel);
+}
+.sidebar-brand, .sidebar nav {
+  background: var(--surface);
+  border-right: 1px solid var(--separator);
+}
+.sidebar-brand, .menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sidebar-brand {
+  height: var(--header-height);
+  padding-inline: 24px;
+  border-bottom: 1px solid var(--separator);
+  color: var(--accent);
+  letter-spacing: .04em;
+  font-size: 21px;
+  font-weight: 750;
+}
+.sidebar-brand img { flex-shrink: 0; }
+.sidebar-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+  gap: 3px;
+}
+.sidebar-version {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .02em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sidebar nav {
+  position: relative;
+  height: calc(100% - var(--header-height));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 22px 16px 18px;
+  overflow-y: auto;
+}
+.menu-item {
+  justify-content: start;
+  width: 100%;
+  height: 46px;
+  border-radius: var(--field-radius);
+  padding: 0 18px;
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.sidebar .menu-item svg { width: 20px; height: 20px; margin: 0; }
+.menu-item.button--ghost { color: var(--muted); }
+.menu-item.button--ghost:hover { color: var(--accent); }
+.menu-logout { margin-top: auto; }
+.sidebar[data-collapsed="true"], .sidebar[data-drawer="true"] {
+  width: var(--rail);
+  .sidebar-brand { justify-content: center; padding-inline: 0; }
+}
+.sidebar[data-collapsed="true"] {
+  nav { padding-inline: 14px; }
+  .menu-item { justify-content: center; padding-inline: 0; }
+}
+/* 窄屏菜单从页头下方展开, 保持页头上的开关可用. */
+.sidebar[data-drawer="true"] nav { width: var(--panel); }
+.sidebar-shade { position: fixed; inset: var(--header-height) 0 0; background: #192b233d; }
+@media (max-width: 600px) {
+  .sidebar { --rail: 58px; }
+  .sidebar nav { padding-block: 12px; }
+  .sidebar[data-collapsed="true"] nav { padding-inline: 7px; }
+  .sidebar-brand img { width: 32px; }
+  .menu-item { height: 44px; }
+}

@@ -1,0 +1,77 @@
+/* 仅打包页面实际使用的 HeroUI 样式, 保持路由器上的静态资源轻量. */
+@import "tailwindcss";
+@import "@heroui/styles/base" layer(base);
+@import "@heroui/styles/themes/default" layer(theme);
+@import "@heroui/styles/utilities";
+@import "@heroui/styles/variants";
+@import "@heroui/styles/components/button.css" layer(components);
+@import "@heroui/styles/components/button-group.css" layer(components);
+@import "@heroui/styles/components/card.css" layer(components);
+@import "@heroui/styles/components/field-error.css" layer(components);
+@import "@heroui/styles/components/input-group.css" layer(components);
+@import "@heroui/styles/components/label.css" layer(components);
+@import "@heroui/styles/components/chip.css" layer(components);
+@import "@heroui/styles/components/input.css" layer(components);
+@import "@heroui/styles/components/list-box.css" layer(components);
+@import "@heroui/styles/components/list-box-item.css" layer(components);
+@import "@heroui/styles/components/combo-box.css" layer(components);
+@import "@heroui/styles/components/meter.css" layer(components);
+@import "@heroui/styles/components/modal.css" layer(components);
+@import "@heroui/styles/components/toggle-button.css" layer(components);
+@import "@heroui/styles/components/tooltip.css" layer(components);
+@import "@heroui/styles/components/spinner.css" layer(components);
+@import "@heroui/styles/components/switch.css" layer(components);
+@import "@heroui/styles/components/textfield.css" layer(components);
+
+:root {
+  --background: #f6f6f1;
+  --foreground: #202f26;
+  --surface: #fffefa;
+  --overlay: var(--surface);
+  --success: #369868;
+  --success-soft-foreground: #236747;
+  --separator: #e6e7de;
+  --muted: #6b736d;
+  --accent: #255c43;
+  --accent-hover: #194933;
+  --accent-soft-foreground: var(--accent);
+  --default: #ecf1e9;
+  --default-hover: #e1ebdd;
+  --default-foreground: var(--foreground);
+  --danger: #a23a21;
+  --field-foreground: var(--foreground);
+  --field-placeholder: #858d85;
+  --field-border-width: 1px;
+  --field-border: #d1d6ce;
+  --field-border-hover: #99a99a;
+  --field-border-focus: #528865;
+  --field-shadow: none;
+}
+
+@layer components {
+  .login-page {
+    background: #f6f4ea;
+    --surface-shadow: 0 0 0 1px #493d2110, 0 6px 14px #51462b06, 0 20px 60px -20px #51462b28;
+  }
+  .login-page .button--lg {
+    height: 52px;
+    font-weight: 600;
+    border-radius: 12px;
+    gap: 10px;
+  }
+  .login-page .button--icon-only {
+    width: 44px;
+    height: 44px;
+    border-radius: 9px;
+  }
+  .button svg:not([data-slot="spinner-icon"]) { width: 20px; height: 20px; }
+  .button--ghost:hover { color: var(--accent); }
+  .password-field { gap: 0; }
+  .password-field .label { margin-bottom: 10px; }
+  .password-field .input-group { height: 52px; }
+  .password-field .input-group__prefix { padding-left: 16px; border: 0; color: var(--muted); }
+  .password-field .input-group__suffix { border: 0; padding: 0 3px; }
+  .password-field .input-group__input { font-size: 16px; }
+  .password-field .input-group__input::placeholder { font-size: 15px; }
+  .password-field .field-error { padding: 0; font-size: inherit; line-height: inherit; }
+}

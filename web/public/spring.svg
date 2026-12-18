@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 500 560">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#f0c683"/><stop offset=".9" stop-color="#ffedc1"/>
+    </linearGradient>
+    <linearGradient id="pool" x2="0" y2="1">
+      <stop stop-color="#c3d9ac"/><stop offset=".45" stop-color="#78b7a0"/><stop offset="1" stop-color="#378778"/>
+    </linearGradient>
+    <g id="pine">
+      <path fill="currentColor" d="M0-84Q-4-64-11-52L-6-54Q-13-38-17-35L-10-37Q-14-24-23-15L-16-17L-25 0H23L14-19L20-17L8-39L15-36L5-56L10-54Z"/>
+    </g>
+    <g id="mandarin" stroke-linecap="round">
+      <path fill="#f38b29" stroke="#7b491e" stroke-width="3.5" d="M0-21C-38-28-40 23-3 24C34 28 38-27 0-21Z"/>
+      <path fill="#ffd462" d="M-22-6q2-13 18-11q-11 4-14 12t-4-1"/>
+      <path fill="#d56019" d="M-21 11Q7 25 25-3Q25 30-12 20Z"/>
+      <path stroke="#73501a" stroke-width="3" d="M1-19L4-28"/>
+      <path fill="#537842" stroke="#3e4e2b" stroke-width="2.8" d="M2-22Q4-41 32-36Q24-17 2-22Z"/>
+      <path fill="#97a952" d="M4-24Q10-36 29-35Z"/>
+      <g fill="#cc591c"><circle cx="12" cy="4" r="1.5"/><circle cx="6" cy="2" r="1.2"/><circle cx="7" cy="9" r="1.3"/></g>
+    </g>
+    <g id="grass" fill="currentColor">
+      <path d="M0 0q-18-66-75-86Q-26-15 0 0M2 2q5-81-34-133Q-27-55 2 2M0 0q2-65 44-92Q39-40 0 0M0 0q-39-40-84-30q20 26 84 30M0 0q20-30 72-38Q59-10 0 0"/>
+    </g>
+    <filter id="paper">
+      <feTurbulence type="fractalNoise" baseFrequency=".6" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+  </defs>
+  <!-- 日光与远山 -->
+  <path fill="url(#sky)" d="M0 0h500v270H0z"/>
+  <circle fill="#fff2c9" opacity=".32" cx="123" cy="112" r="85"/>
+  <circle fill="#fff5cf" cx="123" cy="112" r="62"/>
+  <path fill="#fff3cd" d="M-2 111q27-4 44 2 14-16 37 0h17l27 5H-2ZM181 153q48-4 59-10 12-5 23 2 31-14 61 0l46 8Zm134-63 31-5q17-14 29-5 29-21 58 0l57 10Z"/>
+  <g stroke="#805e3b" stroke-width="2.4" fill="none" stroke-linecap="round">
+    <path d="M226 79q8-3 13 3 2-8 11-10m-41 22q7-1 10 4 2-6 8-7m42-27q5-1 8 3 1-5 6-6"/>
+  </g>
+  <path fill="#d6b773" d="M0 155q61-4 145-27 21-5 58 20l105 67H0Z"/>
+  <path fill="#b7b376" d="M93 206q129-26 231-88 37-20 65-7l111 67v80H88Z"/>
+  <path fill="#8fa474" d="M345 201q83-53 155-62v118H114z"/>
+  <path fill="#a3a865" d="M0 136q117 25 243 111H0Z"/>
+  <path fill="#7c975e" d="M0 152q33 4 56 27l136 62H0Z"/>
+  <path fill="#5c8661" d="M245 257q178-97 255-91v124H0v-83Q110 222 245 257Z"/>
+  <g color="#63865b">
+    <use xlink:href="#pine" transform="translate(60 219) scale(.67)"/>
+    <use xlink:href="#pine" transform="translate(82 226) scale(.45)"/>
+    <use xlink:href="#pine" transform="translate(442 198) scale(.82)"/>
+    <use xlink:href="#pine" transform="translate(467 192) scale(1.06)"/>
+    <use xlink:href="#pine" transform="translate(410 211) scale(.62)"/>
+    <use xlink:href="#pine" transform="translate(381 218) scale(.52)"/>
+  </g>
+  <g color="#345f48">
+    <use xlink:href="#pine" transform="translate(8 250) scale(1.78)"/>
+    <use xlink:href="#pine" transform="translate(38 241) scale(1.2)"/>
+    <use xlink:href="#pine" transform="translate(78 266) scale(.95)"/>
+    <use xlink:href="#pine" transform="translate(496 249) scale(1.93)"/>
+    <use xlink:href="#pine" transform="translate(454 267) scale(1.5)"/>
+    <use xlink:href="#pine" transform="translate(422 255) scale(1.04)"/>
+    <use xlink:href="#pine" transform="translate(375 272) scale(.93)"/>
+  </g>
+  <path fill="#9faa57" d="M0 215Q35 188 66 226Q90 220 108 246Q141 244 147 266H0ZM500 208Q457 195 435 231Q380 214 367 261H500Z"/>
+  <path fill="#6c8d49" d="M0 222q25-16 62 16q20-10 51 12l27 36H0Zm500-3q-36-3-49 25q-45-26-86 25l-90 10h225Z"/>
+  <path fill="#365e46" d="M0 243q55-25 97 24h310q45-39 93-24v113H0Z"/>
+  <path fill="#596b55" d="M0 276 42 255 81 261 101 278 391 281 448 254 500 262 500 327H0Z"/>
+  <path fill="#acac78" d="M0 276 42 255 81 261 60 264 43 274Zm392 5 56-27 52 8-57 1-13 11Z"/>
+  <!-- 水面与倒影 -->
+  <path fill="url(#pool)" d="M0 306 95 279H395L500 303V560H0Z"/>
+  <path fill="#e5e5b0" d="M84 283h361l-57 7 72 18h-77l30 6-86 6H66l61-11H37l110-17Z"/>
+  <path fill="#fff1bd" d="M114 302l33 4-54 3 94 5-39 6 33 6-52 3 17 9-72 5 25 6-42 6 40 6-49 8 80 6 72-75Z"/>
+  <path fill="#377d68" opacity=".55" d="M0 306 80 289 53 304 85 313 32 323 49 331 0 338ZM500 313 410 303 436 319 396 328 470 348 435 352 500 376Z"/>
+  <ellipse cx="256" cy="401" rx="182" ry="33" fill="#498c73"/>
+  <ellipse cx="255" cy="398" rx="160" ry="22" fill="#226755"/>
+  <path stroke="#eff2c3" fill="none" stroke-linecap="round" stroke-width="3.5" d="M0 368h27m7-1h12m375-16h54m-76 4h12M72 322H51M91 335h13M368 299h19M106 392q-68 16 51 31m-103-9q15 18 125 24m195-6q113-15 69-34M93 464q121 14 186-1m30-2 24-2M31 489h109m181 18 58-4"/>
+  <!-- 水豚 -->
+  <g stroke="#4e3423" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#bc753f" d="M217 394C228 282 283 270 343 291Q392 309 404 379Q398 418 217 394Z"/>
+    <path fill="#e4a152" stroke="none" d="M276 292Q359 268 392 355L315 338Z"/>
+    <path fill="#94522e" stroke="none" d="M280 386Q369 397 401 365L401 380Q379 408 280 395Z"/>
+    <path fill="#bf7c41" d="M168 241C146 226 151 198 173 202Q195 207 191 232Z"/>
+    <path fill="#75442c" stroke="none" d="M171 232Q155 210 169 211Q183 215 181 230Z"/>
+    <path fill="#d9924e" d="M127 288C148 247 175 212 245 213Q305 216 322 290Q334 334 315 386Q270 413 180 388Q145 379 131 357Q97 347 127 288Z"/>
+    <path fill="#efad5a" stroke="none" d="M125 298Q159 208 252 216Q282 218 300 248Q272 233 218 241Q173 247 142 300Z"/>
+    <path fill="#bf733d" stroke="none" d="M293 251Q374 409 185 366L152 373Q222 413 312 384Q340 300 293 251Z"/>
+    <path fill="#a35d37" d="M267 239C264 223 282 200 300 214C315 226 295 251 285 251"/>
+    <path fill="#673c25" stroke="none" d="M276 237Q279 215 293 222Q303 231 283 243Z"/>
+    <path fill="#996139" d="M161 271Q138 267 120 285C93 316 106 358 140 364Q198 373 201 317Q203 279 161 271Z"/>
+    <path fill="#b47644" stroke="none" d="M114 309Q126 258 180 284Q130 272 114 309Z"/>
+    <path fill="#482f22" stroke="none" d="M117 295Q124 285 146 292Q154 297 137 307Q132 310 126 306Q116 299 117 295Z"/>
+    <path fill="none" stroke="#402e20" stroke-width="4.5" d="M132 305v18l-8 5m8-5q8 10 19 5"/>
+    <path fill="none" stroke="#402e20" stroke-width="6" d="M203 276Q215 287 230 274"/>
+    <ellipse fill="#e98955" stroke="none" cx="234" cy="304" rx="19" ry="10"/>
+    <path fill="none" stroke="#a85f36" stroke-width="3" d="M228 306l4-6m4 7 4-6m18 35-3 8m12-12-4 10m18 19-3 7m67-42-2 8m11-6-2 9m16 12-2 6"/>
+    <path fill="none" stroke="#7e452b" stroke-width="3" d="M160 303h.5m6 6h.5m-10 3h.5"/>
+    <path fill="#ac6437" d="M268 393Q244 362 217 378Q194 396 229 401Q251 404 268 393Z"/>
+    <path fill="none" stroke-width="3.5" d="M225 391l-6 6m20-4-6 7"/>
+  </g>
+  <use xlink:href="#mandarin" transform="translate(222 191) rotate(-3) scale(1.14)"/>
+  <path fill="#4c997f" d="M94 379Q245 414 422 377L399 392Q290 417 143 398Z"/>
+  <g fill="none" stroke="#fff7cf" stroke-linecap="round">
+    <path stroke-width="4.5" d="M102 377q25 9 81 12m10 1h9m-7 6q43 13 98 0m24-2q49-1 91-15m-46-3 35-5M237 423q134-2 163-17M4 387h50"/>
+    <path stroke-width="6" opacity=".9" d="M83 291c-36-36 32-46 2-85M339 254c-29-27 34-42 11-85M369 260c-15-18 17-22 10-45"/>
+  </g>
+  <use xlink:href="#mandarin" transform="translate(122 449) rotate(-15) scale(.8)"/>
+  <use xlink:href="#mandarin" transform="translate(446 377) rotate(17) scale(.59)"/>
+  <path fill="#6eaf92" d="M82 452q29 2 66 0l-12 20-42-1Zm344-72 42-1-5 15-34 1Z"/>
+  <path fill="none" stroke-linecap="round" stroke="#fff0bd" stroke-width="3.5" d="M91 451q31 8 62-1m270-70q18 3 42-2m-232 62h44m37 3h27m-165 58h29m8-1h11m-89 21h37"/>
+  <!-- 岸边的岩石和草木 -->
+  <path fill="#314f40" d="M0 444 39 458 51 498 102 514 119 539 168 543 197 560H0ZM500 415 446 439 416 462 392 489 344 495 302 529 242 538 209 560H500Z"/>
+  <path fill="#708160" d="M0 447 36 461 49 501 21 483 0 484ZM500 415 444 441 404 484 443 462 500 479ZM367 493 339 495 305 526 354 513 388 541Z"/>
+  <path fill="#a3a36a" d="M500 415 444 441 415 472 446 450 500 432ZM365 491 339 495 311 519 347 502 377 511Z"/>
+  <use xlink:href="#grass" color="#376c46" transform="translate(5 505) rotate(34) scale(1.08)"/>
+  <use xlink:href="#grass" color="#829948" transform="translate(26 549) scale(1.16)"/>
+  <use xlink:href="#grass" color="#224f39" transform="translate(72 575) rotate(18)"/>
+  <use xlink:href="#grass" color="#426f40" transform="translate(481 528) rotate(-26)"/>
+  <use xlink:href="#grass" color="#749446" transform="translate(441 550) rotate(-12) scale(.9)"/>
+  <use xlink:href="#grass" color="#234f39" transform="translate(410 586) rotate(-18) scale(1.06)"/>
+  <use xlink:href="#grass" color="#233e32" transform="translate(496 577) scale(1.1)"/>
+  <path d="M0 0h500v560H0z" filter="url(#paper)" opacity=".13" style="mix-blend-mode:multiply"/>
+</svg>

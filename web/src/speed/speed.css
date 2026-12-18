@@ -1,0 +1,52 @@
+.speed-card { gap: 24px; padding: 26px; }
+.speed-card .card__header, .speed-card .card__title, .speed-metrics dt, .speed-card .card__footer {
+  display: flex;
+  align-items: center;
+}
+.speed-card .card__header { gap: 16px; flex-direction: column; }
+.speed-card .card__title { gap: 9px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.speed-card svg { color: var(--accent); flex-shrink: 0; }
+.speed-card .exchange { color: var(--muted); width: 18px; }
+.speed-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding-block: 32px;
+  background: var(--background);
+  border-radius: 16px;
+}
+.speed-metrics > div { padding: 0 12px; text-align: center; }
+.speed-metrics > div + div { border-left: 1px solid var(--separator); }
+.speed-metrics dt { color: var(--muted); font-size: 14px; gap: 8px; justify-content: center; }
+.speed-metrics dt svg { width: 17px; }
+.speed-metrics dd { margin-top: 12px; color: var(--muted); font-size: 14px; }
+.speed-metrics strong { color: var(--foreground); font-size: clamp(24px, 2.7vw, 40px); line-height: 1.2; margin-right: 8px; font-weight: 600; }
+.speed-metrics [data-active="true"] :is(dt, strong) { color: var(--accent); }
+.speed-card .card__footer { gap: 32px; }
+.speed-progress { flex: 1; display: grid; gap: 10px; font-size: 14px; }
+.speed-card .button { min-width: 134px; }
+.speed-card .button svg { color: currentColor; }
+@media (min-width: 791px) and (max-width: 1130px) {
+  .speed-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 30px; }
+  .speed-metrics > div:nth-child(3) { border-left: 0; }
+}
+@media (max-width: 790px) {
+  .speed-card { padding: 18px 16px; gap: 18px; }
+  .speed-card .card__header { gap: 10px; }
+  .speed-card .card__title { font-size: 14px; gap: 6px; }
+  .speed-metrics { grid-template-columns: minmax(0, 1fr); padding: 0 14px; }
+  .speed-metrics > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 16px 0; }
+  .speed-metrics > div + div { border: 0; border-top: 1px solid var(--separator); }
+  .speed-metrics dd { margin: 0 0 0 auto; font-size: 12px; }
+  .speed-metrics strong { font-size: 22px; margin-right: 5px; }
+  .speed-card .card__footer { gap: 16px; }
+}
+@media (max-width: 565px) {
+  .speed-card .card__footer { flex-direction: column; align-items: stretch; }
+  .speed-progress, .speed-metrics dt { font-size: 13px; }
+}
+@media (max-width: 408px) {
+  .speed-card .card__title svg { display: none; }
+  .speed-metrics > div { display: grid; gap: 6px; text-align: left; }
+  .speed-metrics dd { margin: 0; }
+  .speed-metrics dt { justify-content: start; }
+}

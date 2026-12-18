@@ -1,0 +1,81 @@
+@import "./traffic.css";
+
+.device-list { padding: 24px 26px 12px; gap: 20px; font-size: 14px; }
+.device-list .card__header {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+}
+.device-filters .button { padding-inline: 16px; gap: 7px; }
+.device-filters span { font-size: 12px; opacity: .8; }
+.device-search { width: min(100%, 264px); }
+.device-search .input-group__prefix { color: var(--muted); }
+.device-search .input-group__input { padding-inline-start: 12px; }
+.device-search svg { width: 17px; }
+.device-line {
+  display: grid;
+  grid-template-columns: minmax(162px, 1.18fr) minmax(120px, .72fr) minmax(114px, 1fr) minmax(98px, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.device-columns { background: var(--background); color: var(--muted); border-radius: 10px; font-size: 13px; }
+.device-columns span:first-child { padding-left: 26px; }
+.device-entry + .device-entry { border-top: 1px solid var(--separator); }
+.device-summary { cursor: pointer; min-height: 80px; border-radius: 10px; transition: background-color .15s; }
+.device-summary:hover { background: color-mix(in srgb, var(--default) 50%, transparent); }
+.device-summary small { display: block; font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+.device-identity, .device-link span, .device-note { display: flex; align-items: center; gap: 8px; }
+.device-identity { gap: 10px; }
+.device-identity strong { font-size: 15px; font-weight: 600; }
+.device-identity .chevron { width: 16px; flex-shrink: 0; color: var(--muted); transition: transform .16s; }
+.device-entry[data-expanded="true"] .chevron { transform: rotate(90deg); color: var(--accent); }
+.device-link span { white-space: nowrap; }
+.device-link svg { width: 17px; height: 17px; color: var(--accent); }
+.device-note { justify-content: space-between; min-width: 0; }
+.device-note { cursor: default; }
+.device-note .button:not(.button--icon-only) { margin-left: -7px; padding-inline: 7px; gap: 5px; }
+.device-note .button { color: var(--accent); flex-shrink: 0; }
+.device-note .button svg { width: 17px; }
+.device-empty { display: grid; justify-items: center; color: var(--muted); gap: 12px; padding-block: 52px; }
+.device-empty svg { width: 34px; height: 34px; }
+.device-details {
+  padding: 20px;
+  background: var(--background);
+  border-radius: 14px;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.device-facts { display: flex; flex-wrap: wrap; gap: 10px 24px; border-bottom: 1px solid var(--separator); padding-bottom: 16px; margin-bottom: 16px; }
+.device-facts div { display: flex; gap: 8px; font-size: 13px; }
+.device-facts dt { color: var(--muted); flex-shrink: 0; }
+@media (max-width: 750px) {
+  .device-list { padding: 16px 16px 4px; gap: 12px; }
+  .device-list .card__header { gap: 12px; }
+  .device-search { flex: 1 1 210px; }
+  .device-columns { display: none; }
+  .device-line.device-summary { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 14px 0; }
+  .device-summary .device-link { text-align: right; max-width: 120px; }
+  .device-link span { justify-content: flex-end; }
+  .device-address { padding-left: 26px; }
+  .device-details { padding: 14px; }
+  .device-note { justify-content: end; max-width: 152px; }
+  .device-filters { flex: 1 1 235px; }
+  .device-filters .button { flex: 1; padding-inline: 9px; }
+}
+@media (max-width: 480px) {
+  .device-list { padding-inline: 12px; }
+  .device-filters .button { padding-inline: 5px; gap: 4px; font-size: 13px; }
+  .device-line.device-summary { grid-template-columns: minmax(0,1fr); gap: 6px; }
+  .device-summary .device-link, .device-summary .device-note { max-width: none; justify-content: start; padding-left: 26px; }
+  .device-link { display: flex; gap: 8px; align-items: baseline; }
+  .device-link span { flex-shrink: 0; }
+  .device-note .button { margin-left: auto; }
+}
+@media (max-width: 360px) {
+  .device-search .input-group__input::placeholder { font-size: 14px; }
+}
