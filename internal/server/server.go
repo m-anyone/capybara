@@ -40,6 +40,7 @@ type router interface {
 	WiFi(context.Context) (openwrt.WiFiConfig, error)
 	AddWiFi(context.Context, openwrt.WiFiInput) error
 	EditWiFi(context.Context, openwrt.WiFiRef, string, string) error
+	SetWiFiRadio(context.Context, openwrt.WiFiRadioInput) error
 	SetWiFiAccess(context.Context, openwrt.WiFiRef, bool, *bool, *bool) error
 	SetWiFiBands(context.Context, openwrt.WiFiRef, []string) error
 	SetWiFiEnabled(context.Context, openwrt.WiFiRef, bool) error
@@ -88,6 +89,7 @@ func New(client router, web fs.FS, db *store.Store) Handler {
 	mux.Handle(sessionPath+"/devices", origin.Handler(a.setting(a.devices)))
 	mux.Handle(sessionPath+"/device-limits", origin.Handler(a.setting(a.deviceLimits)))
 	mux.Handle(sessionPath+"/wifi", origin.Handler(a.setting(a.wifi)))
+	mux.Handle(sessionPath+"/wifi-radio", origin.Handler(a.setting(a.wifiRadio)))
 	mux.Handle(sessionPath+"/device-traffic", origin.Handler(http.HandlerFunc(a.deviceTraffic)))
 	mux.Handle(sessionPath+"/speed", origin.Handler(a.speed()))
 	mux.Handle(sessionPath+"/traffic-setup", origin.Handler(http.HandlerFunc(a.trafficSetup)))

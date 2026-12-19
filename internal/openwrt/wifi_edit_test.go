@@ -62,6 +62,12 @@ config wifi-iface 'other'
 	check := func(key string, count int) {
 		t.Helper()
 		got, err := c.WiFi(ctx)
+		// 双频热点改名后, 两张网卡的影响列表和配置版本也应同步变化.
+		want.Radios[0].Settings.SSIDs = []string{"IoT", want.Networks[1].SSID}
+		want.Radios[1].Settings.SSIDs = []string{want.Networks[1].SSID, "Other"}
+		for _, radio := range want.Radios {
+			radio.Settings.Revision = radio.revision("")
+		}
 		if err != nil || !reflect.DeepEqual(want, got) || reloads != count {
 			t.Fatalf("unexpected networks after edit: %+v, reloads=%d err=%v", got, reloads, err)
 		}

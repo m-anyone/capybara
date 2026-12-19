@@ -23,9 +23,10 @@ type WiFiConfig struct {
 }
 
 type WiFiRadio struct {
-	ID       string `json:"id"`
-	Band     string `json:"band"`
-	Disabled bool   `json:"disabled"`
+	Settings *WiFiRadioSettings `json:"settings,omitempty"`
+	ID       string             `json:"id"`
+	Band     string             `json:"band"`
+	Disabled bool               `json:"disabled"`
 }
 
 type WiFiNetwork struct {

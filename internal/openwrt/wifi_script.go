@@ -106,19 +106,22 @@ for (let s in interfaces) {
 }
 `
 
-const wifiReadCode = wifiCursor + wifiClientsCode + `
-let config = {radios, networks};
+const wifiReadCode = wifiCursor + wifiClientsCode + wifiRadioDetailsCode + `
+let config = {radios, networks, details:radioDetails(null)};
 addConnected(config);
 printf("%J", config);
 `
 
-const wifiWriteCode = wifiCursor + `
+const wifiWritePrelude = wifiCursor + `
 let req = json(fs.stdin.read("all"));
 function done(state) { printf("%J", {state}); exit(0); }
 function pending() { return length(uci.cursor().changes("wireless")) > 0; }
 function set(id, key, value) {
     if (!cfg.set("wireless", id, key, value)) exit(1);
 }
+`
+
+const wifiWriteCode = wifiWritePrelude + `
 function newGroupID() {
     let tag = trim(fs.readfile("/proc/sys/kernel/random/uuid") || "");
     if (!tag) exit(1);
@@ -230,6 +233,9 @@ if (req.delete) {
     }
     for (let s in extra) remove(s);
 }
+` + wifiCommitCode
+
+const wifiCommitCode = `
 if (pending() || fs.readfile(path) !== source) done("conflict");
 if (!cfg.commit("wireless")) exit(1);
 // 原始文件只交给服务进程用于失败回滚, 按字节保留匿名段和其它接口配置.

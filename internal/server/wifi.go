@@ -48,6 +48,11 @@ func (a *api) wifi(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
+	a.serveWiFi(w, r, a.writeWiFi)
+}
+
+// 网卡和热点共用同源校验, 写入超时和最新配置回读.
+func (a *api) serveWiFi(w http.ResponseWriter, r *http.Request, write func(http.ResponseWriter, *http.Request) bool) {
 	if !sameOrigin(r) {
 		w.WriteHeader(http.StatusForbidden)
 		return
@@ -61,7 +66,7 @@ func (a *api) wifi(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		// 访问权限切换可能触发无线网络和防火墙重载, 为结果校验预留时间.
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Minute))
-		if !a.writeWiFi(w, r) {
+		if !write(w, r) {
 			return
 		}
 	}
@@ -151,6 +156,10 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 			err = openwrt.ErrInvalidWiFi
 		}
 	}
+	return wifiWriteOK(w, err)
+}
+
+func wifiWriteOK(w http.ResponseWriter, err error) bool {
 	switch {
 	case err == nil:
 		return true

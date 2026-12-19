@@ -21,20 +21,21 @@ type wifiPower struct {
 }
 
 type wifiChange struct {
-	Edit     *wifiEdit  `json:"edit,omitempty"`
-	Power    *wifiPower `json:"power,omitempty"`
-	Add      *WiFiInput `json:"add,omitempty"`
-	Delete   *WiFiRef   `json:"delete,omitempty"`
-	Toggle   *WiFiRef   `json:"toggle,omitempty"`
-	Bands    *WiFiRef   `json:"bands,omitempty"`
-	Radios   []string   `json:"radios,omitempty"`
-	Internet bool       `json:"internet"`
-	LAN      *bool      `json:"lan,omitempty"`
-	Admin    *bool      `json:"admin,omitempty"`
-	Target   string     `json:"target,omitempty"`
-	Expect   string     `json:"expect,omitempty"`
-	Current  string     `json:"current,omitempty"`
-	Check    bool       `json:"check"`
+	Radio    *WiFiRadioInput `json:"radio,omitempty"`
+	Edit     *wifiEdit       `json:"edit,omitempty"`
+	Power    *wifiPower      `json:"power,omitempty"`
+	Add      *WiFiInput      `json:"add,omitempty"`
+	Delete   *WiFiRef        `json:"delete,omitempty"`
+	Toggle   *WiFiRef        `json:"toggle,omitempty"`
+	Bands    *WiFiRef        `json:"bands,omitempty"`
+	Radios   []string        `json:"radios,omitempty"`
+	Internet bool            `json:"internet"`
+	LAN      *bool           `json:"lan,omitempty"`
+	Admin    *bool           `json:"admin,omitempty"`
+	Target   string          `json:"target,omitempty"`
+	Expect   string          `json:"expect,omitempty"`
+	Current  string          `json:"current,omitempty"`
+	Check    bool            `json:"check"`
 }
 
 type wifiResult struct {
@@ -47,19 +48,23 @@ type wifiResult struct {
 }
 
 func (c *Client) WiFi(ctx context.Context) (WiFiConfig, error) {
-	var cfg WiFiConfig
+	var cfg wifiSnapshot
 	if err := c.runUCIScript(ctx, wifiReadCode, nil, &cfg); err != nil {
 		return WiFiConfig{}, err
 	}
 	if cfg.Radios == nil || cfg.Networks == nil {
 		return WiFiConfig{}, errResponse
 	}
-	return cfg, nil
+	return cfg.config(), nil
 }
 
 func (c *Client) writeWiFi(ctx context.Context, change wifiChange) (wifiResult, error) {
 	var result wifiResult
-	if err := c.runUCIScript(ctx, wifiWriteCode, change, &result); err != nil {
+	script := wifiWriteCode
+	if change.Radio != nil {
+		script = wifiRadioWriteCode
+	}
+	if err := c.runUCIScript(ctx, script, change, &result); err != nil {
 		return wifiResult{}, err
 	}
 	if result.Current != "" && !wifiManagedName.MatchString(result.Current) {
@@ -99,6 +104,12 @@ func (c *Client) applyWiFi(ctx context.Context, change wifiChange, manager wifiN
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if change.Radio != nil {
+		change.Expect, err = c.checkRadio(ctx, *change.Radio)
+		if err != nil || change.Expect == "" {
+			return err
+		}
 	}
 	// 先核对 AP, 再按逻辑 WiFi 配置一次网段. 双频的两个接口使用同一个目标.
 	if change.Add != nil || change.Toggle != nil {
