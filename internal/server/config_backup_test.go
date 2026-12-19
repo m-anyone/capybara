@@ -53,6 +53,9 @@ func TestConfigBackupLifecycle(t *testing.T) {
 		return cfg
 	}
 	before := export()
+	if before.App.Port != store.DefaultPort {
+		t.Fatalf("export port: %d", before.App.Port)
+	}
 	if len(before.App.DeviceNotes) != 1 || before.App.DeviceNotes[0].Note != "离线设备" || before.Hosts == nil {
 		t.Fatal("missing offline note or empty host list")
 	}
@@ -69,11 +72,17 @@ func TestConfigBackupLifecycle(t *testing.T) {
 		r.writes != 0 || !reflect.DeepEqual(export(), before) {
 		t.Fatalf("preview: %d, %+v", w.Code, got)
 	}
+	withPort := strings.Replace(body, `"maxSessions"`, `"port":9000,"maxSessions"`, 1)
+	w = configRequest(h, c, "POST", withPort, nil)
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Port != 9000 || !reflect.DeepEqual(export(), before) {
+		t.Fatalf("port preview: %d, %+v", w.Code, got)
+	}
 	next, err := parseBackup([]byte(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 首次导入更新四个系统设置, 重复导入同一个文件时跳过已生效的变更.
+	// 旧版备份沿用当前端口. 首次导入更新四个系统设置, 重复导入跳过已生效的变更.
+	next.App.Port = before.App.Port
 	for range 2 {
 		w = configRequest(h, c, "PUT", body, nil)
 		if w.Code != 204 || w.Body.Len() != 0 || r.writes != 4 || !reflect.DeepEqual(export(), next) {

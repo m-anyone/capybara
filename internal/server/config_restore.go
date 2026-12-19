@@ -77,6 +77,9 @@ func (a *api) restoreConfig(ctx context.Context, current, next backupConfig) (er
 	}
 	// 只更改计划时跳过 SQLite, 避免重写所有设备备注.
 	current.App.RebootPlan = next.App.RebootPlan
+	if next.App.Port == 0 {
+		next.App.Port = current.App.Port
+	}
 	if pending || !reflect.DeepEqual(current.App, next.App) {
 		if err = a.db.ImportConfig(ctx, next.App); err != nil {
 			return err

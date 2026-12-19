@@ -31,7 +31,7 @@ func TestMigrateRebootPlan(t *testing.T) {
 			t.Fatal(err)
 		}
 		old := &Store{db: raw, now: time.Now}
-		if err := old.SetSettings(ctx, cfg); err != nil {
+		if _, err := raw.Exec("UPDATE settings SET session_ttl_seconds=3600, max_sessions=4 WHERE id=1"); err != nil {
 			t.Fatal(err)
 		}
 		cookie, _, err = old.Create(ctx, "", key)
@@ -41,8 +41,11 @@ func TestMigrateRebootPlan(t *testing.T) {
 	})
 	db := openStore(t, path)
 	var version int
-	if err := db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 5 {
+	if err := db.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 6 {
 		t.Fatalf("version: %d, %v", version, err)
+	}
+	if got, err := db.Port(ctx); err != nil || got != DefaultPort {
+		t.Fatalf("port after migration: %d, %v", got, err)
 	}
 	if got, err := db.Settings(ctx); err != nil || got != cfg {
 		t.Fatalf("settings after migration: %+v, %v", got, err)

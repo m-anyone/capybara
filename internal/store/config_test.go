@@ -40,6 +40,9 @@ func TestConfigMigration(t *testing.T) {
 	if err := source.SetSettings(ctx, Settings{SessionTTL: 90 * time.Second, MaxSessions: 1}); err != nil {
 		t.Fatal(err)
 	}
+	if err := source.SetPort(ctx, 9000); err != nil {
+		t.Fatal(err)
+	}
 	for _, row := range []DeviceNote{{"02:11:22:33:44:02", "离线🙂"}, {"02:11:22:33:44:01", "手机"}} {
 		if err := source.SetDeviceNote(ctx, row.MAC, row.Note); err != nil {
 			t.Fatal(err)
@@ -57,7 +60,7 @@ func TestConfigMigration(t *testing.T) {
 	cfg := snapshot(t, source)
 	// 模拟导出接口从 cron 读取计划并填入兼容的备份格式.
 	cfg.RebootPlan = RebootPlan{true, "00:30", []int{1, 2}}
-	want := `{"sessionTTLSeconds":90,"maxSessions":1,"rebootPlan":{"enabled":true,"time":"00:30","days":[1,2]},"deviceNotes":[{"mac":"02:11:22:33:44:01","note":"手机"},{"mac":"02:11:22:33:44:02","note":"离线🙂"}]}`
+	want := `{"sessionTTLSeconds":90,"maxSessions":1,"port":9000,"rebootPlan":{"enabled":true,"time":"00:30","days":[1,2]},"deviceNotes":[{"mac":"02:11:22:33:44:01","note":"手机"},{"mac":"02:11:22:33:44:02","note":"离线🙂"}]}`
 	if data, err := json.Marshal(cfg); err != nil || string(data) != want {
 		t.Fatalf("backup: %s, %v", data, err)
 	}
@@ -91,6 +94,8 @@ func TestConfigValidation(t *testing.T) {
 		func(c *Config) { c.SessionTTLSeconds = math.MaxInt64 },
 		func(c *Config) { c.MaxSessions = 0 },
 		func(c *Config) { c.MaxSessions = 1025 },
+		func(c *Config) { c.Port = 22 },
+		func(c *Config) { c.Port = 65536 },
 		func(c *Config) { c.RebootPlan.Time = "24:00" },
 		func(c *Config) { c.RebootPlan.Days = []int{1, 1} },
 		func(c *Config) { c.DeviceNotes = nil },
@@ -128,7 +133,7 @@ func TestConfigImportRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := Config{
-		SessionTTLSeconds: 60, MaxSessions: 1024,
+		SessionTTLSeconds: 60, MaxSessions: 1024, Port: 9090,
 		RebootPlan:  RebootPlan{true, "09:00", []int{5}},
 		DeviceNotes: []DeviceNote{{"02:11:22:33:44:02", strings.Repeat("汉", 64)}, {"02:11:22:33:44:03", "reject"}},
 	}
@@ -158,7 +163,7 @@ func TestConfigConsistentSnapshot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data", "test.db")
 	reader, writer := openStore(t, path), openStore(t, path)
 	a := snapshot(t, reader)
-	b := Config{60, 1, DefaultRebootPlan(), []DeviceNote{{"02:11:22:33:44:55", "家用"}}}
+	b := Config{60, 1, 9090, DefaultRebootPlan(), []DeviceNote{{"02:11:22:33:44:55", "家用"}}}
 	ctx := t.Context()
 	finished := make(chan error, 1)
 	// 另一连接交替替换整套设置, 每份导出都应对应一次完整提交.

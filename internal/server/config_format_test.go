@@ -29,6 +29,7 @@ func TestBackupFormatRoundTrip(t *testing.T) {
 	if got, err := parseBackup([]byte(backupV1)); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("v1: %+v, %v", got, err)
 	}
+	want.App.Port = 9090
 	for _, zone := range []string{"UTC", "America/New York", "Etc/GMT+5"} {
 		want.Timezone = zone
 		want.App.RebootPlan.Enabled = true
@@ -88,6 +89,10 @@ func TestBackupFormatInvalid(t *testing.T) {
 		{`"capybara"`, `"other"`}, {`"version":1`, `"version":2`}, {`"version":1`, `"version":"1"`},
 		{`"version":1`, `"version":1,"version":1`}, {`"hostname"`, `"Hostname"`},
 		{`"maxSessions"`, `"maxSessions":64,"maxSessions"`},
+		{`"maxSessions"`, `"port":0,"maxSessions"`}, {`"maxSessions"`, `"port":null,"maxSessions"`},
+		{`"maxSessions"`, `"port":22,"maxSessions"`}, {`"maxSessions"`, `"port":65536,"maxSessions"`},
+		{`"maxSessions"`, `"port":"9090","maxSessions"`}, {`"maxSessions"`, `"port":9090.5,"maxSessions"`},
+		{`"maxSessions"`, `"port":9090,"port":9090,"maxSessions"`},
 		{`"enabled"`, `"enabled":false,"\u0065nabled"`}, {`"name"`, `"name":"test","name"`},
 		{`"mac"`, `"mac":"x","mac"`}, {`"enabled":false`, `"enabled":0`},
 		{"Office-Router", "-test"}, {"Asia/Shanghai", "../etc/passwd"}, {"Asia/Shanghai", `Asia/\nShanghai`},

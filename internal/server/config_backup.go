@@ -18,6 +18,7 @@ type configPreview struct {
 	DeviceNotes       int              `json:"deviceNotes"`
 	SessionTTLSeconds int64            `json:"sessionTTLSeconds"`
 	MaxSessions       int              `json:"maxSessions"`
+	Port              int              `json:"port,omitempty"`
 	RebootPlan        store.RebootPlan `json:"rebootPlan"`
 }
 
@@ -69,6 +70,7 @@ func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) 
 		preview(w, configPreview{
 			Hostname: next.Hostname, Timezone: next.Timezone, Hosts: len(next.Hosts), DeviceNotes: len(next.App.DeviceNotes),
 			SessionTTLSeconds: next.App.SessionTTLSeconds, MaxSessions: next.App.MaxSessions, RebootPlan: next.App.RebootPlan,
+			Port: next.App.Port,
 		})
 		return
 	}

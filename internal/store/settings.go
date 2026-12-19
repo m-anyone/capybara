@@ -29,7 +29,8 @@ func (s *Store) Settings(ctx context.Context) (Settings, error) {
 	return settings(ctx, s.db)
 }
 
-const updateSettings = "UPDATE settings SET session_ttl_seconds=?, max_sessions=? WHERE id=1"
+// 旧版备份和仅修改会话的命令用 0 表示保留已有端口.
+const updateSettings = "UPDATE settings SET session_ttl_seconds=?, max_sessions=?, port=coalesce(nullif(?,0),port) WHERE id=1"
 
 var errSessionTTL = errors.New("session-ttl must be whole seconds between 1m and 72h")
 
@@ -45,6 +46,18 @@ func validateSettings(seconds int64, limit int) error {
 }
 
 func (s *Store) SetSettings(ctx context.Context, cfg Settings) error {
+	return s.setSettings(ctx, cfg, 0)
+}
+
+// 命令行同时指定会话设置和端口时, 用一条语句原子更新.
+func (s *Store) SetSettingsAndPort(ctx context.Context, cfg Settings, port int) error {
+	if !ValidPort(port) {
+		return errPort
+	}
+	return s.setSettings(ctx, cfg, port)
+}
+
+func (s *Store) setSettings(ctx context.Context, cfg Settings, port int) error {
 	if cfg.SessionTTL%time.Second != 0 {
 		return errSessionTTL
 	}
@@ -52,6 +65,6 @@ func (s *Store) SetSettings(ctx context.Context, cfg Settings) error {
 	if err := validateSettings(seconds, cfg.MaxSessions); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, updateSettings, seconds, cfg.MaxSessions)
+	_, err := s.db.ExecContext(ctx, updateSettings, seconds, cfg.MaxSessions, port)
 	return err
 }

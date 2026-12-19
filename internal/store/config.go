@@ -13,6 +13,7 @@ import (
 type Config struct {
 	SessionTTLSeconds int64        `json:"sessionTTLSeconds"`
 	MaxSessions       int          `json:"maxSessions"`
+	Port              int          `json:"port,omitempty"`
 	RebootPlan        RebootPlan   `json:"rebootPlan"`
 	DeviceNotes       []DeviceNote `json:"deviceNotes"`
 }
@@ -23,6 +24,9 @@ type DeviceNote struct {
 }
 
 func (cfg Config) Valid() bool {
+	if cfg.Port != 0 && !ValidPort(cfg.Port) {
+		return false
+	}
 	if validateSettings(cfg.SessionTTLSeconds, cfg.MaxSessions) != nil || !cfg.RebootPlan.Valid() || cfg.DeviceNotes == nil {
 		return false
 	}
@@ -54,6 +58,10 @@ func (s *Store) ExportConfig(ctx context.Context) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	port, err := readPort(ctx, tx)
+	if err != nil {
+		return Config{}, err
+	}
 	rows, err := tx.QueryContext(ctx, "SELECT mac,note FROM device_notes ORDER BY mac")
 	if err != nil {
 		return Config{}, err
@@ -76,6 +84,7 @@ func (s *Store) ExportConfig(ctx context.Context) (Config, error) {
 	return Config{
 		SessionTTLSeconds: int64(opts.SessionTTL / time.Second),
 		MaxSessions:       opts.MaxSessions,
+		Port:              port,
 		RebootPlan:        DefaultRebootPlan(),
 		DeviceNotes:       notes,
 	}, nil
@@ -90,7 +99,7 @@ func (s *Store) ImportConfig(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, updateSettings, cfg.SessionTTLSeconds, cfg.MaxSessions); err != nil {
+	if _, err := tx.ExecContext(ctx, updateSettings, cfg.SessionTTLSeconds, cfg.MaxSessions, cfg.Port); err != nil {
 		return err
 	}
 	// 导入接口先应用系统配置. 清理旧计划与导入应用设置共用事务, 失败时一起回滚.
