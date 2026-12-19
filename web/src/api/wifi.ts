@@ -1,4 +1,7 @@
 import { readJSON, request, responseError, SessionError } from "./session.ts";
+import { readRadioSettings, wiFiRadioDfs, wiFiRadioError, type WiFiRadioInput, type WiFiRadioSettings } from "./radio.ts";
+
+export { wiFiRadioDfs, wiFiRadioError, type WiFiRadioInput, type WiFiRadioSettings };
 
 export interface WiFiConfig {
   radios: WiFiRadio[];
@@ -9,6 +12,7 @@ export interface WiFiRadio {
   id: string;
   band: string;
   disabled: boolean;
+  settings?: WiFiRadioSettings;
 }
 
 export interface WiFiRef {
@@ -134,17 +138,22 @@ export function wiFiError(input: WiFiInput, config: WiFiConfig): string {
   return inputError(input, config);
 }
 
-async function readWiFi(response: Response): Promise<WiFiConfig | null> {
+async function readWiFi(response: Response, action: "wifi" | "wifiRadio" = "wifi"): Promise<WiFiConfig | null> {
   if (response.status === 401) return null;
-  if (response.status !== 200) throw responseError(response, "wifi");
-  const data = await readJSON<WiFiConfig>(response, "wifi");
-  if (!Array.isArray(data?.radios) || !Array.isArray(data.networks)) throw responseError(response, "wifi", 0);
+  if (response.status !== 200) throw responseError(response, action);
+  const data = await readJSON<WiFiConfig>(response, action);
+  if (!Array.isArray(data?.radios) || !Array.isArray(data.networks)) throw responseError(response, action, 0);
   // 只保留列表展示所需的公开字段, 密码仅用于新增和编辑请求.
   const radios = data.radios.map(row => {
     if (!validID(row?.id) || typeof row.band !== "string" || typeof row.disabled !== "boolean") {
-      throw responseError(response, "wifi", 0);
+      throw responseError(response, action, 0);
     }
-    return { id: row.id, band: row.band, disabled: row.disabled };
+    const radio: WiFiRadio = { id: row.id, band: row.band, disabled: row.disabled };
+    if (row.settings !== undefined) {
+      radio.settings = readRadioSettings(row.settings);
+      if (!radio.settings) throw responseError(response, action, 0);
+    }
+    return radio;
   });
   const networks = data.networks.map(row => {
     if (!validRef(row) || typeof row.encryption !== "string" || typeof row.disabled !== "boolean"
@@ -155,7 +164,7 @@ async function readWiFi(response: Response): Promise<WiFiConfig | null> {
       || (row.admin !== undefined && typeof row.admin !== "boolean")
       || (row.gateway !== undefined && !validGateway(row.gateway))
       || typeof row.internet !== "boolean" || typeof row.canToggle !== "boolean") {
-      throw responseError(response, "wifi", 0);
+      throw responseError(response, action, 0);
     }
     // 旧版接口缺省频段编辑能力. 连接数未知时保留空值, 与零台设备分开显示.
     const { id, radio, ssid, encryption, disabled, internet, canToggle, canChangeBands = false } = row;
@@ -223,5 +232,16 @@ export async function setWiFiBands(ref: WiFiRef, radios: string[]): Promise<WiFi
   return readWiFi(await request(endpoint, "PATCH", body, AbortSignal.timeout(60_000)));
 }
 
-export const wifiAPI = { loadWiFi, addWiFi, editWiFi, deleteWiFi, setWiFiAccess, setWiFiEnabled, setWiFiBands };
+export async function setWiFiRadio(radio: WiFiRadio, input: WiFiRadioInput): Promise<WiFiConfig | null> {
+  if (!validID(radio?.id) || radio.id.length > 64 || !radio.settings
+    || !readRadioSettings(radio.settings) || wiFiRadioError(radio, input)) throw new SessionError(400, "wifiRadio");
+  // 版本号对应用户确认的配置和影响范围. 只提交网卡标识及可编辑字段.
+  const { channel, htmode, txpower } = input;
+  const body = { id: radio.id, revision: radio.settings.revision, channel, htmode, txpower };
+  return readWiFi(await request("/api/session/wifi-radio", "PUT", body, AbortSignal.timeout(60_000)), "wifiRadio");
+}
+
+export const wifiAPI = {
+  loadWiFi, addWiFi, editWiFi, deleteWiFi, setWiFiAccess, setWiFiEnabled, setWiFiBands, setWiFiRadio,
+};
 export type WiFiAPI = typeof wifiAPI;

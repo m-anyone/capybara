@@ -3,6 +3,7 @@ import {
   wiFiBandError, wiFiEditError, wiFiError, type WiFiAPI, type WiFiConfig, type WiFiRef,
 } from "../src/api/wifi.ts";
 import { bandIDs } from "../src/wifi/bands.ts";
+import { editRadio, mt6000Radios, radioSnapshot } from "./radioSimulation.ts";
 
 // 每个逻辑 WiFi 独占一个 /24 网段, 同名双频共用网关. 删除后可重新分配空闲网段.
 function nextGateway(config: WiFiConfig): string {
@@ -17,7 +18,7 @@ const defaults = { disabled: false, canToggle: true, canChangeBands: true };
 
 function mt6000(): WiFiConfig {
   return {
-    radios: ["2g", "5g"].map((band, i) => ({ id: "radio" + i, band, disabled: false })),
+    radios: mt6000Radios(),
     networks: [
       {
         ...defaults, id: "home", ssid: "客厅", radio: "radio0", secondary: "radio1",
@@ -59,7 +60,8 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI {
     for (const radio of radios) radio.disabled = false;
   }
   return {
-    async loadWiFi() { return structuredClone(config); },
+    async loadWiFi() { return radioSnapshot(config); },
+    async setWiFiRadio(ref, input) { return editRadio(config, ref, input); },
     async addWiFi(input) {
       if (wiFiError(input, config)) throw new SessionError(400, "wifi");
       const { ssid, radio, secondary, encryption, enabled = true, internet, lan = false, admin = false } = input;
@@ -71,7 +73,7 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI {
         ...defaults, id, ssid, radio, secondary, encryption, disabled: !enabled,
         internet, lan, admin, connected: 0, gateway,
       });
-      return structuredClone(config);
+      return radioSnapshot(config);
     },
     async editWiFi(ref, newSSID, password = "") {
       const item = findNetwork(ref);
@@ -83,12 +85,12 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI {
         const radio = config.radios.find(r => r.id === item.radio);
         item.encryption = radio?.band === "6g" ? "sae" : "psk2";
       }
-      return structuredClone(config);
+      return radioSnapshot(config);
     },
     async deleteWiFi(ref) {
       const item = findManaged(ref);
       config.networks = config.networks.filter(n => n !== item);
-      return structuredClone(config);
+      return radioSnapshot(config);
     },
     async setWiFiAccess(ref, internet, lan, admin) {
       const item = findManaged(ref);
@@ -98,7 +100,7 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI {
       item.internet = internet;
       item.lan = lan;
       item.admin = admin;
-      return structuredClone(config);
+      return radioSnapshot(config);
     },
     async setWiFiEnabled(ref, enabled) {
       if (typeof enabled !== "boolean") throw new SessionError(400, "wifi");
@@ -106,7 +108,7 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI {
       if (enabled) enableRadios(bandIDs(item), item.id);
       if (!enabled || item.disabled) item.connected = 0;
       item.disabled = !enabled;
-      return structuredClone(config);
+      return radioSnapshot(config);
     },
     async setWiFiBands(ref, radios) {
       const item = findManaged(ref);
@@ -117,7 +119,7 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI {
       item.radio = radios[0];
       if (radios.length === 2) item.secondary = radios[1];
       else delete item.secondary;
-      return structuredClone(config);
+      return radioSnapshot(config);
     },
   };
 }

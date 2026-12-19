@@ -1,7 +1,7 @@
 import type { Host } from "./hosts";
 import type { DeviceLimit } from "./limits";
 import type { RebootPlan } from "./reboot";
-import type { WiFiInput, WiFiRef } from "./wifi";
+import type { WiFiInput, WiFiRadioInput, WiFiRef } from "./wifi";
 
 export interface NetworkInterface {
   up: boolean;
@@ -32,16 +32,17 @@ export interface Session {
 
 type Action = "session" | "hostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
   | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup"
-  | "config" | "importConfig" | "openwrt" | "wifi" | "limits" | "logs";
+  | "config" | "importConfig" | "openwrt" | "wifi" | "wifiRadio" | "limits" | "logs";
 type Endpoint = "/api/session" | "/api/session/hostname" | "/api/session/reboot-plan"
   | "/api/session/reboot" | "/api/session/timezone" | "/api/session/hosts" | "/api/session/power-history"
   | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup"
   | "/api/session/config" | "/api/session/openwrt-backup" | "/api/session/wifi" | "/api/session/device-limits"
-  | "/api/session/logs";
+  | "/api/session/logs" | "/api/session/wifi-radio";
 type WiFiAccess = { internet: boolean; lan: boolean; admin: boolean };
 type WiFiBody = (Omit<WiFiInput, "radio" | "secondary"> & WiFiAccess & { radio: string | string[] })
   | WiFiRef | (WiFiRef & WiFiAccess) | (WiFiRef & { radios: string[] }) | (WiFiRef & { enabled: boolean })
-  | (WiFiRef & { newSSID: string; password?: string });
+  | (WiFiRef & { newSSID: string; password?: string })
+  | (WiFiRadioInput & { id: string; revision: string });
 
 // 操作相关提示优先于通用提示, 所有错误均使用本地文案.
 const hostErrors = { 400: "主机记录无效, 请检查域名和 IP 地址", 409: "域名与已有 DNS 记录冲突" };
@@ -94,6 +95,13 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     422: "有 WiFi 仍与有线 LAN 共用网段, 请先为这些 WiFi 启用独立网段",
     500: "WiFi 配置回滚失败, 请通过有线 LAN 在 LuCI 中核对无线和防火墙设置",
     503: "WiFi 操作暂时失败, 请稍后重试",
+  },
+  wifiRadio: {
+    0: "无线网卡响应格式异常, 请刷新后重试",
+    400: "无线网卡设置无效, 请检查后重试",
+    409: "无线网卡配置或关联的 WiFi 已变化, 请刷新后重新确认",
+    500: "无线网卡配置回滚失败, 请通过有线 LAN 在 LuCI 中核对无线设置",
+    503: "无线网卡设置暂时不可用, 请稍后重试",
   },
   saveDeviceNote: { 400: "MAC 地址或备注无效", 503: "设备备注保存失败, 请稍后重试" },
   traffic: {
