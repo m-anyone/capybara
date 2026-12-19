@@ -18,6 +18,10 @@ test("模拟 MT6000 双频设备, 每个 WiFi 都有独立网段和连接设备�
     ["智能家居", "radio0", undefined, false, false, false, 2, "192.168.241.1"],
   ]);
   assert.ok(config?.networks.every(row => row.canChangeBands && row.canToggle && !row.disabled));
+  assert.deepEqual(config.networks.map(row => row.runtime), [
+    [{ radio: "radio0", state: "running" }, { radio: "radio1", state: "running" }],
+    [{ radio: "radio0", state: "running" }],
+  ]);
   const empty = simulateWiFi(false);
   assert.deepEqual(await empty.loadWiFi(), { radios: [], networks: [] });
   await assert.rejects(empty.addWiFi(input));
@@ -182,7 +186,10 @@ test("双频整体停用保留网关和权限, 重新启用从零台开始, 其�
   const before = (await api.loadWiFi())!;
   const [home, iot] = before.networks;
   assert.deepEqual(await api.setWiFiEnabled(home, true), before);
-  const off = { ...home, disabled: true, connected: 0 };
+  const off = {
+    ...home, disabled: true, connected: 0,
+    runtime: [{ radio: "radio0", state: "disabled" }, { radio: "radio1", state: "disabled" }],
+  };
   const disabled = await api.setWiFiEnabled(home, false);
   assert.deepEqual(disabled?.networks, [off, iot]);
   assert.deepEqual(disabled?.radios[0], before.radios[0]);
@@ -211,7 +218,7 @@ test("以停用状态创建, 调整频段和访问权限后仍停用, 仅在开�
   assert.deepEqual(changed.radios.map(r => r.settings?.ssids), [[], [single.ssid]]);
   assert.deepEqual(changed.networks, [{ ...single, internet: true, lan: true, admin: true }]);
   const on = (await api.setWiFiEnabled(single, true))!;
-  assert.deepEqual(on.networks, [{ ...changed.networks[0], disabled: false }]);
+  assert.deepEqual(on.networks, [{ ...changed.networks[0], disabled: false, runtime: [{ radio: "radio1", state: "running" }] }]);
   assert.deepEqual(on.radios.map(r => r.disabled), [true, false]);
 });
 
@@ -226,8 +233,50 @@ test("自定义热点可切换启用状态, 核对标识及布尔值", async () 
   await assert.rejects(api.setWiFiEnabled(custom, null as unknown as boolean), { status: 400 });
   assert.deepEqual(await api.loadWiFi(), config);
   const off = (await api.setWiFiEnabled(custom, false))!.networks[1];
-  assert.deepEqual(off, { ...custom, disabled: true, connected: 0 });
+  assert.deepEqual(off, { ...custom, disabled: true, connected: 0, runtime: [{ radio: "radio0", state: "disabled" }] });
   assert.deepEqual((await api.setWiFiEnabled(off, true))?.networks[1], { ...custom, connected: 0 });
+});
+
+test("5 GHz 状态独立变化, 2.4 GHz 保持正常, 恢复后仍保留用户编辑", async () => {
+  const api = simulateWiFi();
+  const first = (await api.loadWiFi())!;
+  const before = (await api.setWiFiAccess(first.networks[0], false, true, true))!;
+  for (const scenario of [
+    { state: "starting" }, { state: "dfs" }, { state: "failed", reason: "setup_failed" },
+    { state: "unknown", reason: "unavailable" },
+  ] as const) {
+    api.set5GHzState(scenario.state);
+    const current = (await api.loadWiFi())!;
+    assert.deepEqual(current.networks[0], {
+      ...before.networks[0], connected: null,
+      runtime: [{ radio: "radio0", state: "running" }, { radio: "radio1", ...scenario }],
+    });
+    assert.deepEqual(current.networks[1], before.networks[1]);
+    assert.deepEqual(current.radios[0], before.radios[0]);
+    assert.equal(current.radios[1].settings?.currentChannel, undefined);
+    assert.equal(current.radios[1].settings?.revision, before.radios[1].settings?.revision);
+  }
+  api.set5GHzState("running");
+  assert.deepEqual(await api.loadWiFi(), before);
+});
+
+test("5 GHz 异常期间新增和切换频段按网卡独立采样, 停用优先", async () => {
+  const api = simulateWiFi();
+  api.set5GHzState("failed");
+  const failed = { radio: "radio1", state: "failed", reason: "setup_failed" };
+  const running = { radio: "radio0", state: "running" };
+  const added = (await api.addWiFi({ ...input, radio: "radio1", secondary: "radio0" }))!.networks.at(-1)!;
+  assert.deepEqual(added.runtime, [failed, running]);
+  const high = (await api.setWiFiBands(added, ["radio1"]))!.networks.at(-1)!;
+  assert.deepEqual(high.runtime, [failed]);
+  const off = (await api.setWiFiEnabled(high, false))!.networks.at(-1)!;
+  assert.deepEqual(off.runtime, [{ radio: "radio1", state: "disabled" }]);
+  assert.equal(off.connected, 0);
+  const on = (await api.setWiFiEnabled(off, true))!.networks.at(-1)!;
+  assert.deepEqual(on.runtime, [failed]);
+  const low = (await api.setWiFiBands(on, ["radio0"]))!.networks.at(-1)!;
+  assert.deepEqual(low.runtime, [running]);
+  assert.equal(low.connected, 0);
 });
 
 test("双频中任一无线设备会连带开启其他热点时拒绝整组启用", async () => {

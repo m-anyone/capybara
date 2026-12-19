@@ -1,7 +1,8 @@
 import { readJSON, request, responseError, SessionError } from "./session.ts";
+import { readRuntime, type WiFiBandRuntime } from "./wifiRuntime.ts";
 import { readRadioSettings, wiFiRadioDfs, wiFiRadioError, type WiFiRadioInput, type WiFiRadioSettings } from "./radio.ts";
 
-export { wiFiRadioDfs, wiFiRadioError, type WiFiRadioInput, type WiFiRadioSettings };
+export { wiFiRadioDfs, wiFiRadioError, type WiFiRadioInput, type WiFiRadioSettings, type WiFiBandRuntime };
 
 export interface WiFiConfig {
   radios: WiFiRadio[];
@@ -32,6 +33,7 @@ export interface WiFiNetwork extends WiFiRef {
   canToggle: boolean;
   canChangeBands: boolean;
   connected?: number | null;
+  runtime?: WiFiBandRuntime[];
 }
 
 export interface WiFiInput {
@@ -171,6 +173,7 @@ async function readWiFi(response: Response, action: "wifi" | "wifiRadio" = "wifi
     const network: WiFiNetwork = { id, radio, ssid, encryption, disabled, internet, canToggle, canChangeBands };
     if (row.secondary !== undefined) network.secondary = row.secondary;
     if (row.connected !== undefined) network.connected = row.connected;
+    if (row.runtime !== undefined) network.runtime = readRuntime(row.runtime, radio, row.secondary);
     if (row.lan !== undefined) network.lan = row.lan;
     if (row.admin !== undefined) network.admin = row.admin;
     if (row.gateway !== undefined) network.gateway = row.gateway;

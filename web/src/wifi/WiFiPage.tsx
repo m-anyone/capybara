@@ -42,7 +42,7 @@ export function WiFiPage({ onChange, api = wifiAPI }: Props) {
         {networks.length ? (
           <div>
             <div className="wifi-row wifi-columns">
-              <span>名称 / 网段</span><span>频段</span><span>连接设备</span><span>加密方式</span>
+              <span>名称 / 网段</span><span>频段</span><span>运行状态</span><span>连接设备</span><span>加密方式</span>
               <span>启用</span>{permissions.map(p => <span key={p.key}>{p.label}</span>)}<span>操作</span>
             </div>
             {networks.map(network => (

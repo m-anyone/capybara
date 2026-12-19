@@ -1,10 +1,15 @@
-import { Button, Label, Switch, Tooltip } from "@heroui/react";
+import { Button, Chip, Label, Switch, Tooltip } from "@heroui/react";
 import { canEditWiFiPassword, type WiFiNetwork, type WiFiRadio } from "../api/wifi";
 import { Icon } from "../components/Icon";
 import { permissions } from "./access";
 import { isDualBandRadio } from "./bands";
-import { bandName, encryptionName } from "./labels";
+import { encryptionName } from "./labels";
+import { networkRuntime, runtimeLabels } from "./runtime";
 import type { WiFiAction } from "./actions";
+
+const colors = {
+  running: "success", starting: "accent", dfs: "warning", failed: "danger", disabled: "default", unknown: "default",
+} as const;
 
 interface Props {
   network: WiFiNetwork;
@@ -17,6 +22,7 @@ export function WiFiRow({ network, radios, onAction }: Props) {
     r.disabled && (r.id === network.radio || r.id === network.secondary));
   const editLabel = canEditWiFiPassword(network.encryption) ? "编辑名称和密码" : "编辑名称";
   const canEditBands = network.canChangeBands && radios.filter(isDualBandRadio).length > 1;
+  const { bands, partial, details } = networkRuntime(network, radios);
   return (
     <div className="wifi-row wifi-network">
       <div>
@@ -32,7 +38,12 @@ export function WiFiRow({ network, radios, onAction }: Props) {
           ? network.gateway.replace(/\.\d+$/, ".0/24") : network.canToggle ? "共享网段" : "自定义网络"}</p>
       </div>
       <div className="wifi-radio">
-        <span>{bandName(network, radios)}</span>
+        {bands.map(band => (
+          <div key={band.id} className="wifi-band">
+            <span>{band.name}</span>
+            <Chip size="sm" variant="soft" color={colors[band.state]}>{runtimeLabels[band.state]}</Chip>
+          </div>
+        ))}
         {canEditBands && (
           <Button isIconOnly size="sm" variant="ghost" aria-label={network.ssid + " 编辑频段"}
             onPress={() => onAction({ kind: "bands", network })}><Icon name="edit" /></Button>
@@ -74,6 +85,12 @@ export function WiFiRow({ network, radios, onAction }: Props) {
       )}
       <Button variant="ghost" size="sm" className="wifi-delete text-danger"
         onPress={() => onAction({ kind: "delete", network })}>删除</Button>
+      {(partial || details.length > 0) && (
+        <div className="wifi-runtime-detail">
+          {partial && <Chip size="sm" color="warning" variant="soft">部分异常</Chip>}
+          {details.map(detail => <span key={detail}>{detail}</span>)}
+        </div>
+      )}
     </div>
   );
 }

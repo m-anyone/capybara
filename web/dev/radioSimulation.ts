@@ -1,8 +1,19 @@
 import { SessionError } from "../src/api/session.ts";
 import {
-  wiFiRadioError, type WiFiConfig, type WiFiRadio, type WiFiRadioInput, type WiFiRadioSettings,
+  wiFiRadioError, type WiFiBandRuntime, type WiFiConfig, type WiFiRadio, type WiFiRadioInput, type WiFiRadioSettings,
 } from "../src/api/wifi.ts";
 import { bandIDs } from "../src/wifi/bands.ts";
+
+export type FiveGHzState = Exclude<WiFiBandRuntime["state"], "disabled">;
+
+function bandRuntime(radio: string, device: WiFiRadio | undefined, disabled: boolean, fiveGHz: FiveGHzState): WiFiBandRuntime {
+  if (disabled || device?.disabled) return { radio, state: "disabled" };
+  if (!device) return { radio, state: "unknown", reason: "unavailable" };
+  const state = device.band === "5g" ? fiveGHz : "running";
+  if (state === "failed") return { radio, state, reason: "setup_failed" };
+  if (state === "unknown") return { radio, state, reason: "unavailable" };
+  return { radio, state };
+}
 
 // 模拟一组地区可用信道和功率上限, 正式页面从路由器获取选项.
 export function mt6000Radios(): WiFiRadio[] {
@@ -29,7 +40,7 @@ function bump(settings: WiFiRadioSettings) {
 }
 
 // 每次模拟变更后同时更新主频段和第二频段的影响列表. 关闭中的热点仍保留关联关系.
-export function radioSnapshot(config: WiFiConfig) {
+export function radioSnapshot(config: WiFiConfig, fiveGHz: FiveGHzState) {
   for (const radio of config.radios) {
     const s = radio.settings;
     if (!s) continue;
@@ -39,7 +50,7 @@ export function radioSnapshot(config: WiFiConfig) {
       s.ssids = names;
       bump(s);
     }
-    if (radio.disabled || !networks.some(n => !n.disabled)) {
+    if (radio.disabled || !networks.some(n => !n.disabled) || (radio.band === "5g" && fiveGHz !== "running")) {
       delete s.currentWidth;
       delete s.currentChannel;
       delete s.currentPower;
@@ -49,7 +60,15 @@ export function radioSnapshot(config: WiFiConfig) {
     s.currentWidth = Number(s.htmode.match(/\d+$/)?.[0] ?? 20);
     s.currentPower = s.txpower === "" ? s.powers.at(-1) : Number(s.txpower);
   }
-  return structuredClone(config);
+  // 运行状态只写入本次快照, 方便模拟故障恢复时重新显示原来的设备数.
+  const snapshot = structuredClone(config);
+  for (const network of snapshot.networks) {
+    network.runtime = bandIDs(network).map(id =>
+      bandRuntime(id, snapshot.radios.find(r => r.id === id), network.disabled, fiveGHz));
+    if (network.runtime.every(band => band.state === "disabled")) network.connected = 0;
+    else if (network.runtime.some(band => band.state !== "running")) network.connected = null;
+  }
+  return snapshot;
 }
 
 export function editRadio(config: WiFiConfig, ref: WiFiRadio, input: WiFiRadioInput) {
@@ -62,5 +81,4 @@ export function editRadio(config: WiFiConfig, ref: WiFiRadio, input: WiFiRadioIn
     Object.assign(s, { channel, htmode, txpower });
     bump(s);
   }
-  return radioSnapshot(config);
 }
