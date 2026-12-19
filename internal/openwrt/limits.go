@@ -58,8 +58,8 @@ func (c *Client) DeviceLimits(ctx context.Context) (LimitConfig, error) {
 	}
 	if len(rows) > 0 && err == nil {
 		table, err := c.currentLimitTable(ctx)
-		rules, buildErr := makeLimitRules(rows, net.Devices)
-		result.Active = err == nil && buildErr == nil && rules.active(table)
+		rules, buildErr := c.makeLimitRules(ctx, rows, net.Devices)
+		result.Active = err == nil && buildErr == nil && rules.active(table) && net.Registered && c.hasLimitHooks()
 	}
 	return result, nil
 }
@@ -75,7 +75,7 @@ func (c *Client) RefreshDeviceLimits(ctx context.Context) error {
 	return c.syncLimits(ctx, nil)
 }
 
-// 刷新与手工修改共用锁. 启动时清理已删除配置对应的旧表, 空配置后续仅读 UCI.
+// 启动时迁移已有规则, 日常恢复由 OpenWrt 的接口事件和 fw4 驱动.
 func (c *Client) syncLimits(ctx context.Context, edit *DeviceLimit) error {
 	if err := lockLimits(ctx); err != nil {
 		return err
@@ -104,7 +104,25 @@ func (c *Client) syncLimits(ctx context.Context, edit *DeviceLimit) error {
 	if len(prev) == 0 && len(next) == 0 && c.limitsCleared {
 		return nil
 	}
+	// 与 WiFi 写入串行修改 firewall. 必须先拿 WiFi 锁, 让正在重载的 fw4 可以完成系统事件.
+	select {
+	case wifiWrites <- struct{}{}:
+		defer func() { <-wifiWrites }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	c.limitsCleared = false
+	lock, err := c.lockLimitEvents(ctx)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	// 迁移时网桥可能尚未就绪, 先接管系统事件以便接口上线后应用.
+	if edit == nil && len(next) > 0 {
+		if _, err := c.ensureLimitHooks(ctx); err != nil {
+			return err
+		}
+	}
 	var net limitNetwork
 	if len(next) > 0 {
 		net, err = c.limitNetwork(ctx)
@@ -112,7 +130,7 @@ func (c *Client) syncLimits(ctx context.Context, edit *DeviceLimit) error {
 			return err
 		}
 	}
-	rules, err := makeLimitRules(next, net.Devices)
+	rules, err := c.makeLimitRules(ctx, next, net.Devices)
 	if err != nil {
 		return err
 	}
@@ -122,7 +140,7 @@ func (c *Client) syncLimits(ctx context.Context, edit *DeviceLimit) error {
 	}
 	apply := !rules.active(table)
 	if apply {
-		if _, err := c.limitNFT(ctx, rules.script, "--check", "-f", "-"); err != nil {
+		if _, err := c.limitNFT(ctx, rules.Script, "--check", "-f", "-"); err != nil {
 			return err
 		}
 	}
@@ -132,17 +150,38 @@ func (c *Client) syncLimits(ctx context.Context, edit *DeviceLimit) error {
 	// 预检成功后才写入 UCI. nft 以单个原子事务提交整张独立表.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer cancel()
+	var undo func()
+	if edit != nil && len(next) > 0 {
+		undo, err = c.ensureLimitHooks(ctx)
+		if err != nil {
+			return err
+		}
+	}
 	changed := !slices.Equal(prev, next)
 	if changed {
 		if err := c.writeLimits(ctx, prev, next); err != nil {
+			if undo != nil {
+				undo()
+			}
 			return err
 		}
 	}
 	if apply && !c.loadLimitRules(ctx, rules) {
 		if changed && c.writeLimits(ctx, next, prev) == nil {
 			c.restoreLimitRules(ctx, prev, net.Devices)
+			if undo != nil && len(prev) == 0 {
+				undo()
+			}
 		}
 		return ErrLimitUnavailable
+	}
+	if len(next) == 0 && c.hasLimitHooks() {
+		if err := c.removeLimitHooks(ctx); err != nil {
+			if changed && c.writeLimits(ctx, next, prev) == nil {
+				c.restoreLimitRules(ctx, prev, net.Devices)
+			}
+			return err
+		}
 	}
 	c.limitsCleared = len(next) == 0
 	return nil
@@ -161,9 +200,9 @@ func (c *Client) restoreLimitRules(ctx context.Context, prev []DeviceLimit, devi
 		}
 		devices = net.Devices
 	}
-	old, err := makeLimitRules(prev, devices)
+	old, err := c.makeLimitRules(ctx, prev, devices)
 	if err == nil && !old.active(table) {
-		if _, err := c.limitNFT(ctx, old.script, "--check", "-f", "-"); err == nil {
+		if _, err := c.limitNFT(ctx, old.Script, "--check", "-f", "-"); err == nil {
 			c.loadLimitRules(ctx, old)
 		}
 	}

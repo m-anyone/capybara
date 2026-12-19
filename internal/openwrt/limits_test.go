@@ -15,15 +15,43 @@ import (
 )
 
 type mockLimitSystem struct {
+	include                         bool
 	rows                            []DeviceLimit
 	table, flow, fail               string
 	net                             limitNetwork
 	writes, checks, apply, commands int
 }
 
+// 事务单测使用最小规则表替身. 实际生成内容由 TestLimitRules 与 TestLimitNative* 覆盖.
+func mockRules(rows []DeviceLimit, devices []string) limitRules {
+	r := limitRules{Marker: fmt.Sprint("chain ", limitMarker, rows, devices)}
+	r.Script = "destroy table " + limitTable + "\ntable " + limitTable + " { " + r.Marker + " "
+	for _, row := range rows {
+		for addr, rate := range map[string]int{"saddr": row.Upload, "daddr": row.Download} {
+			if rate > 0 {
+				r.Script += fmt.Sprintf("ether %s %s limit rate over %d bytes/second ", addr, row.MAC, rate*125)
+				r.Count++
+			}
+		}
+	}
+	for _, dev := range devices {
+		for _, hook := range []string{"ingress", "egress"} {
+			h := "hook " + hook + " device " + dev
+			r.Hooks = append(r.Hooks, h)
+			r.Script += h + " jump up "
+		}
+	}
+	r.Script += "}"
+	return r
+}
+
 func (s *mockLimitSystem) client(t *testing.T) *Client {
 	t.Helper()
 	c := testClient(t)
+	c.limitRoot = t.TempDir()
+	if err := os.MkdirAll(c.limitRoot+"/var/run", 0700); err != nil {
+		t.Fatal(err)
+	}
 	c.stat = func(path string) (os.FileInfo, error) {
 		if path != LimitConfigPath {
 			t.Fatal("unexpected stat")
@@ -39,7 +67,28 @@ func (s *mockLimitSystem) client(t *testing.T) *Client {
 		if cmd.Path == "/usr/bin/ucode" && len(cmd.Args) == 3 && cmd.Args[1] == "-e" {
 			enc := json.NewEncoder(cmd.Stdout)
 			switch cmd.Args[2] {
+			case limitBuildCode:
+				var args limitBuildInput
+				if err := json.NewDecoder(cmd.Stdin).Decode(&args); err != nil {
+					t.Fatal(err)
+				}
+				return enc.Encode(mockRules(args.Rows, args.Devices))
+			case limitIncludeCode:
+				if s.fail == "include" {
+					return fail
+				}
+				var undo bool
+				if err := json.NewDecoder(cmd.Stdin).Decode(&undo); err != nil {
+					t.Fatal(err)
+				}
+				added := !s.include && !undo
+				s.include = !undo
+				if cmd.Stdout == nil {
+					return nil
+				}
+				return enc.Encode(map[string]bool{"added": added})
 			case limitNetworkCode:
+				s.net.Registered = s.include
 				return enc.Encode(s.net)
 			case limitsReadCode:
 				return enc.Encode(s.rows)
@@ -159,11 +208,8 @@ func TestLimitsLifecycle(t *testing.T) {
 }
 
 func TestLimitsStartupCleanup(t *testing.T) {
-	initial, err := makeLimitRules([]DeviceLimit{{MAC: limitedMAC, Upload: 500}}, []string{"br-lan"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := mockLimitSystem{table: initial.script}
+	initial := mockRules([]DeviceLimit{{MAC: limitedMAC, Upload: 500}}, []string{"br-lan"})
+	s := mockLimitSystem{table: initial.Script}
 	c := s.client(t)
 	if err := c.RefreshDeviceLimits(t.Context()); err != nil || s.apply != 1 || s.table != "" {
 		t.Fatalf("cleanup: %v", err)
@@ -187,8 +233,8 @@ func TestLimitFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			original := DeviceLimit{MAC: limitedMAC, Download: 1000}
 			s := mockLimitSystem{net: limitNetwork{Devices: []string{"br-lan"}}, fail: tc.name, rows: []DeviceLimit{original}}
-			old, _ := makeLimitRules(s.rows, s.net.Devices)
-			s.table = old.script
+			old := mockRules(s.rows, s.net.Devices)
+			s.table = old.Script
 			switch tc.name {
 			case "foreign table":
 				s.table = "table netdev capybara_limits { chain other {} }"

@@ -28,6 +28,7 @@ var (
 type Client struct {
 	managementPorts string
 	limitsCleared   bool
+	limitRoot       string
 	http            *http.Client
 	shadowPath      string
 	run             func(*exec.Cmd) error

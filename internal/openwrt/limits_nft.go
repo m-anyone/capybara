@@ -2,8 +2,6 @@ package openwrt
 
 import (
 	"context"
-	"crypto/sha256"
-	"fmt"
 	"os/exec"
 	"strings"
 	"time"
@@ -13,16 +11,26 @@ const limitTable = "netdev capybara_limits"
 const limitMarker = "cb_limits_v1_"
 
 type limitRules struct {
-	script string
-	marker string
-	hooks  []string
-	count  int
+	Script string   `json:"script"`
+	Marker string   `json:"marker"`
+	Hooks  []string `json:"hooks"`
+	Count  int      `json:"count"`
 }
 
-func makeLimitRules(rows []DeviceLimit, devices []string) (limitRules, error) {
-	rules := limitRules{script: "destroy table " + limitTable + "\n"}
+var limitBuildCode = limitBuilder + `
+let data = json(require("fs").stdin.read("all"));
+printf("%J", limitRules(data.rows,data.devices));
+`
+
+type limitBuildInput struct {
+	Rows    []DeviceLimit `json:"rows"`
+	Devices []string      `json:"devices"`
+}
+
+// 系统事件与交互保存调用同一份 ucode 规则生成器. 保存前额外预检 nft 事务并回读.
+func (c *Client) makeLimitRules(ctx context.Context, rows []DeviceLimit, devices []string) (limitRules, error) {
 	if len(rows) == 0 {
-		return rules, nil
+		return limitRules{Script: "destroy table " + limitTable + "\n"}, nil
 	}
 	if !validLimits(rows) {
 		return limitRules{}, ErrInvalidLimit
@@ -35,46 +43,25 @@ func makeLimitRules(rows []DeviceLimit, devices []string) (limitRules, error) {
 			return limitRules{}, ErrLimitUnavailable
 		}
 	}
-	// 共享方向链使设备在不同内网口以及 IPv4 与 IPv6 之间共用一个限速桶.
-	var body strings.Builder
-	for _, dir := range []struct{ name, hook, mac string }{{"up", "ingress", "saddr"}, {"down", "egress", "daddr"}} {
-		fmt.Fprintf(&body, " chain %s {\n", dir.name)
-		for _, row := range rows {
-			rate := row.Upload
-			if dir.name == "down" {
-				rate = row.Download
-			}
-			if rate == 0 {
-				continue
-			}
-			// 每 Kbps 为 125 字节每秒. 留出聚合数据包所需的突发容量.
-			fmt.Fprintf(&body, "  ether %s %s limit rate over %d bytes/second burst 65536 bytes counter drop\n", dir.mac, row.MAC, rate*125)
-			rules.count++
-		}
-		body.WriteString(" }\n")
-		for i, dev := range devices {
-			hook := fmt.Sprintf("hook %s device %q", dir.hook, dev)
-			rules.hooks = append(rules.hooks, hook)
-			fmt.Fprintf(&body, " chain %s_%d {\n  type filter %s priority -300; policy accept;\n  ether type { ip, ip6 } jump %s\n }\n", dir.name, i, hook, dir.name)
-		}
+	var rules limitRules
+	if err := c.runUCIScript(ctx, limitBuildCode, limitBuildInput{rows, devices}, &rules); err != nil ||
+		!strings.HasPrefix(rules.Script, "destroy table "+limitTable+"\n") ||
+		!strings.HasPrefix(rules.Marker, "chain "+limitMarker) || rules.Count == 0 || len(rules.Hooks) != len(devices)*2 {
+		return limitRules{}, ErrLimitUnavailable
 	}
-	// 将规则与接口的摘要写入独立标记链, 已匹配时保留计数器与限速桶状态.
-	key := sha256.Sum256([]byte(body.String()))
-	rules.marker = fmt.Sprintf("chain %s%x", limitMarker, key[:12])
-	rules.script += "table " + limitTable + " {\n " + rules.marker + " { }\n" + body.String() + "}\n"
 	return rules, nil
 }
 
 func (r limitRules) active(table string) bool {
-	if r.marker == "" {
+	if r.Marker == "" {
 		return table == ""
 	}
 	// nft 的设备名输出可能带引号. 先规范化空白和引号再核对每个方向的挂载点.
 	table = strings.Join(strings.Fields(strings.ReplaceAll(table, `"`, "")), " ")
-	if !strings.Contains(table, r.marker) || strings.Count(table, "limit rate over ") != r.count || strings.Count(table, " jump ") != len(r.hooks) {
+	if !strings.Contains(table, r.Marker) || strings.Count(table, "limit rate over ") != r.Count || strings.Count(table, " jump ") != len(r.Hooks) {
 		return false
 	}
-	for _, hook := range r.hooks {
+	for _, hook := range r.Hooks {
 		if !strings.Contains(table, strings.ReplaceAll(hook, `"`, "")+" ") {
 			return false
 		}
@@ -114,7 +101,7 @@ func (c *Client) currentLimitTable(ctx context.Context) (string, error) {
 }
 
 func (c *Client) loadLimitRules(ctx context.Context, rules limitRules) bool {
-	if _, err := c.limitNFT(ctx, rules.script, "-f", "-"); err != nil {
+	if _, err := c.limitNFT(ctx, rules.Script, "-f", "-"); err != nil {
 		return false
 	}
 	table, err := c.currentLimitTable(ctx)
