@@ -1,0 +1,93 @@
+package update
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+)
+
+// 用两份测试程序代替新旧服务, 实际执行内核进程切换和失败回退, 所有文件均位于测试目录.
+func TestProcessHandoff(t *testing.T) {
+	if dir := os.Getenv("CAPYBARA_TEST_HANDOFF"); dir != "" {
+		testHandoffProcess(t, dir)
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"success", "rollback"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			target := filepath.Join(dir, "capybara")
+			staged := filepath.Join(dir, stagingPrefix+"new")
+			for _, path := range []string{target, staged} {
+				if err := os.WriteFile(path, program, 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			old, _ := os.Stat(target)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, target, "-test.run=^TestProcessHandoff$")
+			cmd.Env = append(os.Environ(), "CAPYBARA_TEST_HANDOFF="+dir, "CAPYBARA_TEST_MODE="+mode)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("handoff: %v %s", err, out)
+			}
+			current, err := os.Stat(target)
+			if err != nil || os.SameFile(current, old) != (mode == "rollback") {
+				t.Fatal("wrong executable after handoff")
+			}
+			if _, err := os.Stat(staged); !os.IsNotExist(err) {
+				t.Fatal("staged executable retained")
+			}
+			checkTrialFile(t, filepath.Join(dir, "state"), mode)
+		})
+	}
+}
+
+func testHandoffProcess(t *testing.T, dir string) {
+	target := filepath.Join(dir, "capybara")
+	database := filepath.Join(dir, "state")
+	tx, err := beginTrial(database, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if WasRolledBack() {
+		if !running(target) {
+			t.Fatal("failed to return to installed program")
+		}
+		checkTrialFile(t, database, "rollback")
+		return
+	}
+	if tx == nil {
+		if !running(target) {
+			t.Fatal("unexpected executable")
+		}
+		if err := os.Setenv("CAPYBARA_TEST_PID", strconv.Itoa(os.Getpid())); err != nil {
+			t.Fatal(err)
+		}
+		tx = trial(filepath.Join(dir, stagingPrefix+"new"), target, database)
+		t.Fatal(tx.launch(t.Context(), func(_ context.Context, snapshot string) error {
+			return os.WriteFile(snapshot, []byte("rollback"), 0600)
+		}))
+	}
+	if os.Getenv("CAPYBARA_TEST_PID") != strconv.Itoa(os.Getpid()) || running(target) {
+		t.Fatal("invalid trial process")
+	}
+	trialFile(t, database, "success")
+	if os.Getenv("CAPYBARA_TEST_MODE") == "rollback" {
+		t.Fatal(tx.Rollback())
+	}
+	if err := tx.Commit(); err != nil || !running(target) {
+		t.Fatal("failed to activate installed executable", err)
+	}
+}
