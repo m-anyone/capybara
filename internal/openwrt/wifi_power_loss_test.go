@@ -27,6 +27,10 @@ func TestWiFiPowerLoss(t *testing.T) {
 			t.Fatal(c.AddWiFi(t.Context(), dualTestInput()))
 		case "delete":
 			t.Fatal(c.DeleteWiFi(t.Context(), powerWiFiRef(t, c)))
+		case "edit":
+			t.Fatal(editPowerWiFi(t, c))
+		case "expand":
+			t.Fatal(expandPowerWiFi(t, c))
 		case "recover":
 			c.RecoverWiFi(t.Context())
 		}
@@ -123,17 +127,23 @@ func TestWiFiJournalBeforeWritesUCI(t *testing.T) {
 
 func powerWiFiRef(t *testing.T, c *Client) WiFiRef {
 	t.Helper()
+	ap := powerWiFiAP(t, c)
+	return WiFiRef{ID: ap.ID, SSID: ap.SSID, Radio: ap.Radio}
+}
+
+func powerWiFiAP(t *testing.T, c *Client) WiFiNetwork {
+	t.Helper()
 	var networks []WiFiNetwork
 	if err := c.runUCIScript(t.Context(), wifiCursor+`printf("%J",networks);`, nil, &networks); err != nil {
 		t.Fatal(err)
 	}
 	for _, ap := range networks {
 		if ap.SSID == dualTestInput().SSID && ap.Secondary != "" && ap.Gateway != "" {
-			return WiFiRef{ID: ap.ID, SSID: ap.SSID, Radio: ap.Radio}
+			return ap
 		}
 	}
 	t.Fatal("missing dual-band AP")
-	return WiFiRef{}
+	return WiFiNetwork{}
 }
 
 func checkPendingWiFi(t *testing.T, c *Client, action string) wifiJournal {
@@ -191,16 +201,40 @@ func powerWiFiClient(t *testing.T, root, cut string) *Client {
 	replace := strings.NewReplacer("/etc/config/", root+"/etc/config/", "/sys/class/net/", root+"/net/",
 		"uci.cursor()", fmt.Sprintf("uci.cursor(%q,%q,%q)", root+"/etc/config", root+"/delta", root+"/overlay"))
 	mock := c.run
+	reloaded, verified := false, false
 	c.run = func(cmd *exec.Cmd) error {
 		if cmd.Path == "/sbin/wifi" {
+			reloaded = true
 			return nil
 		}
 		if cmd.Path != "/usr/bin/ucode" {
-			if cmd.Path == "/usr/sbin/nft" {
-				j := checkPendingWiFi(t, c, "add")
-				z.name, z.zone = j.Name, &j.Zone
+			if cmd.Path == "/usr/sbin/nft" && cmd.Args[len(cmd.Args)-1] == "forward" {
+				// 模拟的运行规则来自临时 UCI 已提交的策略, 包括编辑时的过渡策略.
+				pending, err := c.wifiJournals()
+				if err != nil || len(pending) != 1 {
+					t.Fatalf("expected a pending WiFi operation: %v", err)
+				}
+				z.name = pending[0].Name
+				probe, err := c.zoneScript(t.Context(), zoneChange{Name: z.name, Probe: true})
+				if err != nil || probe.Existing == nil {
+					t.Fatalf("failed to read temporary firewall rules: %v", err)
+				}
+				z.zone = probe.Existing
 			}
 			return mock(cmd)
+		}
+		if cmd.Args[2] == wifiEditRuntimeCode {
+			if cut == "before-verify" || cut == "grant" {
+				if !reloaded {
+					t.Fatal("verified wireless before reload")
+				}
+				if cut == "before-verify" {
+					t.Fatal(syscall.Kill(os.Getpid(), syscall.SIGKILL))
+				}
+			}
+			verified = true
+			_, err := fmt.Fprint(cmd.Stdout, "true")
+			return err
 		}
 		body := replace.Replace(cmd.Args[2])
 		if strings.Contains(body, `"/etc/`) || strings.Contains(body, "uci.cursor()") || strings.Contains(body, `"/sys/`) {
@@ -215,6 +249,10 @@ func powerWiFiClient(t *testing.T, root, cut string) *Client {
 			body = strings.Replace(body, wifi, wifi+" exit(72);", 1)
 		case "network", "dhcp", "firewall":
 			body = strings.Replace(body, zone, fmt.Sprintf("{ %s if (pkg === %q) exit(72); }", zone, cut), 1)
+		case "grant":
+			if verified {
+				body = strings.Replace(body, zone, `{ `+zone+` if (pkg === "firewall") exit(72); }`, 1)
+			}
 		}
 		cmd.Args[2] = body
 		var stderr bytes.Buffer
