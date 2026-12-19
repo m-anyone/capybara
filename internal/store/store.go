@@ -2,7 +2,6 @@
 package store
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -23,6 +22,15 @@ type Store struct {
 }
 
 func Open(path string) (*Store, error) {
+	m, err := Prepare(path)
+	if err != nil {
+		return nil, err
+	}
+	defer m.Close()
+	return m.Commit()
+}
+
+func connect(path string) (*sql.DB, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -37,12 +45,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, now: time.Now}
-	if err := s.migrate(); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("initialize SQLite: %w", err)
-	}
-	return s, nil
+	return db, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -77,33 +80,6 @@ func prepareFile(path string) error {
 		return f.Chmod(0600)
 	}
 	return nil
-}
-
-func (s *Store) migrate() error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var version int
-	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		return err
-	}
-	// 每项迁移从对应的 user_version 向前升级一级, 新建数据库也走同一路径.
-	migrations := []string{schema, rebootSchema, powerSchema, deviceNotesSchema, migrateCronSchema, portSchema, trafficResetSchema}
-	if version < 0 || version > len(migrations) {
-		return fmt.Errorf("unsupported schema version %d", version)
-	}
-	for _, migration := range migrations[version:] {
-		if _, err = tx.Exec(migration); err != nil {
-			return err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	_, err = s.Settings(context.Background())
-	return err
 }
 
 const schema = `
