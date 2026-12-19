@@ -102,11 +102,11 @@ func ValidWiFiInput(input WiFiInput) bool {
 	if input.Secondary != "" && (!wifiSection.MatchString(input.Secondary) || input.Radio == input.Secondary) {
 		return false
 	}
-	switch input.Encryption {
-	case "psk2", "sae-mixed", "sae":
-		return true
-	}
-	return false
+	return validWiFiEncryption(input.Encryption)
+}
+
+func validWiFiEncryption(mode string) bool {
+	return mode == "psk2" || mode == "sae-mixed" || mode == "sae"
 }
 
 // 频段组合由实际 radio 的 UCI 配置核对.
@@ -117,17 +117,11 @@ func ValidWiFiBands(radios []string) bool {
 
 // 启停只更新选中热点的无线接口, 保留原网段和访问权限.
 func (c *Client) SetWiFiEnabled(ctx context.Context, ref WiFiRef, enabled bool) error {
-	if !ValidWiFiRef(ref) {
-		return ErrInvalidWiFi
-	}
-	return c.changeWiFi(ctx, wifiChange{Power: &wifiPower{WiFiRef: ref, Enabled: enabled}})
+	return c.UpdateWiFi(ctx, ref, WiFiUpdate{Enabled: &enabled})
 }
 
 func (c *Client) SetWiFiBands(ctx context.Context, ref WiFiRef, radios []string) error {
-	if !ValidWiFiRef(ref) || !ValidWiFiBands(radios) {
-		return ErrInvalidWiFi
-	}
-	return c.changeWiFi(ctx, wifiChange{Bands: &ref, Radios: radios})
+	return c.UpdateWiFi(ctx, ref, WiFiUpdate{Radios: radios})
 }
 
 func ValidWiFiRef(ref WiFiRef) bool {

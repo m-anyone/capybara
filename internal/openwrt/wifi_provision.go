@@ -13,6 +13,11 @@ func (c *Client) prepareWiFiAccess(ctx context.Context, change *wifiChange, mana
 	if err := ctx.Err(); err != nil {
 		return wifiProvision{}, err
 	}
+	// 共享网段的公网状态来自 AP 所属网络. 在分配独立网段前核对该快照.
+	if check.Current == "" && change.expectedAccess != nil &&
+		*change.expectedAccess != (WiFiAccessSnapshot{Internet: check.Internet}) {
+		return wifiProvision{}, ErrWiFiConflict
+	}
 	internet, lan, admin := change.Internet, change.LAN, change.Admin
 	if change.Add != nil {
 		internet, lan, admin = change.Add.Internet, &change.Add.LAN, &change.Add.Admin

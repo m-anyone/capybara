@@ -42,13 +42,14 @@ type wifiChange struct {
 }
 
 type wifiResult struct {
-	Zone    *wifiZone `json:"zone,omitempty"`
-	State   string    `json:"state"`
-	Before  string    `json:"before"`
-	After   string    `json:"after"`
-	Current string    `json:"current,omitempty"`
-	LAN     bool      `json:"lan,omitempty"`
-	Admin   bool      `json:"admin,omitempty"`
+	Zone     *wifiZone `json:"zone,omitempty"`
+	State    string    `json:"state"`
+	Before   string    `json:"before"`
+	After    string    `json:"after"`
+	Current  string    `json:"current,omitempty"`
+	Internet bool      `json:"internet,omitempty"`
+	LAN      bool      `json:"lan,omitempty"`
+	Admin    bool      `json:"admin,omitempty"`
 }
 
 func (c *Client) WiFi(ctx context.Context) (WiFiConfig, error) {
@@ -87,7 +88,9 @@ func (c *Client) writeWiFi(ctx context.Context, change wifiChange) (wifiResult, 
 	case "conflict":
 		return wifiResult{}, ErrWiFiConflict
 	case "same":
-		if !change.Check && (change.Edit != nil || change.Power != nil || change.Bands != nil || change.Toggle != nil && change.Current != "") {
+		// 迁移共享网段必须写入无线引用. 仅独立网段更新权限时可以跳过重载.
+		if !change.Check && (change.Toggle != nil && change.Current != "" ||
+			change.Toggle == nil && (change.Edit != nil || change.Power != nil || change.Bands != nil)) {
 			return result, nil
 		}
 	case "checked":

@@ -1,52 +1,77 @@
 package openwrt
 
-import "context"
+import (
+	"context"
+	"net/netip"
+)
 
 type wifiEdit struct {
 	WiFiRef
-	NewSSID  string `json:"newSSID"`
-	Password string `json:"password,omitempty"`
+	NewSSID    string `json:"newSSID,omitempty"`
+	Password   string `json:"password,omitempty"`
+	Encryption string `json:"encryption,omitempty"`
 }
 
-// 空密码表示沿用路由器上的密钥. 新密码与新增 WiFi 使用相同的校验规则.
+// WiFiUpdate 只携带用户修改的字段. 空字符串和 nil 表示沿用路由器当前配置.
+type WiFiUpdate struct {
+	NewSSID    string
+	Password   string
+	Encryption string
+	Enabled    *bool
+	Radios     []string
+	Access     *WiFiUpdateAccess
+}
+
+type WiFiUpdateAccess struct {
+	Internet, LAN, Admin bool
+	ExpectedAccess       WiFiAccessSnapshot
+}
+
+func ValidWiFiUpdate(update WiFiUpdate) bool {
+	if update.NewSSID != "" && !validSSID(update.NewSSID) ||
+		update.Password != "" && !validWiFiPassword(update.Password) ||
+		update.Encryption != "" && !validWiFiEncryption(update.Encryption) ||
+		update.Radios != nil && !ValidWiFiBands(update.Radios) {
+		return false
+	}
+	if update.Access != nil && update.Access.ExpectedAccess.Gateway != "" {
+		ip, err := netip.ParseAddr(update.Access.ExpectedAccess.Gateway)
+		return err == nil && ip.Is4()
+	}
+	return update.NewSSID != "" || update.Password != "" || update.Encryption != "" ||
+		update.Radios != nil || update.Enabled != nil || update.Access != nil
+}
+
+// 每项变更都指向同一个原始热点. 在同一个写锁内预检网段, 提交所有频段并重载一次.
+func (c *Client) UpdateWiFi(ctx context.Context, ref WiFiRef, update WiFiUpdate) error {
+	if !ValidWiFiRef(ref) || !ValidWiFiUpdate(update) {
+		return ErrInvalidWiFi
+	}
+	var change wifiChange
+	if update.NewSSID != "" || update.Password != "" || update.Encryption != "" {
+		change.Edit = &wifiEdit{WiFiRef: ref, NewSSID: update.NewSSID, Password: update.Password, Encryption: update.Encryption}
+	}
+	if update.Enabled != nil {
+		change.Power = &wifiPower{WiFiRef: ref, Enabled: *update.Enabled}
+	}
+	if update.Radios != nil {
+		change.Bands, change.Radios = &ref, update.Radios
+	}
+	if a := update.Access; a != nil {
+		change.Toggle, change.expectedAccess = &ref, &a.ExpectedAccess
+		change.Internet, change.LAN, change.Admin = a.Internet, &a.LAN, &a.Admin
+	}
+	return c.changeWiFi(ctx, change)
+}
+
+// 旧版单独修改凭据的请求始终提供名称.
 func ValidWiFiEdit(newSSID, password string) bool {
-	return validSSID(newSSID) && (password == "" || validWiFiPassword(password))
+	return newSSID != "" && ValidWiFiUpdate(WiFiUpdate{NewSSID: newSSID, Password: password})
 }
 
 func (c *Client) EditWiFi(ctx context.Context, ref WiFiRef, newSSID, password string) error {
-	if !ValidWiFiRef(ref) || !ValidWiFiEdit(newSSID, password) {
+	if newSSID == "" {
 		return ErrInvalidWiFi
 	}
-	return c.changeWiFi(ctx, wifiChange{Edit: &wifiEdit{WiFiRef: ref, NewSSID: newSSID, Password: password}})
+	return c.UpdateWiFi(ctx, ref, WiFiUpdate{NewSSID: newSSID, Password: password})
 }
-
-// 先核对所有频段, 再将修改合并到同一次无线配置提交中. 密钥只通过标准输入传递.
-const wifiEditCode = `
-    let rename = item.newSSID !== ap.ssid, changeKey = item.password != null;
-    if (!rename && !changeKey) done("same");
-    let separate = false;
-    for (let s in group) {
-        let mode = split(s.encryption || "none", "+")[0];
-        if (changeKey && s.encryption && s.encryption !== "none" &&
-            index(["psk","psk2","psk-mixed","sae","sae-mixed"], mode) < 0) done("invalid");
-        for (let other in interfaces) {
-            if (other.mode !== "ap" || other.ssid !== item.newSSID) continue;
-            if (rename && other.device === s.device) done("conflict");
-            // 保持原本独立的单频热点分开, 即使改完后两个频段名称和密钥都相同.
-            if (length(group) === 1 && !s.capybara_group && !other.capybara_group && dual(s.device, other.device))
-                separate = true;
-        }
-    }
-    if (separate) set(item.id, "capybara_group", newGroupID());
-    for (let s in group) {
-        let id = s[".name"];
-        if (rename) set(id, "ssid", item.newSSID);
-        if (!changeKey) continue;
-        if (!s.encryption || s.encryption === "none") {
-            let six = devices[s.device].band === "6g";
-            set(id, "encryption", six ? "sae" : "psk2");
-            if (six) set(id, "ieee80211w", "2");
-        }
-        set(id, "key", item.password);
-    }
-`

@@ -148,7 +148,9 @@ if ((req.toggle || req.bands) && current && referenced(cfg, current, group)) don
 // 网段配置分两步执行. 在写入无线前核实原配置、目标权限和网络归属.
 function verifyTarget() {
     if (req.check) {
-        printf("%J", {state:"checked", current, before:b64enc(source), lan:owner ? owner.lan : false, admin:owner ? owner.admin : false});
+        printf("%J", {state:"checked", current, before:b64enc(source),
+            internet:owner ? owner.internet : !!ap && network(ap) !== "cb_local",
+            lan:owner ? owner.lan : false, admin:owner ? owner.admin : false});
         exit(0);
     }
     if (!req.expect || b64dec(req.expect) !== source || (req.current || "") !== current ||
@@ -166,80 +168,8 @@ if (req.delete) {
     }
     if (!req.expect || b64dec(req.expect) !== source || (req.current || "") !== current) done("conflict");
     for (let s in group) remove(s);
-} else if (req.edit) {
-` + wifiEditCode + `
-} else if (req.power) {
-    // 按目标状态幂等更新. 一次提交双频接口, 停用热点时保持共用射频原状.
-    if (inactive(ap) === !item.enabled) done("same");
-    // 旧配置中分开展示的同名热点在切换状态后仍各自独立. 已有分组标记的另一频段可恢复合一.
-    let peers = byID[item.id] ? candidates[groupSignature(ap, !item.enabled)] : null;
-    let pair = length(group) === 1 && length(peers) === 1 && dual(ap.device, peers[0].device);
-    if (item.enabled) {
-        let members = pair && ap.capybara_group ? [ap, peers[0]] : group;
-        if (current && referenced(cfg, current, members)) done("conflict");
-        for (let s in group) checkRadio(s.device, s[".name"]);
-    }
-    if (pair && !ap.capybara_group) set(item.id, "capybara_group", newGroupID());
-    for (let s in group) {
-        if (item.enabled && devices[s.device].disabled) set(s.device, "disabled", "0");
-        set(s[".name"], "disabled", item.enabled ? "0" : "1");
-    }
-} else if (req.toggle) {
-    if (!managed(ap)) done("conflict");
-    verifyTarget();
-    if (current) done("same");
-    for (let s in group) set(s[".name"], "network", target);
 } else {
-    let wanted = req.radios;
-    if (req.add) {
-        wanted = [item.radio];
-        if (item.secondary) push(wanted, item.secondary);
-    } else if (!byID[item.id]) done("conflict");
-    if (type(wanted) !== "array" || length(wanted) < 1 || length(wanted) > 2) done("invalid");
-    for (let dev in wanted) if (!devices[dev]) done("conflict");
-    if (length(wanted) === 2 && !dual(wanted[0], wanted[1])) done("invalid");
-    if (req.bands && index(["2g","5g"], devices[wanted[0]].band) < 0) done("invalid");
-    if (req.add && devices[item.radio].band === "6g" && item.encryption !== "sae") done("invalid");
-
-    // 停用状态下允许预配频段, 新增或迁移的接口继承整个热点的状态.
-    let off = ap ? inactive(ap) : item.disabled;
-    let keep = [], extra = [], missing = [];
-    for (let s in group) push(index(wanted, s.device) < 0 ? extra : keep, s);
-    for (let dev in wanted) {
-        if (length(filter(keep, s => s.device === dev))) continue;
-        if (!off) checkRadio(dev, null);
-        for (let s in interfaces)
-            if (s.device === dev && s.mode === "ap" && s.ssid === item.ssid) done("conflict");
-        push(missing, dev);
-    }
-    if (!length(missing) && !length(extra)) done("same");
-    if (req.add) verifyTarget();
-
-    // 原有频段优先保留. 迁移时复用旧段, 扩展至双频时才复制必要的认证字段.
-    let tag = ap?.capybara_group;
-    if (length(missing) && !tag) {
-        tag = newGroupID();
-        for (let s in keep) set(s[".name"], "capybara_group", tag);
-    }
-    for (let dev in missing) {
-        let old = shift(extra);
-        let id = old ? old[".name"] : cfg.add("wireless", "wifi-iface");
-        if (!id) exit(1);
-        set(id, "device", dev);
-        set(id, "capybara_group", tag);
-        if (!old) {
-            let values = {
-                mode: "ap", network: ap ? network(ap) : target, ssid: item.ssid,
-                encryption: ap ? ap.encryption : item.encryption, key: ap ? ap.key : item.password
-            };
-            if (ap && ap.ieee80211w != null) values.ieee80211w = ap.ieee80211w;
-            if (!ap && item.encryption !== "psk2") values.ieee80211w = item.encryption === "sae" ? "2" : "1";
-            for (let key, value in values) set(id, key, value);
-        }
-        if (off) set(id, "disabled", "1");
-        else if (devices[dev].disabled) set(dev, "disabled", "0");
-    }
-    for (let s in extra) remove(s);
+` + wifiEditCode + `
 }
 ` + wifiCommitCode
 
