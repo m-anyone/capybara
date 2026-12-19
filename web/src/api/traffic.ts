@@ -1,5 +1,5 @@
 import { validMAC } from "./devices.ts";
-import { readJSON, request, SessionError } from "./session.ts";
+import { readJSON, request, responseError, SessionError } from "./session.ts";
 import { validRouterTime } from "./time.ts";
 
 export type Bytes = { upload: number; download: number };
@@ -21,11 +21,11 @@ export async function loadTraffic(mac: string, signal?: AbortSignal): Promise<De
   const address = mac.toLowerCase();
   const response = await request(`/api/session/device-traffic?mac=${encodeURIComponent(address)}`, "GET", undefined, signal);
   if (response.status === 401) return null;
-  if (!response.ok) throw new SessionError(response.status, "traffic");
+  if (!response.ok) throw responseError(response, "traffic");
   const data = await readJSON<DeviceTraffic>(response, "traffic");
   if (!validMAC(data?.mac) || data.mac.toLowerCase() !== address || !validRouterTime(data.start)
     || !Array.isArray(data.totals) || data.totals.length !== 5 || !data.totals.every(validBytes)) {
-    throw new SessionError(0, "traffic");
+    throw responseError(response, "traffic", 0);
   }
   return { mac: address, start: data.start, totals: data.totals };
 }

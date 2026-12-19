@@ -1,4 +1,4 @@
-import { request, SessionError, validHostname } from "./session.ts";
+import { readJSON, request, responseError, SessionError, validHostname } from "./session.ts";
 
 export interface Host {
   name: string;
@@ -49,14 +49,15 @@ export function hostError(host: Host, others: Host[]): string {
 }
 
 // 整表读写均校验同名同地址族的唯一性, 每个域名允许一条 A 和一条 AAAA.
-function checkedHosts(hosts: Host[], status: number): Host[] {
-  if (!Array.isArray(hosts) || hosts.length > limit) throw new SessionError(status, "hosts");
+function checkedHosts(hosts: Host[], response?: Response): Host[] {
+  const invalid = () => response ? responseError(response, "hosts", 502) : new SessionError(400, "hosts");
+  if (!Array.isArray(hosts) || hosts.length > limit) throw invalid();
   const keys = new Set<string>();
   const rows: Host[] = [];
   for (const host of hosts) {
     const row = normalizeHost(host);
     const key = row.name + (row.ip.includes(":") ? ":6" : ":4");
-    if (!row.name || !row.ip || keys.has(key)) throw new SessionError(status, "hosts");
+    if (!row.name || !row.ip || keys.has(key)) throw invalid();
     keys.add(key);
     rows.push(row);
   }
@@ -65,8 +66,8 @@ function checkedHosts(hosts: Host[], status: number): Host[] {
 
 async function readHosts(response: Response, action: "hosts" | "saveHosts"): Promise<Host[] | null> {
   if (response.status === 401) return null;
-  if (!response.ok) throw new SessionError(response.status, action);
-  return checkedHosts((await response.json())?.hosts, 502);
+  if (!response.ok) throw responseError(response, action);
+  return checkedHosts((await readJSON<{ hosts: Host[] }>(response, action))?.hosts, response);
 }
 
 export async function loadHosts(signal?: AbortSignal): Promise<Host[] | null> {
@@ -74,6 +75,6 @@ export async function loadHosts(signal?: AbortSignal): Promise<Host[] | null> {
 }
 
 export async function saveHosts(hosts: Host[]): Promise<Host[] | null> {
-  const body = { hosts: checkedHosts(hosts, 400) };
+  const body = { hosts: checkedHosts(hosts) };
   return readHosts(await request(endpoint, "PUT", body), "saveHosts");
 }

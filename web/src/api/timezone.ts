@@ -1,4 +1,4 @@
-import { request, SessionError } from "./session.ts";
+import { readJSON, request, responseError, SessionError } from "./session.ts";
 import { validRouterTime } from "./time.ts";
 
 export interface Timezones {
@@ -16,10 +16,10 @@ function validZone(zone: string): boolean {
 
 async function readTimezones(response: Response, action: "timezone" | "saveTimezone"): Promise<Timezones | null> {
   if (response.status === 401) return null;
-  if (!response.ok) throw new SessionError(response.status, action);
-  const data: Timezones = await response.json();
+  if (!response.ok) throw responseError(response, action);
+  const data = await readJSON<Timezones>(response, action);
   if (!validZone(data?.current) || !Array.isArray(data.zones) || !data.zones.length
-    || !data.zones.every(validZone) || !validRouterTime(data.routerTime)) throw new SessionError(502);
+    || !data.zones.every(validZone) || !validRouterTime(data.routerTime)) throw responseError(response, action, 502);
   return data;
 }
 

@@ -2,6 +2,8 @@ import { useDeviceList } from "../devices/useDeviceList";
 import { DevicesPage, DeviceActions } from "../devices/DevicesPage";
 import type { Session } from "../api/session";
 import { HostsPage } from "../hosts/HostsPage";
+import { LogActions, LogsPage } from "../logs/LogsPage";
+import { useLogs } from "../logs/useLogs";
 import { SystemPage } from "../system/SystemPage";
 import { RebootNow } from "../reboot/RebootNow";
 import { RebootPage } from "../reboot/RebootPage";
@@ -23,6 +25,7 @@ export default function Overview({ session, onChange }: Props) {
   const navigation = useNavigation();
   const showingStatus = navigation.page === "status";
   const status = useStatus(onChange, showingStatus);
+  const logs = useLogs(navigation.page === "logs", onChange);
   const devices = useDeviceList(navigation.page === "devices", onChange);
 
   return (
@@ -32,6 +35,7 @@ export default function Overview({ session, onChange }: Props) {
         <PageHeader title={pages[navigation.page].title} collapsed={navigation.collapsed} onToggle={navigation.toggle}>
           {showingStatus && <StatusActions status={status} />}
           {navigation.page === "devices" && <DeviceActions list={devices} />}
+          {navigation.page === "logs" && <LogActions logs={logs} />}
           {navigation.page === "reboot-plan" && <RebootNow onChange={onChange} />}
         </PageHeader>
         <div className="page-width page-content">
@@ -40,6 +44,7 @@ export default function Overview({ session, onChange }: Props) {
           {navigation.page === "devices" && <DevicesPage list={devices} onChange={onChange} />}
           {navigation.page === "wifi" && <WiFiPage onChange={onChange} />}
           {navigation.page === "speed" && <SpeedPage hostname={session.system.hostname} onChange={onChange} />}
+          {navigation.page === "logs" && <LogsPage logs={logs} onChange={onChange} />}
           {navigation.page === "system" && (
             <SystemPage hostname={session.system.hostname} onRename={status.rename} onChange={onChange} />
           )}

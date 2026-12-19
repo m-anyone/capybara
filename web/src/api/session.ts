@@ -32,11 +32,12 @@ export interface Session {
 
 type Action = "session" | "hostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
   | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup"
-  | "config" | "importConfig" | "openwrt" | "wifi" | "limits";
+  | "config" | "importConfig" | "openwrt" | "wifi" | "limits" | "logs";
 type Endpoint = "/api/session" | "/api/session/hostname" | "/api/session/reboot-plan"
   | "/api/session/reboot" | "/api/session/timezone" | "/api/session/hosts" | "/api/session/power-history"
   | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup"
-  | "/api/session/config" | "/api/session/openwrt-backup" | "/api/session/wifi" | "/api/session/device-limits";
+  | "/api/session/config" | "/api/session/openwrt-backup" | "/api/session/wifi" | "/api/session/device-limits"
+  | "/api/session/logs";
 type WiFiAccess = { internet: boolean; lan: boolean; admin: boolean };
 type WiFiBody = (Omit<WiFiInput, "radio" | "secondary"> & WiFiAccess & { radio: string | string[] })
   | WiFiRef | (WiFiRef & WiFiAccess) | (WiFiRef & { radios: string[] }) | (WiFiRef & { enabled: boolean })
@@ -53,13 +54,26 @@ const configErrors = {
   503: "暂时无法执行配置迁移, 请稍后重试",
 };
 const errors: Record<Action, Partial<Record<number, string>>> = {
+  logs: {
+    0: "日志数据格式异常, 请稍后重试",
+    400: "日志设置无效, 请检查后重试",
+    429: "日志读取过于频繁, 请稍后重试",
+    503: "日志服务暂时不可用, 请稍后重试",
+  },
   session: {
     401: "密码错误, 请重新输入",
     429: "登录尝试过于频繁, 请稍后再试",
     503: "暂时无法连接 OpenWrt, 请稍后重试",
   },
   hostname: { 400: "名称格式无效", 503: "保存失败, 请稍后重试" },
-  reboot: { 400: "重启计划无效" },
+  reboot: {
+    400: "重启计划无效",
+    409: "重启计划有冲突, 请检查 /etc/crontabs/root 中的卡皮巴拉任务",
+    424: "当前固件缺少 BusyBox crond, 请使用支持 cron 的 OpenWrt 固件",
+    500: "重启计划回滚失败, 请核对 /etc/crontabs/root 和 cron 服务状态",
+    502: "重启计划响应格式异常, 请重新加载",
+    503: "OpenWrt 重启计划操作失败, 请稍后重试",
+  },
   rebootNow: { 429: "已收到重启请求, 请稍后查看路由器状态", 503: "重启请求失败, 请稍后重试" },
   power: { 503: "开关机记录加载失败, 请稍后重试" },
   timezone: { 400: "时区无效", 503: "时区加载失败, 请稍后重试" },
@@ -106,13 +120,33 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
   },
 };
 
+// 只在本地错误文案后附加符合约定的编号. 响应头和异步任务共用这项校验.
+export function validRequestId(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{16}$/.test(value);
+}
+
+export function withRequestId(text: string, id: unknown) {
+  return validRequestId(id) ? `${text} (请求编号 ${id})` : text;
+}
+
 export class SessionError extends Error {
   readonly status: number;
 
-  constructor(status: number, action: Action = "session") {
-    super(errors[action][status] ?? errors.session[status] ?? "连接失败, 请检查网络并重试");
+  constructor(status: number, action: Action = "session", id?: string | null) {
+    const text = errors[action][status] ?? errors.session[status] ?? "连接失败, 请检查网络并重试";
+    super(withRequestId(text, id));
     this.status = status;
   }
+}
+
+// 连续故障沿用已写入日志的编号. 当前请求仍有独立的 X-Request-ID.
+export function logRequestId(response?: Response) {
+  const grouped = response?.headers.get("X-Log-Request-ID");
+  return validRequestId(grouped) ? grouped : response?.headers.get("X-Request-ID");
+}
+
+export function responseError(response: Response, action: Action = "session", status = response.status): SessionError {
+  return new SessionError(status, action, logRequestId(response));
 }
 
 // 仅访问同源管理接口. 浏览器负责管理会话 Cookie.
@@ -120,7 +154,7 @@ export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | { hostname: string } | RebootPlan | { zone: string } | { hosts: Host[] }
-    | { mac: string; note: string } | DeviceLimit | Blob | WiFiBody,
+    | { mac: string; note: string } | DeviceLimit | Blob | WiFiBody | { debug: boolean },
   signal?: AbortSignal,
   extraHeaders?: HeadersInit,
 ) {
@@ -140,15 +174,15 @@ export async function readJSON<T>(response: Response, action: Action): Promise<T
   try {
     return await response.json();
   } catch (error) {
-    if (error instanceof SyntaxError) throw new SessionError(0, action);
+    if (error instanceof SyntaxError) throw responseError(response, action, 0);
     throw error;
   }
 }
 
 async function read(response: Response): Promise<Session> {
-  if (!response.ok) throw new SessionError(response.status);
-  const session = await response.json();
-  if (session?.user !== "root" || !session.system) throw new SessionError(502);
+  if (!response.ok) throw responseError(response);
+  const session = await readJSON<Session>(response, "session");
+  if (session?.user !== "root" || !session.system) throw responseError(response, "session", 502);
   return session;
 }
 
@@ -163,7 +197,7 @@ export async function login(password: string) {
 
 export async function logout() {
   const response = await request("/api/session", "DELETE");
-  if (!response.ok && response.status !== 401) throw new SessionError(response.status);
+  if (!response.ok && response.status !== 401) throw responseError(response);
 }
 
 export function validHostname(name: string): boolean {
@@ -176,7 +210,7 @@ export async function setHostname(hostname: string): Promise<Session | null> {
   if (!validHostname(hostname)) throw new SessionError(400, "hostname");
   const response = await request("/api/session/hostname", "PUT", { hostname });
   if (response.status === 401) return null;
-  if (!response.ok) throw new SessionError(response.status, "hostname");
+  if (!response.ok) throw responseError(response, "hostname");
   return read(response);
 }
 

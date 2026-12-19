@@ -7,6 +7,7 @@ export const pages = {
   "reboot-plan": { title: "重启计划", icon: "calendar" },
   hosts: { title: "自定义 host", icon: "hosts" },
   speed: { title: "测速", icon: "speed" },
+  logs: { title: "日志", icon: "logs" },
   system: { title: "系统", icon: "settings" },
 } as const;
 

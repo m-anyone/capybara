@@ -1,4 +1,6 @@
 const icons = {
+  logs: <><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 8h8m-8 4h8m-8 4h5"/></>,
+  copy: <><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></>,
   speed: <path d="M3.5 18a10 10 0 1 1 17 0H3.5ZM12 14l5-6M5 12h1m6-7v1m6 6h1"/>,
   stop: <rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none"/>,
   exchange: <path d="M8 21V3L4 7M16 3v18l4-4"/>,

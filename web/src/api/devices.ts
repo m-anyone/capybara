@@ -1,4 +1,4 @@
-import { request, SessionError } from "./session.ts";
+import { readJSON, request, responseError, SessionError } from "./session.ts";
 
 export interface Device {
   mac: string;
@@ -28,7 +28,7 @@ export function noteError(note: string): string {
   return [...note.trim()].length > 64 ? "备注最多 64 个字符" : "";
 }
 
-function readDevice(row: Device): Device {
+function readDevice(row: Device, response: Response): Device {
   if (!validMAC(row?.mac) || noteError(row.note)
     || typeof row.hostname !== "string" || typeof row.interface !== "string" || typeof row.ssid !== "string"
     || (row.band !== undefined && typeof row.band !== "string")
@@ -36,7 +36,7 @@ function readDevice(row: Device): Device {
     || !["wifi", "wired", "unknown"].includes(row.connection)
     || (row.signal !== null && !Number.isSafeInteger(row.signal))
     || (row.connectedSeconds !== null && (!Number.isSafeInteger(row.connectedSeconds) || row.connectedSeconds < 0))) {
-    throw new SessionError(502);
+    throw responseError(response, "devices", 502);
   }
   return { ...row, mac: row.mac.toLowerCase(), note: row.note.trim() };
 }
@@ -44,10 +44,10 @@ function readDevice(row: Device): Device {
 export async function loadDevices(signal?: AbortSignal): Promise<Device[] | null> {
   const response = await request(endpoint, "GET", undefined, signal);
   if (response.status === 401) return null;
-  if (!response.ok) throw new SessionError(response.status, "devices");
-  const devices = (await response.json())?.devices;
-  if (!Array.isArray(devices)) throw new SessionError(502);
-  return devices.map(readDevice);
+  if (!response.ok) throw responseError(response, "devices");
+  const devices = (await readJSON<{ devices: Device[] }>(response, "devices"))?.devices;
+  if (!Array.isArray(devices)) throw responseError(response, "devices", 502);
+  return devices.map(row => readDevice(row, response));
 }
 
 export async function saveDeviceNote(mac: string, note: string): Promise<DeviceNote | null> {
@@ -56,8 +56,8 @@ export async function saveDeviceNote(mac: string, note: string): Promise<DeviceN
   const body = { mac: mac.toLowerCase(), note: note.trim() };
   const response = await request(endpoint, "PUT", body);
   if (response.status === 401) return null;
-  if (!response.ok) throw new SessionError(response.status, "saveDeviceNote");
-  const saved: DeviceNote = await response.json();
-  if (!validMAC(saved?.mac) || saved.mac.toLowerCase() !== body.mac || noteError(saved.note)) throw new SessionError(502);
+  if (!response.ok) throw responseError(response, "saveDeviceNote");
+  const saved = await readJSON<DeviceNote>(response, "saveDeviceNote");
+  if (!validMAC(saved?.mac) || saved.mac.toLowerCase() !== body.mac || noteError(saved.note)) throw responseError(response, "saveDeviceNote", 502);
   return { mac: body.mac, note: saved.note.trim() };
 }

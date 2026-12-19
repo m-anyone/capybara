@@ -1,4 +1,4 @@
-import { readJSON, request, SessionError } from "./session.ts";
+import { readJSON, request, responseError, validRequestId, withRequestId } from "./session.ts";
 
 const endpoint = "/api/session/traffic-setup";
 const reasons = {
@@ -13,22 +13,26 @@ const reasons = {
 export type SetupStatus = {
   state: "idle" | "running" | "success" | "failed";
   reason: keyof typeof reasons;
+  requestId?: string;
 };
 
-export function setupError(reason: SetupStatus["reason"]): string {
-  return reasons[reason];
+export function setupError(reason: SetupStatus["reason"], requestId?: string): string {
+  return reason ? withRequestId(reasons[reason], requestId) : "";
 }
 
 async function readSetup(response: Response, expected: 200 | 202): Promise<SetupStatus | null> {
   if (response.status === 401) return null;
-  if (response.status !== expected) throw new SessionError(response.status, "trafficSetup");
+  if (response.status !== expected) throw responseError(response, "trafficSetup");
   const data = await readJSON<SetupStatus>(response, "trafficSetup");
   // 只接收约定的状态和原因代码, 界面统一使用本地错误提示.
   if (!["idle", "running", "success", "failed"].includes(data?.state)
     || typeof data.reason !== "string" || !Object.hasOwn(reasons, data.reason)) {
-    throw new SessionError(0, "trafficSetup");
+    throw responseError(response, "trafficSetup", 0);
   }
-  return { state: data.state, reason: data.reason };
+  // 后台安装跨越多次轮询. 失败时使用创建任务的编号.
+  const status: SetupStatus = { state: data.state, reason: data.reason };
+  if (validRequestId(data.requestId)) status.requestId = data.requestId;
+  return status;
 }
 
 export async function loadSetup(signal?: AbortSignal): Promise<SetupStatus | null> {

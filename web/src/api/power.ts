@@ -1,4 +1,4 @@
-import { request, SessionError } from "./session.ts";
+import { readJSON, request, responseError } from "./session.ts";
 import { validRouterTime } from "./time.ts";
 
 export interface PowerCycle {
@@ -15,9 +15,9 @@ function validCycle(cycle: PowerCycle): boolean {
 export async function loadPowerHistory(signal?: AbortSignal): Promise<PowerCycle[] | null> {
   const response = await request("/api/session/power-history", "GET", undefined, signal);
   if (response.status === 401) return null;
-  if (!response.ok) throw new SessionError(response.status, "power");
-  const history = (await response.json())?.history;
-  if (!Array.isArray(history) || history.length > 10 || !history.every(validCycle)) throw new SessionError(502);
+  if (!response.ok) throw responseError(response, "power");
+  const history = (await readJSON<{ history: PowerCycle[] }>(response, "power"))?.history;
+  if (!Array.isArray(history) || history.length > 10 || !history.every(validCycle)) throw responseError(response, "power", 502);
   return history;
 }
 

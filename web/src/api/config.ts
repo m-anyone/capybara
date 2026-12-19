@@ -1,5 +1,5 @@
 import { validPlan, type RebootPlan } from "./reboot.ts";
-import { readJSON, request, SessionError, validHostname } from "./session.ts";
+import { readJSON, request, responseError, SessionError, validHostname } from "./session.ts";
 
 export interface ConfigPreview {
   hostname: string;
@@ -25,8 +25,10 @@ const formats = {
 } as const;
 type Format = keyof typeof formats;
 
-function checkSize(format: Format, file: Blob) {
-  if (file.size > formats[format].maxBytes) throw new SessionError(413, format);
+function checkSize(format: Format, file: Blob, response?: Response) {
+  if (file.size > formats[format].maxBytes) {
+    throw response ? responseError(response, format, 413) : new SessionError(413, format);
+  }
 }
 
 async function transfer(format: Format, method: "GET" | "POST" | "PUT", file?: Blob): Promise<Response | null> {
@@ -45,7 +47,7 @@ async function transfer(format: Format, method: "GET" | "POST" | "PUT", file?: B
   const response = await request(path, method, file, signal, headers);
   if (response.status === 401) return null;
   if (response.status !== (method === "PUT" ? 204 : 200)) {
-    throw new SessionError(response.status, format === "config" && method === "PUT" ? "importConfig" : format);
+    throw responseError(response, format === "config" && method === "PUT" ? "importConfig" : format);
   }
   return response;
 }
@@ -55,10 +57,10 @@ async function download(format: Format): Promise<Blob | null> {
   if (!response) return null;
   // 校验返回的文件类型, 按原始字节保存 JSON 或 gzip 备份.
   const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
-  if (type !== formats[format].mime) throw new SessionError(0, format);
+  if (type !== formats[format].mime) throw responseError(response, format, 0);
   const file = await response.blob();
-  if (!file.size) throw new SessionError(0, format);
-  checkSize(format, file);
+  if (!file.size) throw responseError(response, format, 0);
+  checkSize(format, file, response);
   return file;
 }
 
@@ -85,7 +87,7 @@ export async function previewConfig(file: Blob): Promise<ConfigPreview | null> {
   const response = await transfer("config", "POST", file);
   if (!response) return null;
   const data = await readJSON<ConfigPreview>(response, "config");
-  if (!validPreview(data)) throw new SessionError(0, "config");
+  if (!validPreview(data)) throw responseError(response, "config", 0);
   return data;
 }
 
@@ -96,7 +98,7 @@ export async function previewOpenWrt(file: Blob): Promise<NativePreview | null> 
   const validField = (value: string) => typeof value === "string" && value.trim() !== "" && !/\p{Cc}/u.test(value);
   if (!data || ![data.board, data.model, data.target, data.version].every(validField)
     || !Number.isSafeInteger(data.files) || data.files < 1) {
-    throw new SessionError(0, "openwrt");
+    throw responseError(response, "openwrt", 0);
   }
   return data;
 }

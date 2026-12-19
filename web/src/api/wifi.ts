@@ -1,4 +1,4 @@
-import { readJSON, request, SessionError } from "./session.ts";
+import { readJSON, request, responseError, SessionError } from "./session.ts";
 
 export interface WiFiConfig {
   radios: WiFiRadio[];
@@ -136,13 +136,13 @@ export function wiFiError(input: WiFiInput, config: WiFiConfig): string {
 
 async function readWiFi(response: Response): Promise<WiFiConfig | null> {
   if (response.status === 401) return null;
-  if (response.status !== 200) throw new SessionError(response.status, "wifi");
+  if (response.status !== 200) throw responseError(response, "wifi");
   const data = await readJSON<WiFiConfig>(response, "wifi");
-  if (!Array.isArray(data?.radios) || !Array.isArray(data.networks)) throw new SessionError(0, "wifi");
+  if (!Array.isArray(data?.radios) || !Array.isArray(data.networks)) throw responseError(response, "wifi", 0);
   // 只保留列表展示所需的公开字段, 密码仅用于新增和编辑请求.
   const radios = data.radios.map(row => {
     if (!validID(row?.id) || typeof row.band !== "string" || typeof row.disabled !== "boolean") {
-      throw new SessionError(0, "wifi");
+      throw responseError(response, "wifi", 0);
     }
     return { id: row.id, band: row.band, disabled: row.disabled };
   });
@@ -155,7 +155,7 @@ async function readWiFi(response: Response): Promise<WiFiConfig | null> {
       || (row.admin !== undefined && typeof row.admin !== "boolean")
       || (row.gateway !== undefined && !validGateway(row.gateway))
       || typeof row.internet !== "boolean" || typeof row.canToggle !== "boolean") {
-      throw new SessionError(0, "wifi");
+      throw responseError(response, "wifi", 0);
     }
     // 旧版接口缺省频段编辑能力. 连接数未知时保留空值, 与零台设备分开显示.
     const { id, radio, ssid, encryption, disabled, internet, canToggle, canChangeBands = false } = row;
