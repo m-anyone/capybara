@@ -113,6 +113,11 @@ func (c *Client) commitZone(ctx context.Context, change zoneChange) error {
 	if err := c.reloadZone(ctx, change.Before == nil || change.After == nil); err != nil {
 		return err
 	}
+	if c.accessReady {
+		if err := c.checkManagement(ctx, change.Name, change.After != nil && change.After.Admin); err != nil {
+			return err
+		}
+	}
 	if change.After != nil {
 		return c.checkZone(ctx, change.Name, *change.After)
 	}

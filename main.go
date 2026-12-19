@@ -43,6 +43,9 @@ func main() {
 			if errors.As(err, &network) {
 				reason = "listener"
 			}
+			if errors.Is(err, openwrt.ErrManagementAccess) {
+				reason = "management"
+			}
 			if flag.NArg() > 0 {
 				reason = "unavailable"
 			}
@@ -79,6 +82,10 @@ func run(addr, path string, args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	device := openwrt.NewForListener(listener.Addr().String())
+	if err := device.EnsureManagementAccess(ctx); err != nil {
+		listener.Close()
+		return err
+	}
 	handler := server.New(device, web, db)
 	srv := &http.Server{
 		Addr: addr, Handler: handler, ErrorLog: log.New(httpErrorLog{}, "", 0),

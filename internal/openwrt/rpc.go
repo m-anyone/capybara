@@ -27,6 +27,7 @@ var (
 
 type Client struct {
 	managementPorts string
+	accessReady     bool
 	limitsCleared   bool
 	limitRoot       string
 	http            *http.Client
