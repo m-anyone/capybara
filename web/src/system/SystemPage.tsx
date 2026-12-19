@@ -51,7 +51,7 @@ export function SystemPage({ hostname, onRename, onChange }: Props) {
           </div>
         ) : <Spinner className="mx-auto my-6" />}
       </Card>
-      <ConfigTransfer onChange={onChange} />
+      <ConfigTransfer native onChange={onChange} />
     </div>
   );
 }

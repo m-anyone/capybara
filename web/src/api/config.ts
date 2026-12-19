@@ -1,7 +1,9 @@
 import { validPlan, type RebootPlan } from "./reboot.ts";
+import { validPort } from "./settings.ts";
 import { readJSON, request, responseError, SessionError, validHostname } from "./session.ts";
 
 export interface ConfigPreview {
+  port?: number;
   hostname: string;
   timezone: string;
   hosts: number;
@@ -43,7 +45,9 @@ async function transfer(format: Format, method: "GET" | "POST" | "PUT", file?: B
     headers.set("X-Capybara-Request", "1");
     if (method === "PUT") headers.set("X-Capybara-Confirm", "restore-openwrt");
   }
-  const signal = format === "openwrt" || method === "PUT" ? AbortSignal.timeout(60_000) : undefined;
+  // 切换管理端口时给防火墙重载和失败恢复留出时间.
+  const signal = format === "openwrt" ? AbortSignal.timeout(60_000)
+    : method === "PUT" ? AbortSignal.timeout(120_000) : undefined;
   const response = await request(path, method, file, signal, headers);
   if (response.status === 401) return null;
   if (response.status !== (method === "PUT" ? 204 : 200)) {
@@ -74,6 +78,7 @@ export function exportOpenWrt(): Promise<Blob | null> {
 
 function validPreview(data: ConfigPreview): boolean {
   return typeof data?.hostname === "string" && validHostname(data.hostname)
+    && (data.port === undefined || validPort(data.port))
     && typeof data.timezone === "string" && data.timezone.length <= 128
     && /^[A-Za-z0-9_+-]+(?:[ /][A-Za-z0-9_+-]+)*$/.test(data.timezone)
     && Number.isSafeInteger(data.hosts) && data.hosts >= 0 && data.hosts <= 256
@@ -103,8 +108,14 @@ export async function previewOpenWrt(file: Blob): Promise<NativePreview | null> 
   return data;
 }
 
-export async function importConfig(file: Blob): Promise<true | null> {
-  return await transfer("config", "PUT", file) ? true : null;
+export async function importConfig(file: Blob): Promise<true | number | null> {
+  const response = await transfer("config", "PUT", file);
+  if (!response) return null;
+  // 预览仅展示备份内容, 实际切换以导入结果中的端口为准.
+  const changed = response.headers.get("X-Capybara-Port");
+  if (changed === null) return true;
+  if (!/^\d{1,5}$/.test(changed) || !validPort(Number(changed))) throw responseError(response, "config", 0);
+  return Number(changed);
 }
 
 export async function importOpenWrt(file: Blob): Promise<true | null> {

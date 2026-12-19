@@ -1,6 +1,7 @@
 import type { Host } from "./hosts";
 import type { DeviceLimit } from "./limits";
 import type { RebootPlan } from "./reboot";
+import type { UpdateCommand } from "./update";
 import type { WiFiInput, WiFiRadioInput, WiFiRef } from "./wifi";
 
 export interface NetworkInterface {
@@ -32,12 +33,12 @@ export interface Session {
 
 type Action = "session" | "hostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
   | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup"
-  | "config" | "importConfig" | "openwrt" | "wifi" | "wifiRadio" | "limits" | "logs";
+  | "config" | "importConfig" | "openwrt" | "wifi" | "wifiRadio" | "limits" | "logs" | "settings" | "update";
 type Endpoint = "/api/session" | "/api/session/hostname" | "/api/session/reboot-plan"
   | "/api/session/reboot" | "/api/session/timezone" | "/api/session/hosts" | "/api/session/power-history"
   | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup"
   | "/api/session/config" | "/api/session/openwrt-backup" | "/api/session/wifi" | "/api/session/device-limits"
-  | "/api/session/logs" | "/api/session/wifi-radio";
+  | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update";
 type WiFiAccess = { internet: boolean; lan: boolean; admin: boolean };
 type WiFiBody = (Omit<WiFiInput, "radio" | "secondary"> & WiFiAccess & { radio: string | string[] })
   | WiFiRef | (WiFiRef & WiFiAccess) | (WiFiRef & { radios: string[] }) | (WiFiRef & { enabled: boolean })
@@ -52,9 +53,24 @@ const configErrors = {
   409: "路由器已有同名 DNS 记录, 请处理冲突后重试",
   413: "配置文件过大, 最大支持 4 MiB",
   422: "当前路由器不支持配置文件中的时区",
+  423: "备份中的运行端口已被占用或由启动参数固定, 请检查后重试",
   503: "暂时无法执行配置迁移, 请稍后重试",
 };
 const errors: Record<Action, Partial<Record<number, string>>> = {
+  settings: {
+    0: "运行端口响应异常, 请重新加载",
+    400: "请选择 1 到 65535 之间且浏览器允许访问的端口",
+    409: "端口已被占用, 请选择其他端口",
+    422: "启动参数已指定运行端口, 请检查 -listen 设置",
+    503: "运行端口暂时无法读取或更改, 请检查防火墙和系统日志后重试",
+  },
+  update: {
+    0: "更新状态响应异常, 请重新加载",
+    400: "更新请求无效, 请重新检查版本",
+    409: "更新状态已变更, 请重新加载",
+    422: "在线更新需要安装在 /usr/bin/capybara 的 Linux ARM64 程序",
+    503: "服务繁忙, 请稍后重试",
+  },
   logs: {
     0: "日志数据格式异常, 请稍后重试",
     400: "日志设置无效, 请检查后重试",
@@ -162,7 +178,7 @@ export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | { hostname: string } | RebootPlan | { zone: string } | { hosts: Host[] }
-    | { mac: string; note: string } | DeviceLimit | Blob | WiFiBody | { debug: boolean },
+    | { mac: string; note: string } | DeviceLimit | Blob | WiFiBody | { debug: boolean } | { port: number } | UpdateCommand,
   signal?: AbortSignal,
   extraHeaders?: HeadersInit,
 ) {

@@ -5,6 +5,7 @@ import { HostsPage } from "../hosts/HostsPage";
 import { LogActions, LogsPage } from "../logs/LogsPage";
 import { useLogs } from "../logs/useLogs";
 import { SystemPage } from "../system/SystemPage";
+import { SettingsPage } from "../settings/SettingsPage";
 import { RebootNow } from "../reboot/RebootNow";
 import { RebootPage } from "../reboot/RebootPage";
 import { SpeedPage } from "../speed/SpeedPage";
@@ -48,6 +49,7 @@ export default function Overview({ session, onChange }: Props) {
           {navigation.page === "system" && (
             <SystemPage hostname={session.system.hostname} onRename={status.rename} onChange={onChange} />
           )}
+          {navigation.page === "settings" && <SettingsPage onChange={onChange} />}
           {navigation.page === "reboot-plan" && <RebootPage onChange={onChange} />}
           {navigation.page === "hosts" && <HostsPage onChange={onChange} />}
         </div>

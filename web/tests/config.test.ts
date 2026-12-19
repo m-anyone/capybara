@@ -32,7 +32,7 @@ test("同源导出保留配置版本及原始字节, 校验响应类型和空文
   await assert.rejects(exportConfig(), SessionError);
 });
 
-test("预检和导入提交同一个原始文件, 导入使用 60 秒超时, 仅 204 确认完成", async t => {
+test("预检和导入提交同一个原始文件, 导入使用 120 秒超时, 仅 204 确认完成", async t => {
   const signal = new AbortController().signal;
   const timeout = t.mock.method(AbortSignal, "timeout", () => signal);
   const api = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
@@ -53,9 +53,23 @@ test("预检和导入提交同一个原始文件, 导入使用 60 秒超时, 仅
   assert.deepEqual(await previewConfig(file), preview);
   assert.equal(await importConfig(file), true);
   assert.equal(api.mock.callCount(), 2);
-  assert.deepEqual(timeout.mock.calls.at(-1)?.arguments, [60_000]);
+  assert.deepEqual(timeout.mock.calls.at(-1)?.arguments, [120_000]);
   api.mock.mockImplementation(() => Response.json(preview));
   await assert.rejects(importConfig(file), SessionError);
+});
+
+test("旧备份保留当前端口, 新备份预览端口并根据实际导入结果切换", async t => {
+  const api = t.mock.method(globalThis, "fetch", async () => Response.json({ ...preview, port: 9090 }));
+  assert.deepEqual(await previewConfig(file), { ...preview, port: 9090 });
+  for (const port of [0, "9090", null, 65536, 1.5]) {
+    api.mock.mockImplementation(() => Response.json({ ...preview, port }));
+    await assert.rejects(previewConfig(file), SessionError);
+  }
+  for (const port of ["9090", "65536", "0", "9090, 80", "http://example.com/"]) {
+    api.mock.mockImplementation(() => new Response(null, { status: 204, headers: { "X-Capybara-Port": port } }));
+    if (port === "9090") assert.equal(await importConfig(file), 9090);
+    else await assert.rejects(importConfig(file), SessionError);
+  }
 });
 
 test("预检和导入都原样发送含重复键和异常编码的 Blob, 由服务端校验", async t => {
@@ -105,7 +119,7 @@ test("配置迁移处理会话过期, 导入失败使用本地提示并保留状
   assert.equal(await previewConfig(file), null);
   assert.equal(await importConfig(file), null);
   for (const [status, expected] of [
-    [400, /版本/], [409, /同名 DNS/], [413, /4 MiB/], [422, /时区/], [500, /部分配置回滚失败/], [503, /暂时无法执行/],
+    [400, /版本/], [409, /同名 DNS/], [413, /4 MiB/], [422, /时区/], [423, /端口/], [500, /部分配置回滚失败/], [503, /暂时无法执行/],
   ] as const) {
     api.mock.mockImplementation(() => new Response("internal detail", { status }));
     await assert.rejects(importConfig(file), err => {

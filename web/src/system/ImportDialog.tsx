@@ -3,6 +3,7 @@ import { useState } from "react";
 import { importConfig, importOpenWrt, type ConfigPreview, type NativePreview } from "../api/config";
 import { message, SessionError } from "../api/session";
 import { weekdays } from "../reboot/plan";
+import { PortResult } from "../settings/PortResult";
 
 export interface Selection {
   file: File;
@@ -36,6 +37,7 @@ function Summary({ summary }: Pick<Selection, "summary">) {
   const days = plan.days.length === 7 ? "每天" : plan.days.map(day => weekdays[day - 1]).join(", ");
   return (
     <dl className="transfer-summary">
+      <dt>运行端口</dt><dd>{summary.port ?? "保留当前端口"}</dd>
       <dt>设备名</dt><dd>{summary.hostname}</dd>
       <dt>系统时区</dt><dd>{summary.timezone}</dd>
       <dt>自定义 host</dt><dd>{summary.hosts} 条</dd>
@@ -51,6 +53,7 @@ export function ImportDialog({ selection: { file, summary }, onClose, onChange }
   const [confirmation, setConfirmation] = useState("");
   const [phase, setPhase] = useState<"ready" | "saving" | "done" | "check">("ready");
   const [error, setError] = useState("");
+  const [port, setPort] = useState<number>();
   const saving = phase === "saving";
   const finished = phase === "done" || phase === "check";
   const disabled = native && confirmation !== "恢复";
@@ -63,9 +66,15 @@ export function ImportDialog({ selection: { file, summary }, onClose, onChange }
       // 确认后才提交同一份已预览的文件. 结果不确定时先检查设备, 避免重复覆盖.
       const ok = await (native ? importOpenWrt(file) : importConfig(file));
       if (!ok) return onChange(null);
+      if (typeof ok === "number") setPort(ok);
       setPhase("done");
     } catch (cause) {
-      const known = cause instanceof SessionError;
+      const known = cause instanceof SessionError && cause.status !== 0;
+      if (!known && !native && summary.port) {
+        setPort(summary.port);
+        setPhase("check");
+        return;
+      }
       setError(known ? message(cause) : "连接已中断, 请检查路由器的配置和管理地址.");
       setPhase(known && cause.status !== 500 ? "ready" : "check");
     }
@@ -79,7 +88,7 @@ export function ImportDialog({ selection: { file, summary }, onClose, onChange }
         <Modal.Dialog>
           <Modal.Header><Modal.Heading>{phase === "done" ? "配置已恢复" : title}</Modal.Heading></Modal.Header>
           <Modal.Body className="flex flex-col gap-4">
-            {phase === "done" ? <p>{native
+            {port ? <PortResult port={port} uncertain={phase === "check"} /> : phase === "done" ? <p>{native
               ? "请手动重启路由器使配置生效, 然后使用备份中的管理地址和 root 密码登录."
               : "卡皮巴拉配置已应用. 点击完成刷新页面."}</p> : !finished && (
               <>
@@ -93,13 +102,14 @@ export function ImportDialog({ selection: { file, summary }, onClose, onChange }
                       <Input autoComplete="off" spellCheck="false" />
                     </TextField>
                   </>
-                ) : <p className="text-sm">将替换以上设置, 包括所有自定义 host 和离线设备的备注. 当前登录会话保留在本机.</p>}
+                ) : <p className="text-sm">将替换以上设置, 包括所有自定义 host 和离线设备的备注. 当前登录会话保留在本机.
+                  {summary.port && " 运行端口变更后请使用新端口访问."}</p>}
               </>
             )}
             {error && <p className="text-sm text-danger">{error}</p>}
           </Modal.Body>
           <Modal.Footer>
-            {finished ? <Button onPress={() => location.reload()}>完成</Button> : (
+            {finished ? <Button onPress={() => location.reload()}>{port ? "刷新原页面" : "完成"}</Button> : (
               <>
                 <Button variant="secondary" isDisabled={saving} onPress={onClose}>取消</Button>
                 <Button variant={native ? "danger" : "primary"} isDisabled={disabled} isPending={saving} onPress={apply}>
