@@ -53,6 +53,8 @@ func failureReason(action string, status int) string {
 			return "daily"
 		}
 		return "conflict"
+	case 412:
+		return "conflict"
 	case 413:
 		return "large"
 	case 422:

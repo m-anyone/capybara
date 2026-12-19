@@ -96,6 +96,9 @@ func TestRestoreServicePort(t *testing.T) {
 	h.runtime.Port = func() int { return port }
 	occupied := true
 	h.runtime.ChangePort = func(ctx context.Context, next int, save func(context.Context) error) error {
+		if row, err := h.db.PendingConfigImport(ctx); err != nil || row == nil || row.Pending != 0 {
+			t.Fatalf("missing recovery record before port switch: %v", err)
+		}
 		if occupied {
 			return syscall.EADDRINUSE
 		}
@@ -106,6 +109,9 @@ func TestRestoreServicePort(t *testing.T) {
 		return nil
 	}
 	restore(423, "")
+	if row, err := h.db.PendingConfigImport(t.Context()); err != nil || row != nil {
+		t.Fatalf("pending record after port conflict: %v", err)
+	}
 	if r.writes != 0 {
 		t.Fatal("started migration before checking new port")
 	}

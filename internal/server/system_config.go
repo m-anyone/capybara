@@ -13,8 +13,11 @@ import (
 // 旧版数据库只参与一次交接. 已写入的 cron 条目优先, 避免恢复旧库时覆盖系统计划.
 func (a *api) AdoptSystemConfig(ctx context.Context) {
 	ctx = a.logs.Context(ctx)
-	if err := a.adoptRebootPlan(ctx); err != nil {
-		diagnostics.Error(ctx, "reboot.migrate", "failed", diagnostics.Reason("unavailable"))
+	// 先恢复真实的 cron 配置, 再交接旧版计划. 其它服务可以独立启动.
+	if a.recoverConfigImport(ctx) == nil {
+		if err := a.adoptRebootPlan(ctx); err != nil {
+			diagnostics.Error(ctx, "reboot.migrate", "failed", diagnostics.Reason("unavailable"))
+		}
 	}
 	// 现有限速规则沿用 UCI, 为旧部署补齐系统钩子. 两项迁移相互独立.
 	check, cancel := context.WithTimeout(ctx, 25*time.Second)
@@ -49,6 +52,14 @@ func (a *api) adoptRebootPlan(ctx context.Context) error {
 
 // 读取和导出使用同一份系统计划. 执行服务异常时仍可查看、恢复或关闭已有计划.
 func (a *api) readRebootPlan(ctx context.Context) (store.RebootPlan, string, error) {
+	plan, issue, err := a.systemRebootPlan(ctx)
+	if old := a.pendingPlan.Load(); old != nil && !plan.Enabled && err == nil && issue == "" {
+		return *old, "pending", nil
+	}
+	return plan, issue, err
+}
+
+func (a *api) systemRebootPlan(ctx context.Context) (store.RebootPlan, string, error) {
 	plan, err := a.router.RebootPlan(ctx)
 	switch {
 	case errors.Is(err, openwrt.ErrCronPending):
@@ -59,9 +70,6 @@ func (a *api) readRebootPlan(ctx context.Context) (store.RebootPlan, string, err
 		return plan, "stopped", nil
 	case err != nil:
 		return store.RebootPlan{}, "", err
-	}
-	if old := a.pendingPlan.Load(); old != nil && !plan.Enabled {
-		return *old, "pending", nil
 	}
 	return plan, "", nil
 }

@@ -17,6 +17,10 @@ import (
 
 type router interface {
 	traffic.Source
+	ReplaceImportHosts(context.Context, []openwrt.Host, []openwrt.Host) error
+	ReplaceImportHostname(context.Context, string, string) error
+	ReplaceImportTimezone(context.Context, string, string) error
+	ReplaceImportRebootPlan(context.Context, store.RebootPlan, store.RebootPlan, bool) error
 	SetupTraffic(context.Context) error
 	Authenticate(context.Context, string) ([32]byte, error)
 	AccountVersion() ([32]byte, error)

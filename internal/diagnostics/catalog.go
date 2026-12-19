@@ -14,6 +14,8 @@ var actions = map[string]string{
 	"system.status": "读取设备状态", "system.hostname": "修改设备名", "system.timezone": "设置时区", "system.zones": "读取时区",
 	"system.uci": "执行 UCI 脚本", "system.export": "导出卡皮巴拉配置", "system.preview": "预览卡皮巴拉配置", "system.restore": "恢复卡皮巴拉配置",
 	"system.rollback": "回滚卡皮巴拉配置", "system.settings": "更新服务设置",
+	"system.rollback_hosts": "还原自定义 Host", "system.rollback_hostname": "还原设备名",
+	"system.rollback_timezone": "还原时区", "system.rollback_plan": "还原重启计划",
 	"devices.list": "读取连接设备", "devices.note": "修改设备备注", "devices.limits": "查询设备限速", "devices.limit": "设置设备限速", "devices.refresh": "同步限速规则",
 	"wifi.ap": "WiFi 热点启动", "wifi.ap_2g": "2.4 GHz WiFi 启动", "wifi.ap_5g": "5 GHz WiFi 启动", "wifi.ap_6g": "6 GHz WiFi 启动",
 	"wifi.radio": "修改无线网卡配置",

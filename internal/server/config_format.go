@@ -44,7 +44,15 @@ func (fields backupObject) UnmarshalJSON(data []byte) error {
 }
 
 func parseBackup(data []byte) (backupConfig, error) {
-	if len(data) > maxBackupBytes || !utf8.Valid(data) {
+	if len(data) > maxBackupBytes {
+		return backupConfig{}, errInvalidBackup
+	}
+	return decodeBackup(data)
+}
+
+// 上传和恢复共用格式校验. 内部快照的大小由存储层限制, 兼容重新编码后增大的 JSON.
+func decodeBackup(data []byte) (backupConfig, error) {
+	if !utf8.Valid(data) {
 		return backupConfig{}, errInvalidBackup
 	}
 	var cfg backupConfig

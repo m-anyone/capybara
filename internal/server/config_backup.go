@@ -59,6 +59,15 @@ func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) 
 			return
 		}
 	}
+	// 重试导入时先处理上次暂时无法回滚的步骤, 再重新读取快照.
+	if r.Method == http.MethodPut {
+		// 同一次请求可能包含上次恢复, 新的导入和失败后的回滚.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(95 * time.Second))
+		if a.recoverConfigImport(ctx) != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+	}
 	zones, err := a.router.Timezones(ctx)
 	if err != nil {
 		failure(w, err)
@@ -111,9 +120,7 @@ func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) 
 	if port != 0 && port != a.runtime.Port() {
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(150 * time.Second))
 	}
-	err = a.applyPort(ctx, w, port, func(ctx context.Context) error {
-		return a.restoreConfig(ctx, current, next)
-	})
+	err = a.restoreConfig(ctx, current, next, w, port)
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
@@ -123,6 +130,8 @@ func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) 
 		w.WriteHeader(http.StatusInternalServerError)
 	case errors.Is(err, openwrt.ErrHostConflict):
 		w.WriteHeader(http.StatusConflict)
+	case errors.Is(err, openwrt.ErrImportConflict), errors.Is(err, openwrt.ErrCronConflict):
+		w.WriteHeader(http.StatusPreconditionFailed)
 	case errors.Is(err, openwrt.ErrInvalidTimezone):
 		w.WriteHeader(http.StatusUnprocessableEntity)
 	default:

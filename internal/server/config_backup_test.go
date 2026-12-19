@@ -158,15 +158,18 @@ type failingZoneRouter struct {
 	failRollback bool
 }
 
-func (r *failingZoneRouter) SetTimezone(context.Context, string) error {
+func (r *failingZoneRouter) ReplaceImportTimezone(ctx context.Context, expected, next string) error {
+	if next == r.zone {
+		return nil
+	}
 	return errors.New("zone write failed")
 }
 
-func (r *failingZoneRouter) SetHostname(ctx context.Context, name string) error {
+func (r *failingZoneRouter) ReplaceImportHostname(ctx context.Context, expected, name string) error {
 	if r.failRollback && name == "before" {
 		return errors.New("hostname rollback failed")
 	}
-	return r.fakeRouter.SetHostname(ctx, name)
+	return r.fakeRouter.ReplaceImportHostname(ctx, expected, name)
 }
 
 func TestConfigBackupRollback(t *testing.T) {
@@ -202,15 +205,15 @@ func TestConfigBackupStorageFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 快照读取后模拟数据库不可用, 验证相同配置跳过写库, 变更配置则撤销全部系统写入.
+	// 快照读取后模拟数据库不可用, 验证恢复记录写入成功后才允许更改系统.
 	if err := h.db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.restoreConfig(ctx, before, before); err != nil || r.writes != 0 {
+	if err := h.restoreConfig(ctx, before, before, httptest.NewRecorder(), 0); err != nil || r.writes != 0 {
 		t.Fatalf("unchanged config: %v, writes=%d", err, r.writes)
 	}
-	if err := h.restoreConfig(ctx, before, next); err == nil || errors.Is(err, errRollback) ||
-		r.hostname != before.Hostname || r.zone != before.Timezone || len(r.hosts) != 0 || r.writes != 8 || !reflect.DeepEqual(r.plan, before.App.RebootPlan) {
+	if err := h.restoreConfig(ctx, before, next, httptest.NewRecorder(), 0); err == nil || errors.Is(err, errRollback) ||
+		r.hostname != before.Hostname || r.zone != before.Timezone || len(r.hosts) != 0 || r.writes != 0 || r.plan.Time != "" {
 		t.Fatalf("database failure: %v, writes=%d", err, r.writes)
 	}
 }
