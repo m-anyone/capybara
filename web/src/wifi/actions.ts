@@ -1,72 +1,45 @@
-import { wiFiBandError, wiFiEditError, wiFiError, type WiFiAPI, type WiFiConfig, type WiFiInput, type WiFiNetwork } from "../api/wifi.ts";
-import { nextAccess, type Access } from "./access.ts";
+import {
+  prepareWiFiUpdate, type WiFiConfig, type WiFiInput, type WiFiNetwork, type WiFiUpdate,
+} from "../api/wifi.ts";
 import { bandIDs } from "./bands.ts";
+import { modes } from "./labels.ts";
 
-export type WiFiAction =
-  | { kind: "add" }
-  | { kind: "power"; network: WiFiNetwork; enabled: boolean }
-  | { kind: "bands" | "edit" | "delete" | Access; network: WiFiNetwork };
+export type WiFiAction = { kind: "add" } | { kind: "edit"; network: WiFiNetwork };
+export type WiFiDraft = WiFiInput & { isolate?: boolean };
 
-// 连接数无法判断当前浏览器的接入方式. 根据操作区分可尝试重连和需要提前切换管理入口的情况.
-export function connectionRisk(action: WiFiAction) {
-  if (action.kind === "add" || action.network.disabled) return null;
-  switch (action.kind) {
-    case "edit":
-    case "bands": return "reconnect";
-    case "delete":
-    case "isolate": return "switch";
-    case "power": return action.enabled ? null : "switch";
-    case "admin": return action.network.admin ? "switch" : null;
-    default: return null;
-  }
+export function personalMode(network: WiFiNetwork) {
+  const name = network.encryption.split("+", 1)[0];
+  return modes.find(mode => mode.id === name)?.id;
 }
 
-export function validateDraft(action: WiFiAction, draft: WiFiInput, config: WiFiConfig) {
-  switch (action.kind) {
-    case "add": return { invalid: wiFiError(draft, config), unchanged: false };
-    case "edit": return {
-      invalid: wiFiEditError(action.network, draft.ssid, draft.password, config),
-      unchanged: draft.ssid === action.network.ssid && !draft.password,
-    };
-    case "bands": {
-      const ids = bandIDs(draft);
-      const original = bandIDs(action.network);
-      return {
-        invalid: wiFiBandError(ids, config, action.network.ssid, action.network.id),
-        unchanged: ids.length === original.length && original.every(id => ids.includes(id)),
-      };
-    }
-    default: return { invalid: "", unchanged: false };
-  }
+// 共享网段的迁移单独选择. 迁移时沿用公网设置, LAN 和管理页默认关闭.
+export function editDraft(network: WiFiNetwork, config: WiFiConfig): WiFiDraft {
+  const sixGHz = config.radios.some(r => r.id === network.radio && r.band === "6g");
+  return {
+    ssid: network.ssid, password: "", radio: network.radio, secondary: network.secondary,
+    encryption: personalMode(network) ?? (sixGHz ? "sae" : "psk2"),
+    enabled: !network.disabled, internet: network.internet,
+    lan: !!network.gateway && !!network.lan, admin: !!network.gateway && !!network.admin,
+  };
 }
 
-// 确认文案和提交使用同一目标状态. 启停请求只带热点标识及启用状态.
-export function dialogAction(action: WiFiAction, api: WiFiAPI, draft: WiFiInput) {
-  switch (action.kind) {
-    case "add": return {
-      title: "添加 WiFi", button: draft.enabled === false ? "保存" : "保存并应用",
-      submit: () => api.addWiFi(draft),
-    };
-    case "edit": return {
-      title: "编辑 WiFi", button: action.network.disabled ? "保存" : "保存并应用",
-      submit: () => api.editWiFi(action.network, draft.ssid, draft.password),
-    };
-    case "bands": return {
-      title: "编辑频段", button: "保存并应用",
-      submit: () => api.setWiFiBands(action.network, bandIDs(draft)),
-    };
-    case "delete": return {
-      title: "删除 WiFi", button: "确认删除",
-      submit: () => api.deleteWiFi(action.network),
-    };
-    case "power": return {
-      title: action.enabled ? "启用 WiFi" : "停用 WiFi",
-      button: action.enabled ? "确认启用" : "确认停用",
-      submit: () => api.setWiFiEnabled(action.network, action.enabled),
-    };
-    default: {
-      const { title, button, internet, lan, admin } = nextAccess(action.network, action.kind);
-      return { title, button, submit: () => api.setWiFiAccess(action.network, internet, lan, admin) };
-    }
-  }
+export function editChanges(network: WiFiNetwork, draft: WiFiDraft, config: WiFiConfig) {
+  // 空密码保留开放网络或原认证. 自定义认证沿用原配置.
+  const chooseMode = personalMode(network) || (network.encryption === "none" && draft.password);
+  return prepareWiFiUpdate(network, {
+    newSSID: draft.ssid, password: draft.password, enabled: draft.enabled,
+    encryption: chooseMode ? draft.encryption : undefined,
+    radios: network.canChangeBands ? bandIDs(draft) : undefined,
+    access: network.canToggle && (network.gateway || draft.isolate)
+      ? { internet: draft.internet, lan: !!draft.lan, admin: !!draft.admin } : undefined,
+  }, config);
+}
+
+// 多项修改共用一条连接提示, 优先说明需要提前切换管理入口的操作.
+export function connectionRisk(network: WiFiNetwork, update: WiFiUpdate | "delete") {
+  if (network.disabled) return null;
+  if (update === "delete" || update.enabled === false ||
+    (update.access && (!network.gateway || (network.admin && !update.access.admin)))) return "switch";
+  if (update.newSSID || update.password || update.encryption || update.radios) return "reconnect";
+  return null;
 }

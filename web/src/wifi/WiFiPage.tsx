@@ -6,7 +6,6 @@ import { useSetting } from "../hooks/useSetting";
 import { RadioDialog } from "./RadioDialog";
 import { RadioList } from "./RadioList";
 import type { EditableRadio } from "./radioOptions";
-import { permissions } from "./access";
 import { WiFiRow } from "./WiFiRow";
 import type { WiFiAction } from "./actions";
 import { WiFiDialog } from "./WiFiDialog";
@@ -42,11 +41,12 @@ export function WiFiPage({ onChange, api = wifiAPI }: Props) {
         {networks.length ? (
           <div>
             <div className="wifi-row wifi-columns">
-              <span>名称 / 网段</span><span>频段</span><span>运行状态</span><span>连接设备</span><span>加密方式</span>
-              <span>启用</span>{permissions.map(p => <span key={p.key}>{p.label}</span>)}<span>操作</span>
+              <span>名称 / 网段</span><span>频段 / 运行状态</span><span>连接设备</span>
+              <span>加密方式</span><span>访问权限</span><span>操作</span>
             </div>
             {networks.map(network => (
-              <WiFiRow key={network.id} network={network} radios={radios} onAction={setAction} />
+              <WiFiRow key={network.id} network={network} radios={radios}
+                onEdit={() => setAction({ kind: "edit", network })} />
             ))}
           </div>
         ) : (

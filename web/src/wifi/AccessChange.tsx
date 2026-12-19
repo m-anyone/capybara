@@ -1,21 +1,47 @@
+import { Label, Switch } from "@heroui/react";
 import type { WiFiNetwork } from "../api/wifi";
-import type { Access } from "./access";
+import { permissions } from "./access";
+import type { WiFiDraft } from "./actions";
 
-export function AccessChange({ network, kind }: { network: WiFiNetwork; kind: Access }) {
-  switch (kind) {
-    case "isolate": return (
-      <p>此 WiFi 将迁移到独立网段, 保留公网设置, 默认关闭有线 LAN 互访和管理页访问. 设备需要重新获取 IP 地址.</p>
+interface Props {
+  draft: WiFiDraft;
+  network?: WiFiNetwork;
+  busy: boolean;
+  change: (patch: Partial<WiFiDraft>) => void;
+}
+
+export function AccessChange({ draft, network, busy, change }: Props) {
+  const shared = network?.canToggle && !network.gateway;
+  const canEdit = !network || (network.canToggle && (network.gateway || draft.isolate));
+  function toggle(key: "enabled" | "isolate" | "internet" | "lan" | "admin", title: string) {
+    return (
+      <Switch key={key} isSelected={!!draft[key]} isDisabled={busy} onChange={value => change({ [key]: value })}>
+        <Switch.Content>
+          <Label>{title}</Label>
+          <Switch.Control><Switch.Thumb /></Switch.Control>
+        </Switch.Content>
+      </Switch>
     );
-    case "admin": return network.admin ? (
-      <p>此 WiFi 的设备将失去卡皮巴拉和 LuCI 的访问权限.</p>
-    ) : (
-      <p>此 WiFi 的设备将可以打开卡皮巴拉和 LuCI 的登录页. 请仅对可信网络开启.</p>
-    );
-    case "lan": return (
-      <p>{network.lan
-        ? "将关闭此 WiFi 与有线 LAN 的双向访问. 管理页权限保持不变."
-        : "此 WiFi 和有线 LAN 中的设备将可以互相访问. 其他独立 WiFi 仍保持隔离."}</p>
-    );
-    case "internet": return <p>{network.internet ? "将关闭此 WiFi 的公网访问." : "将允许此 WiFi 访问公网."}</p>;
   }
+
+  return (
+    <div className="wifi-switches">
+      {toggle("enabled", "启用 WiFi")}
+      {network?.encryption === "none" && !draft.password && draft.enabled && (
+        <p className="text-sm text-danger">开放网络允许附近的设备直接连接.</p>
+      )}
+      {shared && toggle("isolate", "启用独立网段")}
+      {shared && <p className="text-sm text-muted">{draft.isolate
+        ? "保存后将迁移到独立网段, 设备需重新获取 IP 地址."
+        : "当前使用共享网段. 启用独立网段后可设置访问权限."}</p>}
+      {network && !network.canToggle && <p className="text-sm text-muted">此 WiFi 的访问权限由系统管理.</p>}
+      {canEdit && permissions.map(({ key, title }) => toggle(key, title))}
+      {canEdit && draft.admin && !network?.admin && (
+        <p className="text-sm text-muted">此 WiFi 的设备将能打开卡皮巴拉和 LuCI 的登录页, 请仅对可信网络开启.</p>
+      )}
+      {canEdit && draft.lan && !network?.lan && (
+        <p className="text-sm text-muted">此 WiFi 和有线 LAN 中的设备将可以互相访问.</p>
+      )}
+    </div>
+  );
 }
