@@ -2,6 +2,7 @@ import { Button, Form, Label, ListBox, Modal, Select, Spinner } from "@heroui/re
 import { useState, type FormEvent } from "react";
 import { message, SessionError } from "../api/session";
 import { wiFiRadioDfs, wiFiRadioError, type WiFiAPI, type WiFiConfig, type WiFiNetwork, type WiFiRadioInput } from "../api/wifi";
+import { ConnectionWarning } from "./ConnectionWarning";
 import { radioName } from "./labels";
 import { affectedSSIDs, channelLabel, type EditableRadio, powerLabel, radioOptions, splitMode } from "./radioOptions";
 
@@ -109,12 +110,12 @@ export function RadioDialog({ api, radio, networks, onClose, onSave }: Props) {
                     <strong>受影响的 WiFi</strong>
                     <ul>{ssids.map(ssid => <li key={ssid}><bdi>{ssid}</bdi></li>)}</ul>
                   </>
-                ) : <p className="mb-1">当前网卡尚未关联 WiFi.</p>}
-                <p>保存后无线连接可能短暂中断.</p>
+                ) : <p>当前网卡尚未关联 WiFi.</p>}
               </div>
               {(invalid || error) && <p className="text-sm text-danger">{invalid || error}</p>}
             </Modal.Body>
             <Modal.Footer>
+              {!stale && !radio.disabled && ssids.length > 0 && <ConnectionWarning risk="reconnect" />}
               {stale ? <Button type="button" onPress={onClose}>重新加载</Button> : (
                 <>
                   <Button type="button" variant="secondary" isDisabled={busy} onPress={onClose}>取消</Button>

@@ -11,12 +11,9 @@ export function WiFiConfirmation({ action }: { action: WiFiAction }) {
     </>
   );
   if (action.kind === "power" || action.kind === "delete") return (
-    <>
-      <p>{action.kind === "delete"
-        ? "删除后, 正在使用此 WiFi 的设备会断开连接."
-        : "停用后, 已连接的设备会断开. WiFi 名称, 密码和访问权限将保留."}</p>
-      <p className="text-sm text-danger">如果正在使用此 WiFi 管理路由器, 请先切换到有线连接或其他 WiFi.</p>
-    </>
+    <p>{action.kind === "delete"
+      ? "删除后, 此 WiFi 的配置将被移除, 已连接的设备会断开."
+      : "停用后, 已连接的设备会断开. WiFi 名称, 密码和访问权限将保留."}</p>
   );
   return <AccessChange kind={action.kind} network={network} />;
 }

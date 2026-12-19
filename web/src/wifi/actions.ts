@@ -7,6 +7,20 @@ export type WiFiAction =
   | { kind: "power"; network: WiFiNetwork; enabled: boolean }
   | { kind: "bands" | "edit" | "delete" | Access; network: WiFiNetwork };
 
+// 连接数无法判断当前浏览器的接入方式. 根据操作区分可尝试重连和需要提前切换管理入口的情况.
+export function connectionRisk(action: WiFiAction) {
+  if (action.kind === "add" || action.network.disabled) return null;
+  switch (action.kind) {
+    case "edit":
+    case "bands": return "reconnect";
+    case "delete":
+    case "isolate": return "switch";
+    case "power": return action.enabled ? null : "switch";
+    case "admin": return action.network.admin ? "switch" : null;
+    default: return null;
+  }
+}
+
 export function validateDraft(action: WiFiAction, draft: WiFiInput, config: WiFiConfig) {
   switch (action.kind) {
     case "add": return { invalid: wiFiError(draft, config), unchanged: false };

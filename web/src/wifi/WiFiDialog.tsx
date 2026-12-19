@@ -2,7 +2,8 @@ import { Button, Form, Modal, Spinner } from "@heroui/react";
 import { useState, type FormEvent } from "react";
 import { message, SessionError } from "../api/session";
 import { type WiFiAPI, type WiFiConfig, type WiFiInput } from "../api/wifi";
-import { dialogAction, validateDraft, type WiFiAction } from "./actions";
+import { connectionRisk, dialogAction, validateDraft, type WiFiAction } from "./actions";
+import { ConnectionWarning } from "./ConnectionWarning";
 import { WiFiConfirmation } from "./WiFiConfirmation";
 import { bandIDs, initialInput, isDualBandRadio } from "./bands";
 import { BandPicker } from "./BandPicker";
@@ -77,13 +78,14 @@ export function WiFiDialog({ api, action, config, onClose, onSave }: Props) {
                 <>
                   <BandPicker radios={config.radios.filter(isDualBandRadio)} value={draft} busy={busy} enabled={!network.disabled}
                     onChange={change} />
-                  <p className="text-sm text-muted">沿用当前 WiFi 名称和密码. {network.disabled ? "保存后保持停用." : "切换频段时设备可能短暂断开."}</p>
+                  <p className="text-sm text-muted">沿用当前 WiFi 名称和密码.{network.disabled && " 保存后保持停用."}</p>
                 </>
               ) : <WiFiConfirmation action={action} />}
               {showError && invalid && <p className="text-sm text-danger">{invalid}</p>}
               {error && <p className="text-sm text-danger">{error}{conflict && ". 请关闭弹窗并根据最新配置重新确认."}</p>}
             </Modal.Body>
             <Modal.Footer>
+              <ConnectionWarning risk={connectionRisk(action)} />
               <Button type="button" variant="secondary" isDisabled={busy} onPress={onClose}>取消</Button>
               <Button type="submit" variant={destructive ? "danger" : "primary"} isDisabled={!!invalid || unchanged || conflict} isPending={busy}>
                 {busy && <Spinner size="sm" color="current" />}

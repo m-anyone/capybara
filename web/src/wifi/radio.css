@@ -30,7 +30,7 @@
 .radio-fields .select { min-width: 0; gap: 8px; }
 .radio-popover { max-height: min(260px, 38dvh); }
 .radio-impact { padding: 14px 16px; border-radius: 14px; background: var(--background); font-size: 14px; }
-.radio-impact ul { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 8px; }
+.radio-impact ul { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .radio-impact li {
   background: var(--default);
   color: var(--accent);
@@ -61,7 +61,10 @@
   .wifi-stack { gap: 14px; }
 }
 @media (max-width: 410px) {
-  .radio-fields { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .radio-fields { gap: 10px; }
   .radio-fields .select { gap: 4px; }
   .radio-impact { padding: 12px; }
+}
+@media (max-width: 359px) {
+  .radio-fields { grid-template-columns: minmax(0, 1fr); }
 }

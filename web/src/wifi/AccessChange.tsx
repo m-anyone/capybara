@@ -4,13 +4,10 @@ import type { Access } from "./access";
 export function AccessChange({ network, kind }: { network: WiFiNetwork; kind: Access }) {
   switch (kind) {
     case "isolate": return (
-      <>
-        <p>此 WiFi 将迁移到独立网段, 保留公网设置, 默认关闭有线 LAN 互访和管理页访问. 设备需要重新获取 IP 地址.</p>
-        <p className="text-sm text-danger">请先使用有线连接管理路由器.</p>
-      </>
+      <p>此 WiFi 将迁移到独立网段, 保留公网设置, 默认关闭有线 LAN 互访和管理页访问. 设备需要重新获取 IP 地址.</p>
     );
     case "admin": return network.admin ? (
-      <p>此 WiFi 的设备将失去卡皮巴拉和 LuCI 的访问权限. 请先确认可以通过有线 LAN 管理路由器.</p>
+      <p>此 WiFi 的设备将失去卡皮巴拉和 LuCI 的访问权限.</p>
     ) : (
       <p>此 WiFi 的设备将可以打开卡皮巴拉和 LuCI 的登录页. 请仅对可信网络开启.</p>
     );
