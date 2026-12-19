@@ -22,14 +22,15 @@ type Updater interface {
 }
 
 type updateStatus struct {
-	Current    string `json:"current"`
-	Supported  bool   `json:"supported"`
-	State      string `json:"state"`
-	Latest     string `json:"latest,omitempty"`
-	Size       int64  `json:"size,omitempty"`
-	Downloaded int64  `json:"downloaded,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-	RequestID  string `json:"requestId,omitempty"`
+	Current    string             `json:"current"`
+	Supported  bool               `json:"supported"`
+	State      string             `json:"state"`
+	Latest     string             `json:"latest,omitempty"`
+	Size       int64              `json:"size,omitempty"`
+	Downloaded int64              `json:"downloaded,omitempty"`
+	Reason     string             `json:"reason,omitempty"`
+	Space      *update.SpaceError `json:"space,omitempty"`
+	RequestID  string             `json:"requestId,omitempty"`
 }
 
 type updateTask struct {
@@ -180,7 +181,8 @@ func (a *api) runUpdate(ctx context.Context, action string, release update.Relea
 		u.releaseActivity()
 	}
 	if err != nil {
-		u.status.State, u.status.Reason, u.status.RequestID = "failed", updateReason(err), diagnostics.RequestID(ctx)
+		u.status.State, u.status.RequestID = "failed", diagnostics.RequestID(ctx)
+		u.status.Reason, u.status.Space = updateFailure(err)
 		diagnostics.Error(ctx, "service."+action, "failed", diagnostics.Reason(u.status.Reason), diagnostics.Elapsed(start))
 	} else if action != "restart" {
 		u.release, u.status.Latest, u.status.Size = release, release.Version, release.Size
@@ -220,23 +222,34 @@ func (u *updateTask) stop() {
 	u.mu.Unlock()
 }
 
-func updateReason(err error) string {
+func updateFailure(err error) (string, *update.SpaceError) {
+	var space *update.SpaceError
 	switch {
+	case errors.As(err, &space):
+		// 只向登录用户提供固定分区标识和检查时的容量快照. 容量异常时沿用通用存储错误.
+		if space != nil && space.AvailableBytes >= 0 && space.RequiredBytes > space.AvailableBytes {
+			switch space.Target {
+			case "shared", "program", "database":
+				snapshot := *space
+				return "space", &snapshot
+			}
+		}
+		return "storage", nil
 	case errors.Is(err, update.ErrNoRelease):
-		return "no_release"
+		return "no_release", nil
 	case errors.Is(err, update.ErrRateLimit):
-		return "rate_limit"
+		return "rate_limit", nil
 	case errors.Is(err, update.ErrInvalidRelease):
-		return "release"
+		return "release", nil
 	case errors.Is(err, update.ErrVerification):
-		return "verification"
+		return "verification", nil
 	case errors.Is(err, update.ErrStorage):
-		return "storage"
+		return "storage", nil
 	case errors.Is(err, update.ErrNetwork):
-		return "network"
+		return "network", nil
 	case errors.Is(err, context.DeadlineExceeded):
-		return "timeout"
+		return "timeout", nil
 	default:
-		return "install"
+		return "install", nil
 	}
 }
