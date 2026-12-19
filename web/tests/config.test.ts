@@ -128,7 +128,8 @@ test("配置迁移处理会话过期, 导入失败使用本地提示并保留状
   assert.equal(await previewConfig(file), null);
   assert.equal(await importConfig(file), null);
   for (const [status, expected] of [
-    [400, /版本/], [409, /同名 DNS/], [413, /4 MiB/], [422, /时区/], [423, /端口/], [500, /部分配置回滚失败/], [503, /暂时无法执行/],
+    [400, /版本/], [409, /同名 DNS/], [412, /冲突.*日志/], [413, /4 MiB/], [422, /时区/], [423, /端口/],
+    [500, /部分配置回滚失败.*重试恢复/], [503, /暂时无法执行/],
   ] as const) {
     api.mock.mockImplementation(() => new Response("internal detail", { status }));
     await assert.rejects(importConfig(file), err => {

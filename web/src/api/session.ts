@@ -151,7 +151,11 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     503: "系统忙或暂时无法读取当天流量, 请稍后重试",
   },
   config: configErrors,
-  importConfig: { ...configErrors, 500: "部分配置回滚失败, 请检查系统配置" },
+  importConfig: {
+    ...configErrors,
+    412: "系统配置与导入前的快照有冲突, 请核对系统日志后重试",
+    500: "部分配置回滚失败, 请检查系统配置和日志. 重新导入或服务启动时将重试恢复",
+  },
 };
 
 // 只在本地错误文案后附加符合约定的编号. 响应头和异步任务共用这项校验.
