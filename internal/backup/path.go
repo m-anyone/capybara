@@ -4,14 +4,23 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"unicode"
+
+	"capybara/internal/openwrt"
 )
 
 func validName(name string) bool {
-	return strings.HasPrefix(name, "etc/") && fs.ValidPath(name) &&
+	path := "/" + name
+	return (strings.HasPrefix(name, "etc/") || path == openwrt.LimitKeepPath || path == openwrt.AccessKeepPath) && fs.ValidPath(name) &&
 		!strings.ContainsRune(name, '\\') && strings.IndexFunc(name, unicode.IsControl) < 0
+}
+
+// 即使目标机的 sysupgrade 清单已有这些文件, 也要收紧权限并核验内容.
+func managedAsset(path string) bool {
+	return path == openwrt.LimitKeepPath || path == openwrt.LimitHookPath || slices.Contains(openwrt.AccessAssetPaths, path)
 }
 
 // 新版 sysupgrade 会额外生成服务开关脚本. 只迁移系统清单内的配置,
@@ -23,7 +32,8 @@ func excluded(name string) bool {
 
 // 逐级 Lstat, 防止通过已有链接写到清单外. 导入只会保留或收紧现有权限.
 func targetMode(root, name string, mode int64) (int64, error) {
-	if name == "etc/shadow" || name == "etc/gshadow" || strings.HasPrefix(name, "etc/dropbear/") || strings.HasSuffix(name, ".key") {
+	if "/"+name == openwrt.RootCrontabPath || managedAsset("/"+name) ||
+		name == "etc/shadow" || name == "etc/gshadow" || strings.HasPrefix(name, "etc/dropbear/") || strings.HasSuffix(name, ".key") {
 		mode &= 0600
 	}
 	parts := strings.Split(name, "/")

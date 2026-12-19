@@ -61,16 +61,23 @@ func (r *nativeRouter) RestoreOpenWrt(_ context.Context, data []byte) error {
 	return r.restoreErr
 }
 
-func nativeFixture(t *testing.T) (*nativeRouter, Handler, *http.Cookie) {
+func nativeSource(t *testing.T, accessTable string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
-	if err := tw.WriteHeader(&tar.Header{Name: "etc/config/system", Mode: 0600, Size: int64(len(nativeData))}); err != nil {
-		t.Fatal(err)
+	write := func(name, value string) {
+		t.Helper()
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: int64(len(value))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(tw, value); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := io.WriteString(tw, nativeData); err != nil {
-		t.Fatal(err)
+	write("etc/config/system", nativeData)
+	if accessTable != "" {
+		write(strings.TrimPrefix(openwrt.AccessTablePath, "/"), accessTable)
 	}
 	if err := tw.Close(); err != nil {
 		t.Fatal(err)
@@ -78,8 +85,13 @@ func nativeFixture(t *testing.T) (*nativeRouter, Handler, *http.Cookie) {
 	if err := gz.Close(); err != nil {
 		t.Fatal(err)
 	}
+	return buf.Bytes()
+}
+
+func nativeFixture(t *testing.T) (*nativeRouter, Handler, *http.Cookie) {
+	t.Helper()
 	r := &nativeRouter{
-		fakeRouter: new(fakeRouter), source: buf.Bytes(), files: []string{"/etc/config/system"},
+		fakeRouter: new(fakeRouter), source: nativeSource(t, ""), files: []string{"/etc/config/system"},
 		identity: openwrt.FirmwareIdentity{Board: "glinet,gl-mt6000", Model: "GL.iNet GL-MT6000", Target: "mediatek/filogic", Version: "25.12.6"},
 	}
 	h := New(r, fstest.MapFS{}, openDatabase(t, filepath.Join(t.TempDir(), "data", "test.db")))
@@ -151,6 +163,25 @@ func TestNativeBackupTransfer(t *testing.T) {
 	}
 	if _, err := tr.Next(); err != io.EOF {
 		t.Fatalf("unexpected extra file: %v", err)
+	}
+}
+
+func TestNativeAccessAssetRestore(t *testing.T) {
+	r, h, c := nativeFixture(t)
+	r.source = nativeSource(t, "chain capybara_access { counter drop; }\n")
+	r.files = append(r.files, openwrt.AccessTablePath)
+	res := nativeRequest(h, c, "GET", nil, nil)
+	if res.Code != 200 {
+		t.Fatalf("export access table: %d", res.Code)
+	}
+	// 新设备只有系统配置文件. 预览和恢复都应接受已验证的受管文件.
+	r.files = []string{"/etc/config/system"}
+	data := res.Body.Bytes()
+	if preview := nativeRequest(h, c, "POST", data, nil); preview.Code != 200 || r.restores != 0 {
+		t.Fatalf("preview: %d, restores %d", preview.Code, r.restores)
+	}
+	if restore := nativeRequest(h, c, "PUT", data, nil); restore.Code != 204 || r.restores != 1 {
+		t.Fatalf("apply: %d, restores %d", restore.Code, r.restores)
 	}
 }
 

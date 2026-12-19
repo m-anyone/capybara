@@ -23,8 +23,9 @@ func (a *api) openwrtBackup(w http.ResponseWriter, r *http.Request, data []byte)
 	}
 	exporting := r.Method == http.MethodGet
 	if !exporting {
-		// 新安装的目标机可能尚未创建应用自己的 UCI 限速配置.
-		files = append(files, openwrt.LimitConfigPath)
+		// 新设备可能尚未生成限速和管理访问文件. 归档校验会按路径核对受管脚本和规则.
+		files = append(files, openwrt.LimitConfigPath, openwrt.LimitKeepPath, openwrt.LimitHookPath)
+		files = append(files, openwrt.AccessAssetPaths...)
 	}
 	if exporting {
 		data, err = a.router.BackupOpenWrt(ctx)

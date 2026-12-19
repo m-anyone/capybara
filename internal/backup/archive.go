@@ -115,7 +115,9 @@ func repack(raw *io.LimitedReader, dst *tar.Writer, root string, files []string,
 			}
 			continue
 		}
-		if !allowed[h.Name] {
+		path := "/" + h.Name
+		newCrontab := !exporting && !allowed[h.Name] && path == openwrt.RootCrontabPath
+		if !newCrontab && !allowed[h.Name] {
 			if !exporting {
 				return 0, ErrIncompatible
 			}
@@ -129,7 +131,26 @@ func repack(raw *io.LimitedReader, dst *tar.Writer, root string, files []string,
 		if err := dst.WriteHeader(header); err != nil {
 			return 0, ErrInvalid
 		}
-		if _, err := io.CopyN(dst, reader, h.Size); err != nil {
+		if newCrontab || managedAsset(path) {
+			// 新增的系统执行入口只接受内置脚本或受管计划, 限制特例到指定文件和内容.
+			if h.Size > 128<<10 {
+				return 0, ErrInvalid
+			}
+			data, err := io.ReadAll(reader)
+			if err != nil || int64(len(data)) != h.Size {
+				return 0, ErrInvalid
+			}
+			if newCrontab {
+				if !openwrt.ValidManagedCrontab(data) {
+					return 0, ErrIncompatible
+				}
+			} else if !openwrt.ValidLimitAsset(path, data) && !openwrt.ValidAccessAsset(path, data) {
+				return 0, ErrInvalid
+			}
+			if _, err := dst.Write(data); err != nil {
+				return 0, ErrInvalid
+			}
+		} else if _, err := io.CopyN(dst, reader, h.Size); err != nil {
 			return 0, ErrInvalid
 		}
 		count++
