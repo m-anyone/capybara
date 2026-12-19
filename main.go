@@ -42,6 +42,12 @@ func main() {
 			if errors.Is(err, openwrt.ErrManagementAccess) {
 				reason = "management"
 			}
+			if errors.Is(err, update.ErrStorage) {
+				reason = "storage"
+			}
+			if errors.Is(err, rebootlock.ErrBusy) {
+				reason = "busy"
+			}
 			if flag.NArg() > 0 {
 				reason = "unavailable"
 			}
@@ -69,8 +75,31 @@ func run(addr, path string, args []string) error {
 		}
 		defer guard.End()
 	}
+	if len(args) > 0 {
+		// 命令行也可能是切换文件后的首个进程. 在打开数据库前保证程序目录落盘.
+		if err := update.SyncInstalled(); err != nil {
+			return update.ErrStorage
+		}
+		db, err := store.Open(path)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		if shutdown {
+			return recordShutdown(db, openwrt.New())
+		}
+		return configure(context.Background(), db, args[1:], os.Stdout)
+	}
+	lock, err := update.LockService()
+	if err != nil {
+		return err
+	}
+	if lock != nil {
+		defer lock.Close()
+	}
 	trial, err := update.BeginTrial(path)
 	if err != nil {
+		diagnostics.Error(context.Background(), "service.recovery", "failed", diagnostics.Reason("storage"))
 		return err
 	}
 	if trial != nil {
@@ -81,20 +110,9 @@ func run(addr, path string, args []string) error {
 			}
 		}()
 	}
-	db, err := store.Open(path)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	if shutdown {
-		return recordShutdown(db, openwrt.New())
-	}
-	if len(args) > 0 {
-		return configure(context.Background(), db, args[1:], os.Stdout)
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	return serve(ctx, addr, path, db, trial, guard)
+	return serve(ctx, addr, path, trial, guard)
 }
 
 // net/http 的底层报错可能包含对端输入. 仅写入固定故障码.

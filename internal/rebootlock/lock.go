@@ -14,7 +14,10 @@ var ErrBusy = errors.New("rebootlock: system busy")
 
 // 关键操作可以并行持有共享锁. 两种重启都必须即时取得独占锁, 避免排队补执行.
 func Activity(path string) (*os.File, error) { return acquire(path, syscall.LOCK_SH) }
-func Reboot(path string) (*os.File, error)   { return acquire(path, syscall.LOCK_EX) }
+func Reboot(path string) (*os.File, error)   { return Exclusive(path) }
+
+// 独立的服务实例锁也使用相同的文件校验和非阻塞独占语义.
+func Exclusive(path string) (*os.File, error) { return acquire(path, syscall.LOCK_EX) }
 
 func acquire(path string, mode int) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)

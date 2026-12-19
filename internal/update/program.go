@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	installed     = "/usr/bin/capybara"
-	stagingPrefix = ".capybara-update-"
+	installed      = "/usr/bin/capybara"
+	stagingPrefix  = ".capybara-update-"
+	downloadPrefix = stagingPrefix + "v1-"
 )
 
 var errInstall = errors.New("update: service installation unavailable")
@@ -71,7 +72,7 @@ func (p *Program) Download(ctx context.Context, r Release, progress func(int64))
 func (p *Program) stage(ctx context.Context, r Release, progress func(int64)) (err error) {
 	p.Discard()
 	// 与当前程序同目录, 保证新服务就绪后可以原子替换. 校验完成前文件保持 0600.
-	file, err := os.CreateTemp(filepath.Dir(p.path), stagingPrefix+"*")
+	file, err := os.CreateTemp(filepath.Dir(p.path), downloadPrefix+"*")
 	if err != nil {
 		return ErrStorage
 	}

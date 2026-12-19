@@ -16,31 +16,42 @@ import (
 	"capybara/internal/update"
 )
 
-func serve(ctx context.Context, addr, path string, db *store.Store, trial *update.Trial, guard *rebootlock.Transition) error {
+type startup struct {
+	addr, path string
+	trial      *update.Trial
+	recovery   *update.Recovery
+	guard      *rebootlock.Transition
+}
+
+func serve(ctx context.Context, addr, path string, trial *update.Trial, guard *rebootlock.Transition) error {
 	web, err := fs.Sub(assets, "web/dist")
 	if err != nil {
 		return err
 	}
+	s := startup{addr: addr, path: path, trial: trial, guard: guard}
 	var failure string
-	if update.WasRolledBack() {
-		failure = "rollback"
-		diagnostics.Error(ctx, "service.restart", "failed", diagnostics.Reason("restart"))
+	if trial == nil {
+		s.recovery, err = update.Recover(path)
+		if err != nil {
+			diagnostics.Error(ctx, "service.recovery", "failed", diagnostics.Reason("storage"))
+			return update.ErrStorage
+		}
+		if update.WasRolledBack() {
+			failure = "rollback"
+			diagnostics.Error(ctx, "service.restart", "failed", diagnostics.Reason("restart"))
+		} else if s.recovery != nil && s.recovery.Reverted {
+			failure = "rollback"
+		}
 	}
 	for {
 		program := update.NewProgram()
-		rt := server.Runtime{Version: version, Updater: program, UpdateFailure: failure}
-		restart, err := serveHTTP(ctx, addr, db, web, rt, trial, program.Restarting(), guard)
-		if err != nil || !restart || ctx.Err() != nil {
-			program.Discard()
+		restart, err := s.run(ctx, web, program, failure)
+		program.Discard()
+		if !restart || ctx.Err() != nil {
 			return err
 		}
-		// exec 成功后内核直接接管. 空间不足或进程切换失败时, 用当前程序恢复管理入口.
-		err = guard.Handoff(func() error { return program.Exec(ctx, path, db.Snapshot) })
-		program.Discard()
-		if ctx.Err() != nil {
-			return nil
-		}
-		trial = nil
+		// exec 成功后内核直接接管. 快照写入或进程切换失败时重新打开当前版本.
+		s.trial, s.recovery = nil, nil
 		failure = "restart"
 		if errors.Is(err, update.ErrStorage) {
 			failure = "storage"
@@ -49,10 +60,15 @@ func serve(ctx context.Context, addr, path string, db *store.Store, trial *updat
 	}
 }
 
-func serveHTTP(ctx context.Context, addr string, db *store.Store, web fs.FS, rt server.Runtime, trial *update.Trial, restart <-chan struct{}, guard *rebootlock.Transition) (bool, error) {
-	fixed := addr != ""
-	if !fixed {
-		port, err := db.Port(ctx)
+func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, failure string) (bool, error) {
+	migration, err := store.Prepare(s.path)
+	if err != nil {
+		return false, err
+	}
+	defer migration.Close()
+	addr := s.addr
+	if addr == "" {
+		port, err := migration.Port()
 		if err != nil {
 			return false, err
 		}
@@ -67,22 +83,31 @@ func serveHTTP(ctx context.Context, addr string, db *store.Store, web fs.FS, rt 
 	if err := device.EnsureManagementAccess(ctx); err != nil {
 		return false, err
 	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	// 升级期间唯一允许的提交顺序为程序、目录同步、数据库. 任何中断都由
+	// 固定路径上的程序配合 SQLite 的事务恢复处理, 保留本机最新的已提交数据.
+	if err := s.trial.Activate(); err != nil {
+		return false, update.ErrStorage
+	}
+	db, err := migration.Commit()
+	if err != nil {
+		return false, err
+	}
+	defer db.Close()
+	s.finishUpdate(ctx)
+
 	svc := newService(device.SetManagementPort)
-	rt.Port = svc.port
-	if !fixed {
+	rt := server.Runtime{Version: version, Updater: program, UpdateFailure: failure, Port: svc.port}
+	if s.addr == "" {
 		rt.ChangePort = svc.changePort
 	}
 	handler := server.NewWithRuntime(device, web, db, rt)
 	svc.http.Handler = svc.guard(handler)
-	// 只在启动时交接旧配置. 周期任务和网络事件由 OpenWrt 处理.
+	// 交接旧配置所需的写操作在迁移提交之后执行.
 	handler.AdoptSystemConfig(ctx)
-	if err := trial.Commit(); err != nil {
-		return false, err
-	}
-	if trial != nil {
-		diagnostics.Info(ctx, "service.restart", "success", slog.String("version", version))
-	}
-	guard.End()
+	s.guard.End()
 	svc.start(listener)
 	tag := version
 	if tag == "" {
@@ -93,9 +118,9 @@ func serveHTTP(ctx context.Context, addr string, db *store.Store, web fs.FS, rt 
 	select {
 	case <-ctx.Done():
 	case err = <-svc.failed:
-	case <-restart:
+	case <-program.Restarting():
 		// 在后台更新任务交还文件锁前接手, 一直保护到新程序完成启动.
-		err = guard.Begin()
+		err = s.guard.Begin()
 		requested = err == nil
 	}
 	// Shutdown 等待触发更新的请求发送完响应, 再移交进程.
@@ -108,5 +133,25 @@ func serveHTTP(ctx context.Context, addr string, db *store.Store, web fs.FS, rt 
 		return false, shutdownErr
 	}
 	diagnostics.Info(ctx, "service.stop", "success")
-	return requested, err
+	if !requested || ctx.Err() != nil {
+		return false, err
+	}
+	return true, s.guard.Handoff(func() error { return program.Exec(ctx, s.path, db.Snapshot) })
+}
+
+func (s startup) finishUpdate(ctx context.Context) {
+	if s.trial != nil {
+		diagnostics.Info(ctx, "service.restart", "success", slog.String("version", version))
+	}
+	if s.recovery != nil {
+		if s.recovery.Reverted {
+			diagnostics.Warn(ctx, "service.recover_old", "success")
+		}
+		if s.recovery.Resumed {
+			diagnostics.Info(ctx, "service.recover_new", "success")
+		}
+	}
+	if err := s.recovery.Finish(s.trial); err != nil {
+		diagnostics.Warn(ctx, "service.cleanup", "failed", diagnostics.Reason("storage"))
+	}
 }

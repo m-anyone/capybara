@@ -20,48 +20,28 @@ func checkTrialFile(t *testing.T, path, want string) {
 	}
 }
 
-func TestTrialCommitOrRecover(t *testing.T) {
-	for _, state := range []string{"accept", "failed", "rename-error"} {
-		t.Run(state, func(t *testing.T) {
-			dir := t.TempDir()
-			tx := trial(filepath.Join(dir, stagingPrefix+"test"), filepath.Join(dir, "capybara"), filepath.Join(dir, "service.db"))
-			staged := tx.executable
-			trialFile(t, tx.target, "previous")
-			trialFile(t, tx.snapshot, "previous data")
-			trialFile(t, tx.executable, "candidate")
-			trialFile(t, tx.database, "migrated")
-			// 用户在候选版本启动和校验期间仍能通过固定路径启动原版.
-			checkTrialFile(t, tx.target, "previous")
-			if state == "accept" {
-				if err := tx.Commit(); err != nil {
-					t.Fatal(err)
-				}
-				if err := tx.Rollback(); err != nil {
-					t.Fatal(err)
-				}
-				checkTrialFile(t, tx.target, "candidate")
-				checkTrialFile(t, tx.database, "migrated")
-			} else {
-				if state == "rename-error" {
-					target := tx.target
-					tx.target = dir
-					if tx.Commit() == nil {
-						t.Fatal("expected install failure")
-					}
-					tx.target = target
-				}
-				if err := tx.restore(); err != nil {
-					t.Fatal(err)
-				}
-				checkTrialFile(t, tx.target, "previous")
-				checkTrialFile(t, tx.database, "previous data")
-			}
-			for _, path := range []string{tx.snapshot, staged} {
-				if _, err := os.Lstat(path); !os.IsNotExist(err) {
-					t.Fatalf("left %s", path)
-				}
-			}
-		})
+func TestTrialActivationFailure(t *testing.T) {
+	dir := t.TempDir()
+	database := filepath.Join(dir, "state.db")
+	tx := trial(filepath.Join(dir, stagingPrefix+"100"), dir, database)
+	trialFile(t, tx.snapshot, "snapshot")
+	trialFile(t, tx.executable, "candidate")
+	trialFile(t, database, "live data")
+	if err := os.Chmod(tx.executable, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.mark(); err != nil {
+		t.Fatal(err)
+	}
+	if tx.Activate() == nil || tx.executable == "" {
+		t.Fatal("expected install failure before switching")
+	}
+	if err := tx.cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	checkTrialFile(t, database, "live data")
+	if !absent(tx.executable) || !absent(tx.snapshot) {
+		t.Fatal("stale update files")
 	}
 }
 

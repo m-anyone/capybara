@@ -28,9 +28,13 @@ func TestProcessHandoff(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			target := filepath.Join(dir, "capybara")
-			staged := filepath.Join(dir, stagingPrefix+"new")
+			staged := filepath.Join(dir, downloadPrefix+"12345")
 			for _, path := range []string{target, staged} {
 				if err := os.WriteFile(path, program, 0755); err != nil {
+					t.Fatal(err)
+				}
+				// 跟随 stage 显式设置最终权限, 覆盖运行测试时的 umask.
+				if err := os.Chmod(path, 0755); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -75,19 +79,23 @@ func testHandoffProcess(t *testing.T, dir string) {
 		if err := os.Setenv("CAPYBARA_TEST_PID", strconv.Itoa(os.Getpid())); err != nil {
 			t.Fatal(err)
 		}
-		tx = trial(filepath.Join(dir, stagingPrefix+"new"), target, database)
+		trialFile(t, database, "rollback")
+		tx = trial(filepath.Join(dir, downloadPrefix+"12345"), target, database)
 		t.Fatal(tx.launch(t.Context(), func(_ context.Context, snapshot string) error {
-			return os.WriteFile(snapshot, []byte("rollback"), 0600)
+			return os.WriteFile(snapshot, []byte("older snapshot"), 0600)
 		}))
 	}
 	if os.Getenv("CAPYBARA_TEST_PID") != strconv.Itoa(os.Getpid()) || running(target) {
 		t.Fatal("invalid trial process")
 	}
-	trialFile(t, database, "success")
 	if os.Getenv("CAPYBARA_TEST_MODE") == "rollback" {
 		t.Fatal(tx.Rollback())
 	}
-	if err := tx.Commit(); err != nil || !running(target) {
+	if err := tx.Activate(); err != nil || !running(target) {
 		t.Fatal("failed to activate installed executable", err)
+	}
+	trialFile(t, database, "success")
+	if err := tx.cleanup(); err != nil {
+		t.Fatal(err)
 	}
 }

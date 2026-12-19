@@ -5,7 +5,7 @@ import (
 	"os"
 )
 
-// 服务已停止接收请求. 由 SQLite 生成包含已提交事务的完整快照, 供新版启动失败时恢复.
+// 服务已停止接收请求. 由 SQLite 生成完整快照, 兼作跨进程升级进度标记.
 func (s *Store) Snapshot(ctx context.Context, path string) error {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
