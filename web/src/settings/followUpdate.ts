@@ -21,8 +21,9 @@ export async function followUpdate(
     if (status === null) return "expired";
     if (status) {
       report(status);
-      if (expected && status.current === expected) return "updated";
+      // 重启前的空间复查也可能失败. 优先展示任务返回的具体原因.
       if (status.state === "failed") return "done";
+      if (expected && status.current === expected) return "updated";
       if (status.state === "restarting") expected ??= status.latest;
       else if (expected) return "previous";
       else if (!["checking", "downloading"].includes(status.state)) return "done";

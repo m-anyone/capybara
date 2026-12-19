@@ -7,6 +7,7 @@ const reasons = {
   rate_limit: "GitHub 请求次数已达上限, 请稍后重试",
   release: "发布文件或校验信息异常, 请检查 GitHub 发布记录",
   verification: "更新文件校验失败, 请重新下载",
+  space: "存储空间不足, 请清理后重新检查更新",
   storage: "无法保存更新文件, 请检查剩余空间和目录权限",
   network: "连接 GitHub 失败, 请检查路由器网络后重试",
   restart: "服务重启失败, 请检查系统日志后重试",
@@ -14,6 +15,13 @@ const reasons = {
   rollback: "更新中断, 已自动恢复原版本, 可重新检查更新",
   install: "安装更新失败, 请检查系统日志后重试",
 };
+
+const targets = { shared: "路由器", program: "程序分区", database: "数据库分区" };
+interface UpdateSpace {
+  target: keyof typeof targets;
+  requiredBytes: number;
+  availableBytes: number;
+}
 
 export type UpdateCommand = { action: "check" } | { action: "download" | "restart"; version: string };
 export interface UpdateStatus {
@@ -24,10 +32,23 @@ export interface UpdateStatus {
   size?: number;
   downloaded?: number;
   reason?: keyof typeof reasons;
+  space?: UpdateSpace;
   requestId?: string;
 }
 
-export function updateError({ reason, requestId }: UpdateStatus) {
+// 所需空间向上取整, 可用空间向下取整, 让差额很小的两个值仍能区分.
+function capacity(bytes: number, round: (n: number) => number) {
+  if (bytes < 1024) return `${bytes} B`;
+  const unit = bytes < 1024 ** 2 ? 1024 : 1024 ** 2;
+  return `${round(bytes / unit * 100) / 100} ${unit === 1024 ? "KiB" : "MiB"}`;
+}
+
+export function updateError({ reason, requestId, space }: UpdateStatus) {
+  if (reason === "space" && space) {
+    const required = capacity(space.requiredBytes, Math.ceil);
+    const available = capacity(space.availableBytes, Math.floor);
+    return withRequestId(`${targets[space.target]}存储空间不足. 需要 ${required}, 检查时可用 ${available}. 请清理后重新检查更新`, requestId);
+  }
   return reason ? withRequestId(reasons[reason], requestId) : "";
 }
 
@@ -42,6 +63,12 @@ function validStatus(data: UpdateStatus) {
   if (["available", "downloading", "ready", "restarting"].includes(data.state) && !data.latest) return false;
   if (data.state === "failed" && !data.reason) return false;
   if (data.reason !== undefined && (typeof data.reason !== "string" || !Object.hasOwn(reasons, data.reason))) return false;
+  const { space } = data;
+  if (data.reason === "space") {
+    if (data.state !== "failed" || !space || typeof space.target !== "string" || !Object.hasOwn(targets, space.target)
+      || !Number.isSafeInteger(space.requiredBytes) || !Number.isSafeInteger(space.availableBytes)
+      || space.availableBytes < 0 || space.requiredBytes <= space.availableBytes) return false;
+  } else if (space !== undefined) return false;
   if (data.size !== undefined && (!Number.isSafeInteger(data.size) || data.size <= 0)) return false;
   return data.downloaded === undefined || (Number.isSafeInteger(data.downloaded)
     && data.downloaded >= 0 && data.size !== undefined && data.downloaded <= data.size);
