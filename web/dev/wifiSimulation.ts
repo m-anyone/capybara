@@ -95,6 +95,8 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI {
     async setWiFiAccess(ref, internet, lan, admin) {
       const item = findManaged(ref);
       if ([internet, lan, admin].some(value => typeof value !== "boolean")) throw new SessionError(400, "wifi");
+      if (ref.gateway !== item.gateway || ref.internet !== item.internet ||
+        !!ref.lan !== !!item.lan || !!ref.admin !== !!item.admin) throw new SessionError(409, "wifi");
       // 旧共享网络首次保存权限时分配网关. 获取网关成功后一起更新三项权限.
       item.gateway ??= nextGateway(config);
       item.internet = internet;

@@ -1,6 +1,6 @@
 import { Button, Form, Modal, Spinner } from "@heroui/react";
 import { useState, type FormEvent } from "react";
-import { message } from "../api/session";
+import { message, SessionError } from "../api/session";
 import { type WiFiAPI, type WiFiConfig, type WiFiInput } from "../api/wifi";
 import { dialogAction, validateDraft, type WiFiAction } from "./actions";
 import { WiFiConfirmation } from "./WiFiConfirmation";
@@ -26,6 +26,7 @@ export function WiFiDialog({ api, action, config, onClose, onSave }: Props) {
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [conflict, setConflict] = useState(false);
   const destructive = action.kind === "delete" || (action.kind === "power" && !action.enabled);
   const { invalid, unchanged } = validateDraft(action, draft, config);
   const showError = action.kind !== "add" || draft.password || !bandIDs(draft).length;
@@ -37,7 +38,7 @@ export function WiFiDialog({ api, action, config, onClose, onSave }: Props) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || invalid || unchanged) return;
+    if (busy || invalid || unchanged || conflict) return;
     setBusy(true);
     setError("");
     try {
@@ -45,6 +46,9 @@ export function WiFiDialog({ api, action, config, onClose, onSave }: Props) {
       onSave(result);
       onClose();
     } catch (cause) {
+      // 关闭弹窗后列表会重新读取当前配置. 保留冲突状态直到用户重新选择权限.
+      setConflict(cause instanceof SessionError && cause.status === 409
+        && ["internet", "lan", "admin", "isolate"].includes(action.kind));
       setError(message(cause));
       setBusy(false);
     }
@@ -77,11 +81,11 @@ export function WiFiDialog({ api, action, config, onClose, onSave }: Props) {
                 </>
               ) : <WiFiConfirmation action={action} />}
               {showError && invalid && <p className="text-sm text-danger">{invalid}</p>}
-              {error && <p className="text-sm text-danger">{error}</p>}
+              {error && <p className="text-sm text-danger">{error}{conflict && ". 请关闭弹窗并根据最新配置重新确认."}</p>}
             </Modal.Body>
             <Modal.Footer>
               <Button type="button" variant="secondary" isDisabled={busy} onPress={onClose}>取消</Button>
-              <Button type="submit" variant={destructive ? "danger" : "primary"} isDisabled={!!invalid || unchanged} isPending={busy}>
+              <Button type="submit" variant={destructive ? "danger" : "primary"} isDisabled={!!invalid || unchanged || conflict} isPending={busy}>
                 {busy && <Spinner size="sm" color="current" />}
                 {operation.button}
               </Button>

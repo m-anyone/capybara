@@ -211,11 +211,16 @@ export async function editWiFi(ref: WiFiRef, newSSID: string, password = ""): Pr
 }
 
 export async function setWiFiAccess(
-  ref: WiFiRef, internet: boolean, lan: boolean, admin: boolean,
+  network: WiFiNetwork, internet: boolean, lan: boolean, admin: boolean,
 ): Promise<WiFiConfig | null> {
-  if ([internet, lan, admin].some(value => typeof value !== "boolean")) throw new SessionError(400, "wifi");
-  // 一次提交三项独立权限. 网段由路由器分配, 旧共享网络也可通过同一请求迁移.
-  const body = { ...reference(ref), internet, lan, admin };
+  const ref = reference(network);
+  // 弹窗确认时携带打开时的权限. 连接数和无线状态变化仍允许提交.
+  const expectedAccess = {
+    gateway: network.gateway ?? "", internet: network.internet, lan: network.lan ?? false, admin: network.admin ?? false,
+  };
+  if ([internet, lan, admin, expectedAccess.internet, expectedAccess.lan, expectedAccess.admin].some(v => typeof v !== "boolean")
+    || (expectedAccess.gateway && !validGateway(expectedAccess.gateway))) throw new SessionError(400, "wifi");
+  const body = { ...ref, internet, lan, admin, expectedAccess };
   return readWiFi(await request(endpoint, "PUT", body, AbortSignal.timeout(60_000)));
 }
 

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { simulateWiFi } from "../dev/wifiSimulation.ts";
 import { SessionError } from "../src/api/session.ts";
+import { dialogAction } from "../src/wifi/actions.ts";
 
 const input = {
   ssid: "测试", password: "abc12345", radio: "radio0", secondary: "radio1", encryption: "sae" as const, internet: false,
@@ -100,7 +101,7 @@ test("独立设置公网, 有线 LAN 互访和管理页访问权限, 变更仅�
   const api = simulateWiFi();
   const before = await api.loadWiFi();
   const saved = await api.addWiFi({ ...input, lan: true, internet: false, admin: true });
-  const current = saved!.networks.at(-1)!;
+  let current = saved!.networks.at(-1)!;
   assert.equal(current.lan, true);
   assert.equal(current.internet, false);
   assert.equal(current.admin, true);
@@ -109,6 +110,7 @@ test("独立设置公网, 有线 LAN 互访和管理页访问权限, 变更仅�
       for (const admin of [false, true]) {
         const result = await api.setWiFiAccess(current, internet, lan, admin);
         assert.deepEqual(result?.networks, [...before!.networks, { ...current, internet, lan, admin }]);
+        current = result!.networks.at(-1)!;
       }
     }
   }
@@ -127,6 +129,7 @@ test("旧共享网络在保存权限时迁移至独立网段, 自定义网络维
   assert.deepEqual(migrated, { ...shared, lan: false, admin: false, gateway: "192.168.240.1" });
   const next = (await api.setWiFiAccess(migrated, true, false, true))!.networks[0];
   assert.deepEqual(next, { ...migrated, admin: true });
+  await assert.rejects(api.setWiFiAccess(shared, shared.internet, false, false), { status: 409 });
   await assert.rejects(api.setWiFiAccess(custom, true, true, true), SessionError);
   await assert.rejects(api.setWiFiBands(custom, ["radio1"]), SessionError);
   await assert.rejects(api.deleteWiFi(custom), SessionError);
@@ -239,4 +242,19 @@ test("双频中任一无线设备会连带开启其他热点时拒绝整组启�
   await assert.rejects(api.setWiFiEnabled(home, true), { status: 409 });
   await assert.rejects(api.addWiFi(input), { status: 409 });
   assert.deepEqual(await api.loadWiFi(), before);
+});
+
+test("管理页关闭后, 旧的公网或有线 LAN 确认框应重新读取权限", async () => {
+  for (const kind of ["internet", "lan"] as const) {
+    const api = simulateWiFi();
+    const network = (await api.loadWiFi())!.networks[0];
+    const older = dialogAction({ kind, network }, api, input);
+    const closed = await dialogAction({ kind: "admin", network }, api, input).submit();
+    assert.equal(closed!.networks[0].admin, false);
+    await assert.rejects(older.submit(), { status: 409 });
+    assert.deepEqual(await api.loadWiFi(), closed);
+    const confirmed = await dialogAction({ kind, network: closed!.networks[0] }, api, input).submit();
+    assert.equal(confirmed?.networks[0].admin, false);
+    assert.equal(confirmed?.networks[0][kind], false);
+  }
 });
