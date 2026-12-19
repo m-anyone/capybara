@@ -3,6 +3,7 @@ package traffic
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	"capybara/internal/diagnostics"
@@ -56,6 +57,17 @@ func (h *History) scan(ctx context.Context, src Source, a *archives, start time.
 			resets, err = h.Resets.TrafficResets(ctx)
 		}
 		queue := orderedDays(start, days)
+		// 先列文件, 再在同一个 SQLite 快照中读取累计值和完成日期. 已提交但
+		// 上次未及清理的文件只使用 SQLite 结果, 防止断电后的重复统计.
+		var saved store.TrafficArchive
+		var archiveErr error
+		if err == nil && h.Resets != nil {
+			saved, archiveErr = h.Resets.TrafficArchive(ctx)
+			queue = slices.DeleteFunc(queue, func(day archiveDay) bool {
+				_, done := saved.Days[day.name]
+				return done || (archiveErr != nil && day.age >= retainedDays)
+			})
+		}
 		h.mu.Lock()
 		if h.cache != a || h.closed {
 			h.mu.Unlock()
@@ -68,6 +80,7 @@ func (h *History) scan(ctx context.Context, src Source, a *archives, start time.
 			return
 		}
 		a.listed, a.listFailed, a.resets, a.queue = true, false, resets, queue
+		a.archived, a.archiveCount, a.archiveFailed = saved.Totals, len(saved.Days), archiveErr != nil
 		h.mu.Unlock()
 	}
 
@@ -78,12 +91,28 @@ func (h *History) scan(ctx context.Context, src Source, a *archives, start time.
 		}
 		day := a.queue[0]
 		rows, err := src.TrafficDay(ctx, day.name)
+		// 最后一个待汇总的过期文件可能在扫描期间被 cron 移入 SQLite.
+		// 发布累计值前核对进度, 有新提交时用下一次轮询重新建立一致的快照.
+		var checkErr error
+		if h.Resets != nil && day.age >= retainedDays && len(a.queue) == 1 {
+			var latest store.TrafficArchive
+			latest, checkErr = h.Resets.TrafficArchive(ctx)
+			if checkErr == nil && len(latest.Days) != a.archiveCount {
+				h.mu.Lock()
+				if h.cache == a {
+					h.cache = nil
+				}
+				h.mu.Unlock()
+				return
+			}
+		}
 		h.mu.Lock()
 		if h.cache != a || h.closed {
 			h.mu.Unlock()
 			return
 		}
 		a.queue = a.queue[1:]
+		a.archiveFailed = a.archiveFailed || checkErr != nil
 		if err != nil {
 			a.failed = append(a.failed, day)
 		} else {
@@ -100,6 +129,9 @@ func (h *History) scan(ctx context.Context, src Source, a *archives, start time.
 		if !a.retrying {
 			a.expires = time.Now().Add(refreshInterval)
 		}
+		if a.archiveFailed {
+			a.expires = time.Now().Add(retryInterval)
+		}
 		a.retrying = false
 		a.nextTry = a.expires
 		if len(a.failed) > 0 {
@@ -107,7 +139,9 @@ func (h *History) scan(ctx context.Context, src Source, a *archives, start time.
 		}
 	}
 	h.mu.Unlock()
-	if len(a.failed) > 0 {
+	if a.archiveFailed {
+		h.logResult(ctx, "database", 0)
+	} else if len(a.failed) > 0 {
 		h.logResult(ctx, "archive_day", len(a.failed))
 	} else if len(a.queue) == 0 {
 		h.logResult(ctx, "", 0)

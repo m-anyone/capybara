@@ -1,0 +1,237 @@
+package traffic
+
+import (
+	"context"
+	"errors"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"capybara/internal/openwrt"
+	"capybara/internal/store"
+)
+
+type retentionSource struct {
+	*historySource
+	fingerprints map[string]string
+	removed      []string
+	changed      string
+}
+
+func retentionFixture(ages ...int) *retentionSource {
+	src := &retentionSource{historySource: fixture(), fingerprints: map[string]string{}}
+	for _, age := range ages {
+		day := cycleStart(src.now).AddDate(0, 0, -age).Format(time.DateOnly)
+		src.days = append(src.days, day)
+		src.fingerprints[day] = "file:" + day
+		src.rows[day] = map[string]openwrt.Traffic{
+			macA: {Upload: uint64(age), Download: uint64(age) * 2},
+			macB: {Download: 100},
+		}
+	}
+	return src
+}
+
+func (s *retentionSource) TrafficFingerprint(_ context.Context, day string) (string, error) {
+	value := s.fingerprints[day]
+	if day == s.changed {
+		s.fingerprints[day] += "!"
+	}
+	return value, nil
+}
+
+func (s *retentionSource) VerifyTrafficDay(_ context.Context, day, hash string, rows map[string]openwrt.Traffic) error {
+	if hash != s.fingerprints[day] {
+		return os.ErrInvalid
+	}
+	return nil
+}
+
+func (s *retentionSource) RemoveTrafficDay(_ context.Context, day, hash string) error {
+	if hash != s.fingerprints[day] || s.err["remove"] != nil {
+		return os.ErrPermission
+	}
+	s.removed = append(s.removed, day)
+	s.days = slices.DeleteFunc(s.days, func(d string) bool { return d == day })
+	delete(s.rows, day)
+	return nil
+}
+
+func openArchive(t *testing.T, path string) *store.Store {
+	t.Helper()
+	db, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func synced() error { return nil }
+
+func TestCompactPreservesReports(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "data", "stats.db")
+	db := openArchive(t, path)
+	s := retentionFixture(0, 1, 2, 3, 6, 7, 29, 30, 30, 400)
+	s.days = append(s.days, "2024-03-02", "invalid")
+	h := &History{Resets: db}
+	defer h.Stop()
+	check := func() {
+		t.Helper()
+		h.Invalidate()
+		r, err := sampled(t, h, s.historySource, macA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, want := range []uint64{1, 4, 13, 49, 479} {
+			if r.States[i] != ready || r.Totals[i] != (openwrt.Traffic{Upload: want, Download: want * 2}) {
+				t.Fatalf("period %d: %+v", i, r)
+			}
+		}
+	}
+	check()
+	if count, err := Compact(ctx, s, db, synced); count != 2 || err != nil || !slices.Equal(s.removed, []string{"2023-01-26", "2024-01-31"}) {
+		t.Fatal(count, err, s.removed)
+	}
+	check()
+	if count, err := Compact(ctx, s, db, synced); count != 0 || err != nil {
+		t.Fatal(count, err)
+	}
+	// 08:00 才进入下一周期, 原第 30 天在此时过期.
+	s.now = s.now.Add(time.Second)
+	if count, err := Compact(ctx, s, db, synced); count != 1 || err != nil || s.removed[2] != "2024-02-01" {
+		t.Fatal(count, err, s.removed)
+	}
+	if _, err := h.Reset(ctx, s, macA); err != nil {
+		t.Fatal(err)
+	}
+	// 本次重置日结束时共上传 9, 重置时已有 1. 再加上新的当天读数 1.
+	s.fingerprints["2024-03-02"] = "reset-day"
+	s.rows["2024-03-02"] = map[string]openwrt.Traffic{macA: {Upload: 9}}
+	s.now = s.now.AddDate(0, 0, 35)
+	if _, err := Compact(ctx, s, db, synced); err != nil {
+		t.Fatal(err)
+	}
+	h.Resets = openArchive(t, path)
+	r, err := sampled(t, h, s.historySource, macA)
+	if err != nil || r.Totals[4].Upload != 9 || r.States[4] != ready {
+		t.Fatal(r, err)
+	}
+	other, err := sampled(t, h, s.historySource, macB)
+	if err != nil || other.Totals[4].Download != 900 {
+		t.Fatal(other, err)
+	}
+}
+
+func TestCompactPartialFailure(t *testing.T) {
+	ctx := t.Context()
+	db := openArchive(t, filepath.Join(t.TempDir(), "data", "stats.db"))
+	s := retentionFixture(32, 31, 30)
+	broken, changed, good := s.days[0], s.days[1], s.days[2]
+	s.err[broken] = errors.New("corrupt")
+	s.changed = changed
+	if count, err := Compact(ctx, s, db, synced); count != 1 || err != ErrArchiveRead || !slices.Equal(s.removed, []string{good}) {
+		t.Fatal(count, err, s.removed)
+	}
+	archive, err := db.TrafficArchive(ctx)
+	if err != nil || len(archive.Days) != 1 || archive.Totals[macA].Upload != 30 {
+		t.Fatal(archive, err)
+	}
+	delete(s.err, broken)
+	s.changed = ""
+	if count, err := Compact(ctx, s, db, synced); count != 2 || err != nil {
+		t.Fatal(count, err)
+	}
+	archive, err = db.TrafficArchive(ctx)
+	if err != nil || len(archive.Days) != 3 || archive.Totals[macA].Upload != 93 {
+		t.Fatal(archive, err)
+	}
+}
+
+func TestCompactFailureKeepsFile(t *testing.T) {
+	for _, failure := range []string{"write", "sync", "cleanup"} {
+		t.Run(failure, func(t *testing.T) {
+			ctx := t.Context()
+			path := filepath.Join(t.TempDir(), "data", "stats.db")
+			db := openArchive(t, path)
+			s := retentionFixture(30)
+			day := s.days[0]
+			want := ErrArchiveWrite
+			syncDB := synced
+			switch failure {
+			case "write":
+				s.rows[day]["invalid"] = openwrt.Traffic{Upload: 1}
+			case "sync":
+				syncDB = func() error { return os.ErrPermission }
+			case "cleanup":
+				s.err["remove"] = os.ErrPermission
+				want = ErrArchiveCleanup
+			}
+			if count, err := Compact(ctx, s, db, syncDB); count != 0 || err != want || len(s.removed) != 0 {
+				t.Fatal(count, err, s.removed)
+			}
+			delete(s.err, "remove")
+			delete(s.rows[day], "invalid")
+			db.Close()
+			db = openArchive(t, path)
+			h := &History{Resets: db}
+			defer h.Stop()
+			r, err := sampled(t, h, s.historySource, macA)
+			if err != nil || r.Totals[4].Upload != 31 || r.States[4] != ready {
+				t.Fatal(r, err)
+			}
+			if failure != "write" {
+				s.fingerprints[day] = "replacement"
+				if _, err := Compact(ctx, s, db, synced); err != ErrArchiveRead || len(s.removed) != 0 {
+					t.Fatal("changed file", err)
+				}
+				s.fingerprints[day] = "file:" + day
+				s.err[day] = errors.New("already committed")
+			}
+			if count, err := Compact(ctx, s, db, synced); count != 1 || err != nil {
+				t.Fatal(count, err)
+			}
+			h.Invalidate()
+			r, err = sampled(t, h, s.historySource, macA)
+			if err != nil || r.Totals[4].Upload != 31 || r.States[4] != ready {
+				t.Fatal(r, err)
+			}
+		})
+	}
+}
+
+type unavailableTotals struct{ *store.Store }
+
+func (s unavailableTotals) TrafficArchive(context.Context) (store.TrafficArchive, error) {
+	return store.TrafficArchive{}, os.ErrPermission
+}
+
+func TestArchiveFailureOnlyAffectsLifetime(t *testing.T) {
+	db := openArchive(t, filepath.Join(t.TempDir(), "data", "stats.db"))
+	s := retentionFixture(1, 30)
+	h := &History{Resets: unavailableTotals{db}}
+	defer h.Stop()
+	check := func() {
+		t.Helper()
+		r, err := sampled(t, h, s.historySource, macA)
+		if err != nil || r.States != [5]string{ready, ready, ready, ready, incomplete} || r.Totals[0].Upload != 1 || r.Totals[3].Upload != 2 {
+			t.Fatal(r, err)
+		}
+	}
+	check()
+	h.Resets = db
+	h.cache.expires = time.Now().Add(-time.Second)
+	if r, err := sampled(t, h, s.historySource, macA); err != nil || r.Totals[4].Upload != 32 {
+		t.Fatal(r, err)
+	}
+	s.rows[s.days[1]][macA] = openwrt.Traffic{Upload: math.MaxUint64}
+	if _, err := Compact(t.Context(), s, db, synced); err != nil {
+		t.Fatal(err)
+	}
+	h.Invalidate()
+	check()
+}

@@ -1,4 +1,4 @@
-// Package traffic 只读汇总 OpenWrt nlbwmon 的当前计数和每日归档.
+// Package traffic 汇总 nlbwmon 的当前计数和每日明细, 并按设备归档过期流量.
 package traffic
 
 import (
@@ -24,6 +24,7 @@ type Source interface {
 }
 
 type ResetStore interface {
+	TrafficArchive(context.Context) (store.TrafficArchive, error)
 	CompareAndSwapTrafficReset(context.Context, string, store.TrafficReset, store.TrafficReset) (bool, error)
 	TrafficReset(context.Context, string) (store.TrafficReset, error)
 	TrafficResets(context.Context) (map[string]store.TrafficReset, error)
@@ -34,7 +35,7 @@ type Report struct {
 	MAC     string     `json:"mac"`
 	Start   time.Time  `json:"start"`
 	ResetAt *time.Time `json:"resetAt,omitempty"`
-	// 当天、近 3 天、近 7 天、近 30 天和全部保留周期. 仅 ready 对应的字节数可展示.
+	// 当天、近 3 天、近 7 天、近 30 天和累计. 仅 ready 对应的字节数可展示.
 	Totals [5]openwrt.Traffic `json:"totals"`
 	States [5]string          `json:"states"`
 }
@@ -74,10 +75,13 @@ func live(ctx context.Context, src Source, mac string) (sample, error) {
 }
 
 func (s sample) baseline() store.TrafficReset {
-	return store.TrafficReset{At: s.at.Unix(), Upload: s.row.Upload, Download: s.row.Download}
+	return store.TrafficReset{
+		At: s.at.Unix(), Day: cycleStart(s.at).Format(time.DateOnly),
+		Upload: s.row.Upload, Download: s.row.Download,
+	}
 }
 
-// 每日归档由所有设备共用. 单设备重置只保存本次系统读数, 后续以它作为增量起点.
+// 每日归档由所有设备共用. 单设备重置清除该设备的长期累计, 以系统读数为增量起点.
 // 当天数据格式损坏时先记下用户的重置意图, 以恢复后的第一份有效样本为起点.
 func (h *History) Reset(ctx context.Context, src Source, mac string) (pending bool, err error) {
 	s, err := live(ctx, src, mac)
@@ -132,7 +136,7 @@ func (h *History) Report(ctx context.Context, src Source, mac string) (Report, e
 		return Report{}, err
 	}
 	// nlbwmon 的 /1 以 UTC 零点换日, 归档名使用该时刻在路由器上的本地日期.
-	start := s.at.UTC().Truncate(24 * time.Hour).In(s.at.Location())
+	start := cycleStart(s.at)
 	r := Report{MAC: mac, Start: start}
 	if reset.At != 0 {
 		if reset.Pending || reset.At >= start.Unix() {
