@@ -51,10 +51,10 @@ func mockWiFiRecovery(t *testing.T, z *testZones, outcomes map[wifiJournal]strin
 
 func TestRecoverWiFiIndependentJournals(t *testing.T) {
 	zone := wifiZone{Gateway: "192.168.240.1", Internet: true}
-	conflict := wifiJournal{"add", "cbw00000001", zone}
-	retained := wifiJournal{"add", "cbw00000002", zone}
-	removed := wifiJournal{"delete", "cbw00000003", zone}
-	failed := wifiJournal{"delete", "cbw00000004", zone}
+	conflict := wifiJournal{Action: "add", Name: "cbw00000001", Zone: zone}
+	retained := wifiJournal{Action: "add", Name: "cbw00000002", Zone: zone}
+	removed := wifiJournal{Action: "delete", Name: "cbw00000003", Zone: zone}
+	failed := wifiJournal{Action: "delete", Name: "cbw00000004", Zone: zone}
 	z := new(testZones)
 	outcomes := map[wifiJournal]string{conflict: "conflict", retained: "retained", removed: "removed", failed: "error"}
 	c := mockWiFiRecovery(t, z, outcomes)
@@ -96,7 +96,7 @@ func TestRecoverWiFiRetry(t *testing.T) {
 		{"wifi", "removed check network firewall dnsmasq wifi"},
 	} {
 		t.Run(tc.fail, func(t *testing.T) {
-			j := wifiJournal{"delete", "cbw00000001", wifiZone{Gateway: "192.168.241.1"}}
+			j := wifiJournal{Action: "delete", Name: "cbw00000001", Zone: wifiZone{Gateway: "192.168.241.1"}}
 			z := &testZones{fail: tc.fail}
 			c := mockWiFiRecovery(t, z, map[wifiJournal]string{j: "removed"})
 			if err := c.saveWiFiJournal(j); err != nil {
@@ -141,7 +141,7 @@ func TestRecoverWiFiRetry(t *testing.T) {
 func TestRecoverWiFiBusy(t *testing.T) {
 	for name, lock := range map[string]chan struct{}{"wifi": wifiWrites, "dhcp": dhcpWrites} {
 		t.Run(name, func(t *testing.T) {
-			j := wifiJournal{"add", "cbw00000001", wifiZone{Gateway: "192.168.242.1"}}
+			j := wifiJournal{Action: "add", Name: "cbw00000001", Zone: wifiZone{Gateway: "192.168.242.1"}}
 			z := new(testZones)
 			c := mockWiFiRecovery(t, z, map[wifiJournal]string{j: "retained"})
 			if err := c.saveWiFiJournal(j); err != nil {
