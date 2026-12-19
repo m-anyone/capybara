@@ -13,7 +13,7 @@ import { StatusActions } from "../status/StatusActions";
 import { StatusPage } from "../status/StatusPage";
 import { useStatus } from "../status/useStatus";
 import { WiFiPage } from "../wifi/WiFiPage";
-import { pages, useNavigation } from "./navigation";
+import { useNavigation } from "./navigation";
 import { PageHeader } from "./PageHeader";
 import { Sidebar } from "./Sidebar";
 
@@ -30,10 +30,10 @@ export default function Overview({ session, onChange }: Props) {
   const devices = useDeviceList(navigation.page === "devices", onChange);
 
   return (
-    <div className="dashboard" onKeyDown={event => { if (event.key === "Escape") navigation.close(); }}>
+    <div className="dashboard">
       <Sidebar navigation={navigation} onSignOut={status.signOut} signingOut={status.signingOut} />
       <main className="workspace">
-        <PageHeader title={pages[navigation.page].title} collapsed={navigation.collapsed} onToggle={navigation.toggle}>
+        <PageHeader navigation={navigation}>
           {showingStatus && <StatusActions status={status} />}
           {navigation.page === "devices" && <DeviceActions list={devices} />}
           {navigation.page === "logs" && <LogActions logs={logs} />}

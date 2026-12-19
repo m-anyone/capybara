@@ -1,0 +1,28 @@
+/* 卡片标题共享图标和徽标的对齐方式, 按钮内的图标尺寸由 HeroUI 的 size 决定. */
+.card__title { @apply flex items-center gap-2 text-base font-semibold; }
+.card__title > svg { @apply size-5 shrink-0 text-accent; }
+.switch__content .label { white-space: nowrap; }
+
+/* 表单充满可用空间, 把弹窗正文的滚动区域限制在标题和操作之间. */
+.modal__dialog > form { display: flex; flex-direction: column; min-height: 0; }
+.modal__body > * { flex-shrink: 0; }
+
+@media (max-width: 980px), (pointer: coarse) {
+  .button, .toggle-button, .switch__content, .select__trigger { min-height: 40px; }
+  .input, .input-group__input { font-size: 16px; }
+  .modal__container {
+    padding: max(12px, var(--safe-top)) max(12px, var(--safe-right))
+      max(12px, var(--safe-bottom)) max(12px, var(--safe-left));
+  }
+  .modal__dialog { padding: 20px; border-radius: 20px; }
+  .modal__footer .button { min-height: 44px; }
+}
+
+/* 横屏和键盘弹出时, 标题与警告可能占满视口. 整个弹窗一起滚动, 保证各项都可达. */
+.modal__backdrop { container: modal / size; }
+@container modal (max-height: 420px) {
+  .modal__dialog { overflow-y: auto; overscroll-behavior: contain; padding-block: 14px; }
+  .modal__dialog > form, .modal__body { flex: none; }
+  .modal__body { overflow: visible; }
+  .modal__footer { margin-top: 12px; }
+}
