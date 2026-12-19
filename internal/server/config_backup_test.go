@@ -198,7 +198,7 @@ func TestConfigBackupLock(t *testing.T) {
 	h.migration.Lock()
 	defer h.migration.Unlock()
 	if configRequest(h, c, "GET", "", nil).Code != 503 || configRequest(h, c, "PUT", backupV1, nil).Code != 503 ||
-		settingRequest(h, c, hostsPath, "PUT", hostsBody, nil).Code != 503 || rebootRequest(h, c, nil).Code != 503 ||
+		settingRequest(h, c, hostsPath, "PUT", hostsBody, nil).Code != 503 || rebootRequest(h, c, nil).Code != http.StatusLocked ||
 		settingRequest(h, c, hostsPath, "GET", "", nil).Code != 200 || r.writes != 0 {
 		t.Fatal("migration must block concurrent transfers, writes and reboot while allowing reads")
 	}

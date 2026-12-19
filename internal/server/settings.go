@@ -54,11 +54,12 @@ func (a *api) settings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 端口切换会更新管理防火墙, 与 WiFi 编辑, 配置迁移和服务重启互斥.
-	if !a.migration.TryLock() {
+	finish := a.beginActivity(exclusiveChange)
+	if finish == nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	defer a.migration.Unlock()
+	defer finish()
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(100 * time.Second))
 	save := func(ctx context.Context) error { return a.db.SetPort(ctx, port) }
 	err := a.applyPort(r.Context(), w, port, save)

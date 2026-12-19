@@ -13,6 +13,7 @@ import (
 
 	"capybara/internal/diagnostics"
 	"capybara/internal/openwrt"
+	"capybara/internal/rebootlock"
 	"capybara/internal/store"
 	"capybara/internal/update"
 )
@@ -60,6 +61,14 @@ func run(addr, path string, args []string) error {
 	if len(args) > 0 && args[0] != "config" && !shutdown {
 		return errors.New("usage: capybara [-db path] [-listen address] [config [options] | version | record-shutdown]")
 	}
+	// 关机记录在系统已经进入关机流程后执行. 常规启动、配置命令和升级先保护数据库迁移.
+	guard := &rebootlock.Transition{Path: rebootlock.Path}
+	if !shutdown {
+		if err := guard.Begin(); err != nil {
+			return err
+		}
+		defer guard.End()
+	}
 	trial, err := update.BeginTrial(path)
 	if err != nil {
 		return err
@@ -85,7 +94,7 @@ func run(addr, path string, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	return serve(ctx, addr, path, db, trial)
+	return serve(ctx, addr, path, db, trial, guard)
 }
 
 // net/http 的底层报错可能包含对端输入. 仅写入固定故障码.

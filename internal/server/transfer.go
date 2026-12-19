@@ -16,11 +16,12 @@ func (a *api) setting(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPut, http.MethodPost, http.MethodPatch, http.MethodDelete:
-			if !a.migration.TryRLock() {
+			finish := a.beginActivity(sharedChange)
+			if finish == nil {
 				w.WriteHeader(http.StatusServiceUnavailable)
 				return
 			}
-			defer a.migration.RUnlock()
+			defer finish()
 		}
 		next(w, r)
 	}
@@ -46,11 +47,12 @@ func (a *api) transfer(native bool) http.HandlerFunc {
 			return
 		}
 		// 一次只处理一份归档, 限制路由器内存占用及 sysupgrade 临时清单的并发访问.
-		if !a.migration.TryLock() {
+		finish := a.beginActivity(exclusiveChange)
+		if finish == nil {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		defer a.migration.Unlock()
+		defer finish()
 		controller := http.NewResponseController(w)
 		_ = controller.SetReadDeadline(time.Now().Add(30 * time.Second))
 		_ = controller.SetWriteDeadline(time.Now().Add(65 * time.Second))

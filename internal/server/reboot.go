@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"io"
 	"math"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"capybara/internal/diagnostics"
+	"capybara/internal/rebootlock"
 )
 
 const rebootCooldown = 30 * time.Second
@@ -43,6 +45,22 @@ func (a *api) reboot(w http.ResponseWriter, r *http.Request) {
 		retryReboot(w, wait)
 		return
 	}
+	// 先完成鉴权和重复请求判断. 抢不到锁时立即返回, 由用户决定何时再次确认.
+	if !a.migration.TryLock() {
+		w.WriteHeader(http.StatusLocked)
+		return
+	}
+	defer a.migration.Unlock()
+	lock, err := rebootlock.Reboot(activityPath)
+	if errors.Is(err, rebootlock.ErrBusy) {
+		w.WriteHeader(http.StatusLocked)
+		return
+	}
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	defer lock.Close()
 	diagnostics.Info(r.Context(), "reboot.manual", "started")
 	if err := a.router.Reboot(r.Context()); err != nil {
 		failure(w, err)

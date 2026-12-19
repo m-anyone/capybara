@@ -89,7 +89,7 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath, origin.Handler(http.HandlerFunc(a.handle)))
 	mux.Handle(sessionPath+"/logs", origin.Handler(http.HandlerFunc(a.logsPage)))
 	mux.Handle(sessionPath+"/hostname", origin.Handler(a.setting(a.hostname)))
-	mux.Handle(sessionPath+"/reboot", origin.Handler(a.setting(a.reboot)))
+	mux.Handle(sessionPath+"/reboot", origin.Handler(http.HandlerFunc(a.reboot)))
 	mux.Handle(sessionPath+"/reboot-plan", origin.Handler(a.setting(a.rebootPlan)))
 	mux.Handle(sessionPath+"/power-history", origin.Handler(http.HandlerFunc(a.powerHistory)))
 	mux.Handle(sessionPath+"/timezone", origin.Handler(a.setting(a.timezone)))

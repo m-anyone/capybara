@@ -33,12 +33,13 @@ type updateStatus struct {
 }
 
 type updateTask struct {
-	mu       sync.Mutex
-	status   updateStatus
-	release  update.Release
-	done     chan struct{}
-	cancel   context.CancelFunc
-	stopping bool
+	finishActivity func()
+	mu             sync.Mutex
+	status         updateStatus
+	release        update.Release
+	done           chan struct{}
+	cancel         context.CancelFunc
+	stopping       bool
 }
 
 func (u *updateTask) init(rt Runtime) {
@@ -138,10 +139,13 @@ func (a *api) startUpdate(ctx context.Context, action string, version *string) (
 		u.status = updateStatus{Current: u.status.Current, Supported: u.status.Supported, State: "checking"}
 		u.release = update.Release{}
 	case "download":
+		if u.finishActivity = a.beginActivity(sharedChange); u.finishActivity == nil {
+			return updateStatus{}, http.StatusServiceUnavailable
+		}
 		u.status.State = "downloading"
 	case "restart":
 		// 等配置写入和系统包操作完成后才允许切换进程.
-		if !a.migration.TryLock() {
+		if u.finishActivity = a.beginActivity(exclusiveChange); u.finishActivity == nil {
 			return updateStatus{}, http.StatusServiceUnavailable
 		}
 		u.status.State = "restarting"
@@ -168,12 +172,13 @@ func (a *api) runUpdate(ctx context.Context, action string, release update.Relea
 		})
 	case "restart":
 		err = updater.Restart(ctx, release)
-		if err != nil {
-			a.migration.Unlock()
-		}
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	// 切换已确认时保留保护直至服务交接. 下载完成或任务失败后可立即重试.
+	if action != "restart" || err != nil {
+		u.releaseActivity()
+	}
 	if err != nil {
 		u.status.State, u.status.Reason, u.status.RequestID = "failed", updateReason(err), diagnostics.RequestID(ctx)
 		diagnostics.Error(ctx, "service."+action, "failed", diagnostics.Reason(u.status.Reason), diagnostics.Elapsed(start))
@@ -192,6 +197,13 @@ func (a *api) runUpdate(ctx context.Context, action string, release update.Relea
 	u.done = nil
 }
 
+func (u *updateTask) releaseActivity() {
+	if u.finishActivity != nil {
+		u.finishActivity()
+		u.finishActivity = nil
+	}
+}
+
 func (u *updateTask) stop() {
 	u.mu.Lock()
 	u.stopping = true
@@ -203,6 +215,9 @@ func (u *updateTask) stop() {
 	if done != nil {
 		<-done
 	}
+	u.mu.Lock()
+	u.releaseActivity()
+	u.mu.Unlock()
 }
 
 func updateReason(err error) string {

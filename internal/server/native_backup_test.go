@@ -138,6 +138,7 @@ func TestNativeBackupTransfer(t *testing.T) {
 
 	// 在实际恢复期间, 其他设置写入和备份操作应立即返回忙碌状态.
 	r.onRestore = func() {
+		assertBusy(t, h, c)
 		if putHostname(h, c, newName, nil).Code != 503 || nativeRequest(h, c, "GET", nil, nil).Code != 503 {
 			t.Error("overlapping migration")
 		}

@@ -71,14 +71,15 @@ func (a *api) taskStatus(ctx context.Context, start bool) (setupStatus, bool) {
 		return setupStatus{}, false
 	}
 	if start && job.done == nil {
-		if !a.migration.TryRLock() {
+		finish := a.beginActivity(sharedChange)
+		if finish == nil {
 			return setupStatus{}, false
 		}
 		job.status = setupStatus{State: "running"}
 		job.done = make(chan struct{})
 		// 任务只在首次接收时记录一次, 同一编号用于后台执行和失败反馈.
 		diagnostics.Info(ctx, "traffic.setup", "started")
-		go a.runTrafficSetup(context.WithoutCancel(ctx))
+		go a.runTrafficSetup(context.WithoutCancel(ctx), finish)
 	}
 	if job.status.State == "" {
 		return setupStatus{State: "idle"}, true
@@ -86,9 +87,8 @@ func (a *api) taskStatus(ctx context.Context, start bool) (setupStatus, bool) {
 	return job.status, true
 }
 
-func (a *api) runTrafficSetup(parent context.Context) {
+func (a *api) runTrafficSetup(parent context.Context, finish func()) {
 	start := time.Now()
-	defer a.migration.RUnlock()
 	// 浏览器关闭页面后继续完成安装, 独立限定操作时长.
 	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	defer cancel()
@@ -106,6 +106,8 @@ func (a *api) runTrafficSetup(parent context.Context) {
 	}
 	job := &a.setup
 	job.mu.Lock()
+	// 先释放安装占用, 再向轮询者发布完成状态.
+	finish()
 	job.status = result
 	close(job.done)
 	job.done = nil

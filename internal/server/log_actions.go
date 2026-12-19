@@ -59,6 +59,11 @@ func failureReason(action string, status int) string {
 			return "shared"
 		}
 		return "incompatible"
+	case 423:
+		if action == "reboot.manual" {
+			return "busy"
+		}
+		return "conflict"
 	case 424:
 		if action == "traffic.read" {
 			return "not_installed"

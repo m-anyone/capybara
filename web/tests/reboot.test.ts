@@ -99,6 +99,22 @@ test("立即重启用独立 POST 提交, 与定时计划隔离", async t => {
   await assert.rejects(rebootNow(), /重启请求失败/);
 });
 
+test("立即重启遇到系统忙时提示稍后重试, 再次确认后才发送新请求", async t => {
+  const id = "abcd1234abcd1234";
+  const api = t.mock.method(globalThis, "fetch", async () =>
+    new Response(null, { status: 423, headers: { "X-Request-ID": id } }));
+  await assert.rejects(rebootNow(), (error: unknown) => {
+    assert.ok(error instanceof SessionError);
+    assert.equal(error.status, 423);
+    assert.equal(message(error), `系统忙, 请稍后重试. (请求编号 ${id})`);
+    return true;
+  });
+  assert.equal(api.mock.callCount(), 1);
+  api.mock.mockImplementation(async () => new Response(null, { status: 202 }));
+  assert.equal(await rebootNow(), true);
+  assert.equal(api.mock.callCount(), 2);
+});
+
 test("重启请求断线时只发送一次", async t => {
   const api = t.mock.method(globalThis, "fetch", async () => { throw new TypeError("offline"); });
   await assert.rejects(rebootNow(), TypeError);
