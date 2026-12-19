@@ -144,7 +144,7 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 			err = a.router.SetWiFiAccess(ctx, ref, *internet, lan, admin, (*openwrt.WiFiAccessSnapshot)(expected))
 		case r.Method == http.MethodPatch:
 			switch {
-			case patch.newSSID != nil || patch.password != nil:
+			case patch.update != nil || patch.newSSID != nil || patch.password != nil:
 				setAction(w, "wifi.edit")
 			case patch.enabled != nil && *patch.enabled:
 				setAction(w, "wifi.enable")

@@ -79,6 +79,7 @@ func TestAuditSensitiveFieldsAndRequestID(t *testing.T) {
 	}
 	for _, tc := range []struct{ method, body, action string }{
 		{"POST", wifiAdd, "wifi.add"}, {"PATCH", wifiEdit, "wifi.edit"}, {"PATCH", wifiDisable, "wifi.disable"},
+		{"PATCH", wifiUpdateBody, "wifi.edit"},
 		{"PATCH", wifiBands, "wifi.bands"}, {"PUT", wifiToggle, "wifi.access"}, {"DELETE", wifiRemove, "wifi.delete"},
 	} {
 		output.Reset()

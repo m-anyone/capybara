@@ -36,6 +36,7 @@ type router interface {
 	WiFi(context.Context) (openwrt.WiFiConfig, error)
 	AddWiFi(context.Context, openwrt.WiFiInput) error
 	EditWiFi(context.Context, openwrt.WiFiRef, string, string) error
+	UpdateWiFi(context.Context, openwrt.WiFiRef, openwrt.WiFiUpdate) error
 	SetWiFiRadio(context.Context, openwrt.WiFiRadioInput) error
 	SetWiFiAccess(context.Context, openwrt.WiFiRef, bool, *bool, *bool, *openwrt.WiFiAccessSnapshot) error
 	SetWiFiBands(context.Context, openwrt.WiFiRef, []string) error

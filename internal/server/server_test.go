@@ -24,6 +24,8 @@ type fakeRouter struct {
 	hosts               []openwrt.Host
 	devices             []openwrt.Device
 	radio               openwrt.WiFiRadioInput
+	wifiRef             openwrt.WiFiRef
+	wifiUpdate          openwrt.WiFiUpdate
 	writes              int
 	writeErr, zoneErr   error
 	reboot              func(context.Context) error

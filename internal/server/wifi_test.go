@@ -28,7 +28,7 @@ const (
 
 var wifiRequests = []struct{ method, body string }{
 	{"GET", ""}, {"POST", wifiAdd}, {"PUT", wifiToggle},
-	{"PATCH", wifiEdit}, {"PATCH", wifiBands}, {"PATCH", wifiDisable}, {"DELETE", wifiRemove},
+	{"PATCH", wifiEdit}, {"PATCH", wifiBands}, {"PATCH", wifiDisable}, {"PATCH", wifiUpdateBody}, {"DELETE", wifiRemove},
 }
 
 func (r *fakeRouter) WiFi(context.Context) (openwrt.WiFiConfig, error) {
