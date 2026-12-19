@@ -5,10 +5,21 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sync"
 	"testing"
+	"testing/fstest"
+	"testing/synctest"
 
 	"capybara/internal/openwrt"
 	"capybara/internal/traffic"
+)
+
+const (
+	trafficPath  = sessionPath + "/device-traffic"
+	trafficQuery = "?mac=02%3AAB%3ACD%3AEF%3A12%3A34"
+	trafficMAC   = "02:ab:cd:ef:12:34"
 )
 
 func (r *fakeRouter) TrafficDaily(context.Context) (bool, error) {
@@ -22,12 +33,10 @@ func (r *fakeRouter) TrafficDay(_ context.Context, day string) (map[string]openw
 	if day == "" {
 		count = 12
 	}
-	return map[string]openwrt.Traffic{"02:ab:cd:ef:12:34": {Upload: count, Download: count * 2}}, r.failure
+	return map[string]openwrt.Traffic{trafficMAC: {Upload: count, Download: count * 2}}, r.failure
 }
 
-func TestDeviceTraffic(t *testing.T) {
-	const path = "/api/session/device-traffic"
-	const mac = "?mac=02%3AAB%3ACD%3AEF%3A12%3A34"
+func TestDeviceTrafficAuthorization(t *testing.T) {
 	r := &fakeRouter{}
 	h := newHandler(t, r)
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
@@ -36,19 +45,112 @@ func TestDeviceTraffic(t *testing.T) {
 		cookie        *http.Cookie
 		want          int
 	}{
-		{"GET", mac, nil, 401}, {"PUT", mac, c, 405}, {"GET", "", c, 400}, {"GET", "?mac=01:00:00:00:00:01", c, 400},
-		{"GET", mac + "&mac=other", c, 400},
+		{"GET", trafficQuery, nil, 401}, {"PUT", trafficQuery, c, 405}, {"GET", "", c, 400}, {"GET", "?mac=01:00:00:00:00:01", c, 400},
+		{"GET", trafficQuery + "&mac=other", c, 400},
 	} {
-		if got := settingRequest(h, tc.cookie, path+tc.query, tc.method, "", nil); got.Code != tc.want {
+		if got := settingRequest(h, tc.cookie, trafficPath+tc.query, tc.method, "", nil); got.Code != tc.want {
 			t.Fatalf("%s %s: %d", tc.method, tc.query, got.Code)
 		}
 	}
-	got := settingRequest(h, c, path+mac, "GET", "", nil)
+}
+
+func readDeviceTraffic(t *testing.T, h http.Handler, c *http.Cookie) traffic.Report {
+	t.Helper()
+	// 等待所有协程进入阻塞或结束. 即使后台停在归档读取, HTTP 也应已返回本次实时采样.
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		ctx, cancel := context.WithCancel(t.Context())
+		req := httptest.NewRequestWithContext(ctx, "GET", trafficPath+trafficQuery, nil)
+		req.AddCookie(c)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		// 模拟 net/http 返回响应时取消请求上下文, 后台汇总应独立完成.
+		cancel()
+		done <- w
+	}()
+	synctest.Wait()
+	var got *httptest.ResponseRecorder
+	select {
+	case got = <-done:
+	default:
+		t.Fatal("live request waiting for history")
+	}
 	var data traffic.Report
-	if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &data) != nil || data.MAC != "02:ab:cd:ef:12:34" ||
-		data.Start.IsZero() || data.Totals[0].Upload != 12 || data.Totals[1].Download != 224 || data.Totals[4].Upload != 112 {
+	if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &data) != nil || data.MAC != trafficMAC ||
+		data.Start.IsZero() || data.States[0] != "ready" {
 		t.Fatalf("traffic: %d %s", got.Code, got.Body)
 	}
+	return data
+}
+
+func TestDeviceTraffic(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHandler(t, &fakeRouter{})
+		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+		if first := readDeviceTraffic(t, h, c); first.Totals[0].Upload != 12 {
+			t.Fatalf("initial sample: %+v", first)
+		}
+		data := readDeviceTraffic(t, h, c)
+		if data.States != [5]string{"ready", "ready", "ready", "ready", "ready"} ||
+			data.Totals[0].Upload != 12 || data.Totals[1].Download != 224 || data.Totals[4].Upload != 112 {
+			t.Fatalf("complete report: %+v", data)
+		}
+	})
+}
+
+type blockedTrafficRouter struct {
+	*fakeRouter
+	release chan struct{}
+	reads   int
+	current uint64
+}
+
+func (r *blockedTrafficRouter) TrafficDays(context.Context) ([]string, error) {
+	return []string{"2026-12-17", "2026-12-14", "2026-11-08"}, nil
+}
+
+func (r *blockedTrafficRouter) TrafficDay(ctx context.Context, day string) (map[string]openwrt.Traffic, error) {
+	switch day {
+	case "":
+		r.current++
+		return map[string]openwrt.Traffic{trafficMAC: {Upload: r.current, Download: 2 * r.current}}, nil
+	case "2026-11-08":
+		// 40 天前的记录只属于累计周期. 控制它先阻塞再报错, 覆盖两个阶段的连续轮询.
+		r.reads++
+		select {
+		case <-r.release:
+			return nil, errors.New("archive unavailable")
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return r.fakeRouter.TrafficDay(ctx, day)
+}
+
+func TestDeviceTrafficArchiveFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &blockedTrafficRouter{fakeRouter: &fakeRouter{}, release: make(chan struct{})}
+		unblock := sync.OnceFunc(func() { close(r.release) })
+		defer unblock()
+		h := New(r, fstest.MapFS{}, openDatabase(t, filepath.Join(t.TempDir(), "data", "test.db")))
+		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+		for sample := uint64(1); sample <= 2; sample++ {
+			data := readDeviceTraffic(t, h, c)
+			if data.Totals[0].Upload != sample || data.States[4] != "loading" || r.reads != 1 {
+				t.Fatalf("blocked archive: %+v reads=%d", data, r.reads)
+			}
+		}
+		unblock()
+		synctest.Wait()
+		for sample := uint64(3); sample <= 4; sample++ {
+			data := readDeviceTraffic(t, h, c)
+			if data.States != [5]string{"ready", "ready", "ready", "ready", "incomplete"} ||
+				data.Totals[0].Download != 2*sample || data.Totals[1].Upload != 100+sample ||
+				data.Totals[2].Upload != 200+sample || data.Totals[3].Upload != 200+sample || r.reads != 1 {
+				t.Fatalf("failed archive: %+v reads=%d", data, r.reads)
+			}
+		}
+	})
 }
 
 func TestUnavailableDeviceTraffic(t *testing.T) {

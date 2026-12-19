@@ -1,0 +1,151 @@
+package traffic
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"capybara/internal/diagnostics"
+	"capybara/internal/store"
+)
+
+const (
+	refreshInterval = 5 * time.Minute
+	retryInterval   = 30 * time.Second
+	batchSize       = 64
+)
+
+// 采样请求只读取缓存. 所有设备共用一个归档任务, 耗时的系统查询始终在锁外完成.
+func (h *History) includeHistory(ctx context.Context, src Source, r *Report, maxAge int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := time.Now()
+	cycle := r.Start.Format(time.RFC3339)
+	a := h.cache
+	if a == nil || a.cycle != cycle || (h.done == nil && !a.expires.IsZero() && !now.Before(a.expires)) {
+		if h.cancel != nil {
+			h.cancel()
+		}
+		a = &archives{cycle: cycle, totals: make(map[string]*[5]total)}
+		h.cache = a
+	}
+	if !h.closed && h.done == nil && !now.Before(a.nextTry) {
+		// 正常归档已计入汇总, 重试只补读失败的日期, 每个日期最多计入一次.
+		if len(a.queue) == 0 && len(a.failed) > 0 {
+			a.queue, a.failed, a.retrying = a.failed, nil, true
+		}
+		job, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+		h.done, h.cancel = make(chan struct{}), cancel
+		go h.scan(job, src, a, r.Start)
+	}
+	a.fill(r, maxAge)
+}
+
+func (h *History) scan(ctx context.Context, src Source, a *archives, start time.Time) {
+	defer func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.cancel()
+		close(h.done)
+		h.cancel, h.done = nil, nil
+	}()
+	if !a.listed {
+		days, err := src.TrafficDays(ctx)
+		var resets map[string]store.TrafficReset
+		if err == nil && h.Resets != nil {
+			resets, err = h.Resets.TrafficResets(ctx)
+		}
+		queue := orderedDays(start, days)
+		h.mu.Lock()
+		if h.cache != a || h.closed {
+			h.mu.Unlock()
+			return
+		}
+		if err != nil {
+			a.listFailed, a.nextTry = true, time.Now().Add(retryInterval)
+			h.mu.Unlock()
+			h.logResult(ctx, "archive_list", 0)
+			return
+		}
+		a.listed, a.listFailed, a.resets, a.queue = true, false, resets, queue
+		h.mu.Unlock()
+	}
+
+	// 限定一次后台任务的时间和读取量. 大量归档由后续轮询接续, 页面关闭后停止追加工作.
+	for range batchSize {
+		if len(a.queue) == 0 || ctx.Err() != nil {
+			break
+		}
+		day := a.queue[0]
+		rows, err := src.TrafficDay(ctx, day.name)
+		h.mu.Lock()
+		if h.cache != a || h.closed {
+			h.mu.Unlock()
+			return
+		}
+		a.queue = a.queue[1:]
+		if err != nil {
+			a.failed = append(a.failed, day)
+		} else {
+			a.merge(start, day.age, rows)
+		}
+		h.mu.Unlock()
+	}
+	h.mu.Lock()
+	if h.cache != a || h.closed {
+		h.mu.Unlock()
+		return
+	}
+	if len(a.queue) == 0 {
+		if !a.retrying {
+			a.expires = time.Now().Add(refreshInterval)
+		}
+		a.retrying = false
+		a.nextTry = a.expires
+		if len(a.failed) > 0 {
+			a.nextTry = time.Now().Add(retryInterval)
+		}
+	}
+	h.mu.Unlock()
+	if len(a.failed) > 0 {
+		h.logResult(ctx, "archive_day", len(a.failed))
+	} else if len(a.queue) == 0 {
+		h.logResult(ctx, "", 0)
+	}
+}
+
+// 归档任务串行执行. 只记录失败类型的变化和恢复, 保留触发查询的请求编号.
+func (h *History) logResult(ctx context.Context, reason string, count int) {
+	if reason == h.fault {
+		return
+	}
+	h.fault = reason
+	if reason == "" {
+		diagnostics.Info(ctx, "traffic.archive", "recovered")
+	} else {
+		diagnostics.Warn(ctx, "traffic.archive", "failed", diagnostics.Reason(reason), slog.Int("count", count))
+	}
+}
+
+func (h *History) Invalidate() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.cache = nil
+	if h.cancel != nil {
+		h.cancel()
+	}
+}
+
+// 关闭服务或在线更新时回收最后一个后台查询, 防止旧进程继续访问 nlbwmon.
+func (h *History) Stop() {
+	h.mu.Lock()
+	h.closed = true
+	done := h.done
+	if h.cancel != nil {
+		h.cancel()
+	}
+	h.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+}

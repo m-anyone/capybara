@@ -40,6 +40,9 @@ func nlbwClient(t *testing.T, output string, want ...string) *Client {
 
 func TestTrafficDay(t *testing.T) {
 	args := []string{"/usr/sbin/nlbw", "-c", "json", "-g", "mac", "-o", "mac"}
+	if _, err := nlbwClient(t, "broken", args...).TrafficDay(t.Context(), ""); err != ErrInvalidTrafficSample {
+		t.Fatal(err)
+	}
 	const empty = `{"columns":["mac","conns","rx_bytes","rx_pkts","tx_bytes","tx_pkts"],"data":[]}`
 	if got, err := nlbwClient(t, empty, args...).TrafficDay(t.Context(), ""); err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("current: %v, %v", got, err)

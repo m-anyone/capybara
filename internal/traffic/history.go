@@ -4,15 +4,17 @@ package traffic
 import (
 	"context"
 	"errors"
-	"math"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"capybara/internal/openwrt"
+	"capybara/internal/store"
 )
 
-var ErrNotDaily = errors.New("traffic: nlbwmon is not configured for daily accounting")
+var (
+	ErrNotDaily     = errors.New("traffic: nlbwmon is not configured for daily accounting")
+	ErrResetStorage = errors.New("traffic: could not save reset")
+)
 
 type Source interface {
 	LocalTime(context.Context) (time.Time, error)
@@ -21,121 +23,136 @@ type Source interface {
 	TrafficDay(ctx context.Context, day string) (map[string]openwrt.Traffic, error)
 }
 
+type ResetStore interface {
+	CompareAndSwapTrafficReset(context.Context, string, store.TrafficReset, store.TrafficReset) (bool, error)
+	TrafficReset(context.Context, string) (store.TrafficReset, error)
+	TrafficResets(context.Context) (map[string]store.TrafficReset, error)
+	SetTrafficReset(context.Context, string, store.TrafficReset) error
+}
+
 type Report struct {
-	MAC   string    `json:"mac"`
-	Start time.Time `json:"start"`
-	// 当天、近 3 天、近 7 天、近 30 天和全部保留周期, 单位为字节.
+	MAC     string     `json:"mac"`
+	Start   time.Time  `json:"start"`
+	ResetAt *time.Time `json:"resetAt,omitempty"`
+	// 当天、近 3 天、近 7 天、近 30 天和全部保留周期. 仅 ready 对应的字节数可展示.
 	Totals [5]openwrt.Traffic `json:"totals"`
+	States [5]string          `json:"states"`
 }
 
-// 一个路由器使用一个 History. 仅保留各设备的历史合计, 当前周期每次实时查询.
 type History struct {
-	once   sync.Once
-	gate   chan struct{}
-	stale  atomic.Bool
-	cycle  string
-	loaded time.Time
-	totals map[string][5]openwrt.Traffic
+	Resets ResetStore
+
+	mu     sync.Mutex
+	cache  *archives
+	done   chan struct{}
+	cancel context.CancelFunc
+	closed bool
+	fault  string
 }
 
-// Invalidate 使下一次查询重新读取系统归档, 安装任务可在已有查询结束前返回.
-func (h *History) Invalidate() {
-	h.stale.Store(true)
+type sample struct {
+	at      time.Time
+	row     openwrt.Traffic
+	present bool
 }
 
-func (h *History) Report(ctx context.Context, src Source, mac string) (Report, error) {
+func live(ctx context.Context, src Source, mac string) (sample, error) {
 	daily, err := src.TrafficDaily(ctx)
 	if err != nil {
-		return Report{}, err
+		return sample{}, err
 	}
 	if !daily {
-		return Report{}, ErrNotDaily
+		return sample{}, ErrNotDaily
 	}
 	now, err := src.LocalTime(ctx)
 	if err != nil {
+		return sample{}, err
+	}
+	rows, err := src.TrafficDay(ctx, "")
+	row, present := rows[mac]
+	return sample{at: now, row: row, present: present}, err
+}
+
+func (s sample) baseline() store.TrafficReset {
+	return store.TrafficReset{At: s.at.Unix(), Upload: s.row.Upload, Download: s.row.Download}
+}
+
+// 每日归档由所有设备共用. 单设备重置只保存本次系统读数, 后续以它作为增量起点.
+// 当天数据格式损坏时先记下用户的重置意图, 以恢复后的第一份有效样本为起点.
+func (h *History) Reset(ctx context.Context, src Source, mac string) (pending bool, err error) {
+	s, err := live(ctx, src, mac)
+	pending = errors.Is(err, openwrt.ErrInvalidTrafficSample) && !s.at.IsZero()
+	if err != nil && !pending {
+		return false, err
+	}
+	reset := s.baseline()
+	reset.Pending = pending
+	if h.Resets == nil || h.Resets.SetTrafficReset(ctx, mac, reset) != nil {
+		return false, ErrResetStorage
+	}
+	return pending, nil
+}
+
+// 仅在待重置或计数器回退时修正基准. 用旧值核对, 避免迟到的读取覆盖新的重置操作.
+func (h *History) reconcile(ctx context.Context, mac string, s sample, old store.TrafficReset) (store.TrafficReset, error) {
+	next := old
+	if old.Pending {
+		next = s.baseline()
+	} else if s.present {
+		next.Upload = min(old.Upload, s.row.Upload)
+		next.Download = min(old.Download, s.row.Download)
+	}
+	if next == old {
+		return old, nil
+	}
+	ok, err := h.Resets.CompareAndSwapTrafficReset(ctx, mac, old, next)
+	if err != nil {
+		return old, ErrResetStorage
+	}
+	if !ok {
+		return h.Resets.TrafficReset(ctx, mac)
+	}
+	return next, nil
+}
+
+func (h *History) Report(ctx context.Context, src Source, mac string) (Report, error) {
+	var reset store.TrafficReset
+	var err error
+	if h.Resets != nil {
+		reset, err = h.Resets.TrafficReset(ctx, mac)
+		if err != nil {
+			return Report{}, err
+		}
+	}
+	s, err := live(ctx, src, mac)
+	if err != nil {
+		return Report{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return Report{}, err
 	}
 	// nlbwmon 的 /1 以 UTC 零点换日, 归档名使用该时刻在路由器上的本地日期.
-	start := now.UTC().Truncate(24 * time.Hour).In(now.Location())
-	current, err := src.TrafficDay(ctx, "")
-	if err != nil {
-		return Report{}, err
-	}
-	totals, err := h.archived(ctx, src, start, mac)
-	if err != nil {
-		return Report{}, err
-	}
-	if err := addPeriod(&totals, 0, current[mac]); err != nil {
-		return Report{}, err
-	}
-	return Report{MAC: mac, Start: start, Totals: totals}, nil
-}
-
-func (h *History) archived(ctx context.Context, src Source, start time.Time, mac string) ([5]openwrt.Traffic, error) {
-	// 并发请求共享一次归档汇总, 等待中的请求可以随客户端断开而取消.
-	h.once.Do(func() { h.gate = make(chan struct{}, 1) })
-	select {
-	case h.gate <- struct{}{}:
-		defer func() { <-h.gate }()
-	case <-ctx.Done():
-		return [5]openwrt.Traffic{}, ctx.Err()
-	}
-	if h.stale.Swap(false) {
-		h.cycle, h.totals = "", nil
-	}
-	// 键包含时区偏移. 周期内定时刷新以跟随系统的归档轮换和清理.
-	cycle := start.Format(time.RFC3339)
-	if cycle != h.cycle || time.Since(h.loaded) >= 5*time.Minute {
-		totals, err := readArchives(ctx, src, start)
-		if err != nil {
-			return [5]openwrt.Traffic{}, err
-		}
-		h.cycle, h.loaded, h.totals = cycle, time.Now(), totals
-	}
-	return h.totals[mac], nil
-}
-
-func readArchives(ctx context.Context, src Source, start time.Time) (map[string][5]openwrt.Traffic, error) {
-	days, err := src.TrafficDays(ctx)
-	if err != nil {
-		return nil, err
-	}
-	// 按归档文件名计算日历日期差, 跨夏令时切换时每天仍按一个周期处理.
-	today := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.UTC)
-	totals := make(map[string][5]openwrt.Traffic)
-	seen := make(map[string]bool)
-	for _, day := range days {
-		date, err := time.Parse(time.DateOnly, day)
-		if err != nil || !date.Before(today) || seen[day] {
-			continue
-		}
-		seen[day] = true
-		rows, err := src.TrafficDay(ctx, day)
-		if err != nil {
-			return nil, err
-		}
-		age := int(today.Sub(date) / (24 * time.Hour))
-		for mac, row := range rows {
-			sum := totals[mac]
-			if err := addPeriod(&sum, age, row); err != nil {
-				return nil, err
+	start := s.at.UTC().Truncate(24 * time.Hour).In(s.at.Location())
+	r := Report{MAC: mac, Start: start}
+	if reset.At != 0 {
+		if reset.Pending || reset.At >= start.Unix() {
+			reset, err = h.reconcile(ctx, mac, s, reset)
+			if err != nil || reset.Pending {
+				return Report{}, ErrResetStorage
 			}
-			totals[mac] = sum
+		}
+		at := time.Unix(reset.At, 0).In(s.at.Location())
+		r.ResetAt = &at
+		if !at.Before(start) {
+			// 重置当期的全部统计仅取本期增量. 旧归档即使完全无法访问也可直接返回.
+			increment := delta(s.row, reset)
+			for i := range r.Totals {
+				r.Totals[i], r.States[i] = increment, ready
+			}
+			return r, nil
 		}
 	}
-	return totals, nil
-}
-
-func addPeriod(totals *[5]openwrt.Traffic, age int, row openwrt.Traffic) error {
-	all := totals[len(totals)-1]
-	if row.Upload > math.MaxUint64-all.Upload || row.Download > math.MaxUint64-all.Download {
-		return errors.New("traffic: byte count overflow")
-	}
-	for i, days := range [...]int{1, 3, 7, 30, 0} {
-		if days == 0 || age < days {
-			totals[i].Upload += row.Upload
-			totals[i].Download += row.Download
-		}
-	}
-	return nil
+	r.Totals[0], r.States[0] = s.row, ready
+	h.includeHistory(ctx, src, &r, resetAge(start, reset))
+	return r, nil
 }

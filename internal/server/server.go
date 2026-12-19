@@ -77,6 +77,7 @@ func New(client router, web fs.FS, db *store.Store) Handler {
 func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handler {
 	a := &api{
 		runtime: rt,
+		traffic: traffic.History{Resets: db},
 		router:  client, db: db, state: state{attempts: make(map[string][]time.Time)},
 		logs: diagnostics.Default, readLogs: diagnostics.Read, reading: make(chan struct{}, 2),
 	}
@@ -96,6 +97,7 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/wifi", origin.Handler(a.setting(a.wifi)))
 	mux.Handle(sessionPath+"/wifi-radio", origin.Handler(a.setting(a.wifiRadio)))
 	mux.Handle(sessionPath+"/device-traffic", origin.Handler(http.HandlerFunc(a.deviceTraffic)))
+	mux.Handle(sessionPath+"/traffic-reset", origin.Handler(http.HandlerFunc(a.trafficReset)))
 	mux.Handle(sessionPath+"/speed", origin.Handler(a.speed()))
 	mux.Handle(sessionPath+"/traffic-setup", origin.Handler(http.HandlerFunc(a.trafficSetup)))
 	mux.Handle(sessionPath+"/settings", origin.Handler(http.HandlerFunc(a.settings)))

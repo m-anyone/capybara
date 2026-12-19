@@ -2,14 +2,12 @@ package server
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	"capybara/internal/openwrt"
-	"capybara/internal/traffic"
 )
 
-// 每次返回同一 MAC 的五档系统流量汇总, 浏览器可在两次读取之间切换展示范围.
+// 当期采样完成后立即响应, 每个历史周期分别提供可用状态.
 func (a *api) deviceTraffic(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
@@ -26,19 +24,8 @@ func (a *api) deviceTraffic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	report, err := a.traffic.Report(r.Context(), a.router, mac)
-	switch {
-	case errors.Is(err, openwrt.ErrNLBWMissing):
-		w.WriteHeader(http.StatusFailedDependency)
-		return
-	case errors.Is(err, openwrt.ErrNLBWStopped):
-		w.WriteHeader(http.StatusBadGateway)
-		return
-	case errors.Is(err, traffic.ErrNotDaily):
-		w.WriteHeader(http.StatusConflict)
-		return
-	}
 	if err != nil {
-		failure(w, err)
+		w.WriteHeader(trafficErrorStatus(err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

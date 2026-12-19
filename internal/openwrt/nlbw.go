@@ -18,6 +18,7 @@ const (
 )
 
 var ErrNLBWMissing = errors.New("openwrt: nlbwmon is not installed")
+var ErrInvalidTrafficSample = errors.New("openwrt: invalid current traffic data")
 
 type Traffic struct {
 	Upload   uint64 `json:"upload"`
@@ -50,7 +51,12 @@ func (c *Client) TrafficDay(ctx context.Context, day string) (map[string]Traffic
 	if err != nil {
 		return nil, err
 	}
-	return parseNLBW(out)
+	// 区分当前计数格式损坏和服务、权限、超时等异常, 供单设备重置选择基准.
+	rows, err := parseNLBW(out)
+	if day == "" && err != nil {
+		return nil, ErrInvalidTrafficSample
+	}
+	return rows, err
 }
 
 // 按列名从 JSON 原文提取字节数, 保留超过 2^53 的整数精度.

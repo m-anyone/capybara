@@ -12,8 +12,9 @@ var operations = map[string]string{
 	"POST /reboot": "reboot.manual", "GET /reboot-plan": "reboot.read", "PUT /reboot-plan": "reboot.save", "GET /power-history": "reboot.history",
 	"GET /hosts": "hosts.list", "PUT /hosts": "hosts.save", "GET /devices": "devices.list", "PUT /devices": "devices.note",
 	"GET /device-limits": "devices.limits", "PUT /device-limits": "devices.limit", "GET /device-traffic": "traffic.read",
-	"PUT /wifi-radio": "wifi.radio",
-	"GET /wifi":       "wifi.list", "POST /wifi": "wifi.add", "PUT /wifi": "wifi.access", "PATCH /wifi": "wifi.update", "DELETE /wifi": "wifi.delete",
+	"POST /traffic-reset": "traffic.reset",
+	"PUT /wifi-radio":     "wifi.radio",
+	"GET /wifi":           "wifi.list", "POST /wifi": "wifi.add", "PUT /wifi": "wifi.access", "PATCH /wifi": "wifi.update", "DELETE /wifi": "wifi.delete",
 	"GET /speed": "speed.test", "POST /speed": "speed.test", "GET /traffic-setup": "traffic.status", "POST /traffic-setup": "traffic.setup",
 	"GET /config": "system.export", "POST /config": "system.preview", "PUT /config": "system.restore",
 	"GET /logs": "service.logs", "PUT /logs": "service.debug",
@@ -37,6 +38,7 @@ func setAction(w http.ResponseWriter, action string) {
 }
 
 func failureReason(action string, status int) string {
+	traffic := action == "traffic.read" || action == "traffic.reset"
 	switch status {
 	case 401:
 		return "unauthorized"
@@ -47,7 +49,7 @@ func failureReason(action string, status int) string {
 	case 405:
 		return "method"
 	case 409:
-		if action == "traffic.read" {
+		if traffic {
 			return "daily"
 		}
 		return "conflict"
@@ -64,19 +66,22 @@ func failureReason(action string, status int) string {
 		}
 		return "conflict"
 	case 424:
-		if action == "traffic.read" {
+		if traffic {
 			return "not_installed"
 		}
 		return "unavailable"
 	case 429:
 		return "limited"
 	case 500:
+		if traffic {
+			return "database"
+		}
 		if strings.HasPrefix(action, "wifi.") || action == "system.restore" || action == "reboot.save" {
 			return "rollback"
 		}
 		return "unknown"
 	case 502:
-		if action == "traffic.read" {
+		if traffic {
 			return "stopped"
 		}
 		return "response"

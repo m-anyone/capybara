@@ -131,6 +131,7 @@ func setupReason(err error) string {
 
 // WaitForSetup 在 HTTP 停止接收请求后等待已启动的系统包操作收尾.
 func (a *api) WaitForSetup() {
+	a.traffic.Stop()
 	a.updates.stop()
 	job := &a.setup
 	job.mu.Lock()
