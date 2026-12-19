@@ -40,7 +40,15 @@ let active = (tz != null) ? (trim(tz) == (rule || "GMT0")) :
 printf("%J", {name, rule, pending, active, zones});
 `
 
-const zoneWriteCode = zoneCursor + `
+const zoneWriteCode = zoneCursor + zoneCommit
+
+// system reload 会同时从 UCI 载入设备名. 等待内核和磁盘设备名一致后再恢复时区.
+const zoneImportWriteCode = zoneCursor + `
+let live = require("fs").readfile("/proc/sys/kernel/hostname");
+if (live == null || trim(live) !== (config.get("system", section, "hostname") || "OpenWrt")) exit(1);
+` + zoneCommit
+
+const zoneCommit = `
 if (pending) exit(1);
 let update = json(require("fs").stdin.read("all"));
 let prev = update[0], next = update[1];
@@ -73,14 +81,18 @@ func (c *Client) readZones(ctx context.Context) (zoneState, error) {
 	return state, nil
 }
 
-func (c *Client) applyZone(ctx context.Context, prev, next zoneSetting) error {
+func (c *Client) applyZone(ctx context.Context, prev, next zoneSetting, importing bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	data, err := json.Marshal([2]zoneSetting{prev, next})
 	if err != nil {
 		return errResponse
 	}
-	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", zoneWriteCode)
+	script := zoneWriteCode
+	if importing {
+		script = zoneImportWriteCode
+	}
+	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", script)
 	cmd.Stdin = bytes.NewReader(data)
 	if c.runUCICommand(ctx, cmd) != nil || c.run(exec.CommandContext(ctx, "/etc/init.d/system", "reload")) != nil {
 		return errUnavailable

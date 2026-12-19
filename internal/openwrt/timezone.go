@@ -25,11 +25,7 @@ type zoneState struct {
 	Zones   map[string]string
 }
 
-func (c *Client) Timezones(ctx context.Context) (Timezones, error) {
-	state, err := c.readZones(ctx)
-	if err != nil {
-		return Timezones{}, err
-	}
+func (state zoneState) current() string {
 	current := state.Name
 	if current == "" {
 		// 老版本可能仅保存 POSIX 规则. 对相同偏移的多个地区保留原值.
@@ -38,7 +34,15 @@ func (c *Client) Timezones(ctx context.Context) (Timezones, error) {
 			current = "UTC"
 		}
 	}
-	list := Timezones{Current: current}
+	return current
+}
+
+func (c *Client) Timezones(ctx context.Context) (Timezones, error) {
+	state, err := c.readZones(ctx)
+	if err != nil {
+		return Timezones{}, err
+	}
+	list := Timezones{Current: state.current()}
 	for name := range state.Zones {
 		list.Zones = append(list.Zones, name)
 	}
@@ -47,6 +51,29 @@ func (c *Client) Timezones(ctx context.Context) (Timezones, error) {
 }
 
 func (c *Client) SetTimezone(ctx context.Context, zone string) error {
+	return c.setTimezone(ctx, "", zone)
+}
+
+func (c *Client) ReplaceImportTimezone(ctx context.Context, expected, next string) error {
+	if expected == "" {
+		return ErrInvalidTimezone
+	}
+	if err := c.setTimezone(ctx, expected, next); err != nil {
+		return err
+	}
+	return syncUCIConfig("/etc/config", "system")
+}
+
+// 导入只替换可通过路由器时区表还原的配置. 同名地区的自定义 POSIX 规则也属于外部修改.
+func (state zoneState) matchesImportZone(zone string) bool {
+	if zone == "UTC" && state.current() == "UTC" {
+		return state.Rule == "" || state.Rule == "UTC0" || state.Rule == "GMT0"
+	}
+	rule, ok := state.Zones[zone]
+	return ok && state.Name == zone && state.Rule == rule
+}
+
+func (c *Client) setTimezone(ctx context.Context, expected, zone string) error {
 	unlock, err := lockSystem(ctx)
 	if err != nil {
 		return err
@@ -55,6 +82,16 @@ func (c *Client) SetTimezone(ctx context.Context, zone string) error {
 	state, err := c.readZones(ctx)
 	if err != nil {
 		return err
+	}
+	if expected != "" {
+		if state.matchesImportZone(zone) {
+			if state.Active {
+				// 在 system reload 和重载 cron 之间中断时, 补齐对定时任务的同步.
+				return c.ReloadCronTimezone(ctx)
+			}
+		} else if !state.matchesImportZone(expected) {
+			return ErrImportConflict
+		}
 	}
 	// 客户端只选择名称, POSIX 规则及夏令时转换由路由器提供.
 	rule, ok := state.Zones[zone]
@@ -74,8 +111,12 @@ func (c *Client) SetTimezone(ctx context.Context, zone string) error {
 	}
 	// 浏览器断开后仍需完成应用或回滚, 每个阶段分别限定超时.
 	ctx = context.WithoutCancel(ctx)
-	if err := c.applyZone(ctx, state.zoneSetting, next); err != nil {
-		if next != state.zoneSetting && c.applyZone(ctx, next, state.zoneSetting) != nil {
+	// 导入流程按持久化的步骤统一回滚. 恢复中途失败时保留进度供下次继续.
+	if expected != "" {
+		return c.applyZone(ctx, state.zoneSetting, next, true)
+	}
+	if err := c.applyZone(ctx, state.zoneSetting, next, false); err != nil {
+		if next != state.zoneSetting && c.applyZone(ctx, next, state.zoneSetting, false) != nil {
 			return errors.New("openwrt: timezone rollback failed")
 		}
 		return err

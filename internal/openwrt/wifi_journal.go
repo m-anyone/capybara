@@ -3,7 +3,6 @@ package openwrt
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/netip"
 	"os"
@@ -34,14 +33,6 @@ func (j wifiJournal) valid() bool {
 	return err == nil && managementPorts(port) == ports
 }
 
-func syncWiFiDir(path string) error {
-	d, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		return err
-	}
-	return errors.Join(d.Sync(), d.Close())
-}
-
 // 首次创建时逐级同步目录项, 让操作记录先于任何 UCI 变更落盘.
 func (c *Client) wifiJournalDir(create bool) (string, error) {
 	dir := c.wifiRoot
@@ -52,7 +43,7 @@ func (c *Client) wifiJournalDir(create bool) (string, error) {
 			if err = os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
 				return "", err
 			}
-			if err = syncWiFiDir(filepath.Dir(dir)); err != nil {
+			if err = syncConfigDir(filepath.Dir(dir)); err != nil {
 				return "", err
 			}
 			info, err = os.Lstat(dir)
@@ -91,32 +82,12 @@ func (c *Client) saveWiFiJournal(j wifiJournal) error {
 	} else if saved != j {
 		return ErrWiFiConflict
 	}
-	return syncWiFiDir(dir)
-}
-
-func openWiFiFile(path string, private bool) (*os.File, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
-	info, err := f.Stat()
-	if err == nil {
-		st := info.Sys().(*syscall.Stat_t)
-		if !info.Mode().IsRegular() || st.Nlink != 1 || st.Uid != uint32(os.Geteuid()) ||
-			info.Mode().Perm()&0022 != 0 || private && info.Mode() != 0600 {
-			err = os.ErrPermission
-		}
-	}
-	if err != nil {
-		f.Close()
-		return nil, err
-	}
-	return f, nil
+	return syncConfigDir(dir)
 }
 
 func readWiFiJournal(path string) (wifiJournal, error) {
 	var j wifiJournal
-	f, err := openWiFiFile(path, true)
+	f, err := openConfigFile(path, true)
 	if err != nil {
 		return j, err
 	}
@@ -190,25 +161,9 @@ func (c *Client) clearWiFiJournal(j wifiJournal) error {
 			return err
 		}
 	}
-	return syncWiFiDir(dir)
+	return syncConfigDir(dir)
 }
 
-// 对 UCI 提交后的正式文件和目录分别同步, 保证各阶段的持久化顺序.
 func (c *Client) syncWiFiConfig(packages ...string) error {
-	dir := filepath.Join(c.wifiRoot, "/etc/config")
-	for _, pkg := range packages {
-		switch pkg {
-		case "network", "dhcp", "firewall", "wireless":
-		default:
-			return os.ErrInvalid
-		}
-		f, err := openWiFiFile(filepath.Join(dir, pkg), false)
-		if err != nil {
-			return err
-		}
-		if err := errors.Join(f.Sync(), f.Close()); err != nil {
-			return err
-		}
-	}
-	return syncWiFiDir(dir)
+	return syncUCIConfig(filepath.Join(c.wifiRoot, "/etc/config"), packages...)
 }
