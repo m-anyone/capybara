@@ -1,0 +1,227 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"sync"
+	"time"
+
+	"capybara/internal/diagnostics"
+	"capybara/internal/update"
+)
+
+// 发布元数据只在服务端保留. 浏览器确认的版本必须与本次检查和下载一致.
+type Updater interface {
+	Supported() bool
+	Latest(context.Context) (update.Release, error)
+	Download(context.Context, update.Release, func(int64)) error
+	Restart(context.Context, update.Release) error
+}
+
+type updateStatus struct {
+	Current    string `json:"current"`
+	Supported  bool   `json:"supported"`
+	State      string `json:"state"`
+	Latest     string `json:"latest,omitempty"`
+	Size       int64  `json:"size,omitempty"`
+	Downloaded int64  `json:"downloaded,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	RequestID  string `json:"requestId,omitempty"`
+}
+
+type updateTask struct {
+	mu       sync.Mutex
+	status   updateStatus
+	release  update.Release
+	done     chan struct{}
+	cancel   context.CancelFunc
+	stopping bool
+}
+
+func (u *updateTask) init(rt Runtime) {
+	u.status = updateStatus{Current: rt.Version, State: "idle"}
+	if rt.UpdateFailure != "" {
+		u.status.State, u.status.Reason = "failed", rt.UpdateFailure
+	}
+}
+
+func (a *api) serviceUpdate(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+	case http.MethodPost:
+		if !allowWrite(w, r) {
+			return
+		}
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if !sameOrigin(r) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	if !a.authorized(w, r, sessionID(r)) {
+		return
+	}
+	if r.URL.RawQuery != "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	job := &a.updates
+	if r.Method == http.MethodGet {
+		if _, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 0)); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		job.mu.Lock()
+		status := job.status
+		job.mu.Unlock()
+		// 候选程序启动时仍使用临时路径, 就绪并原子替换之后再核对安装位置.
+		status.Supported = a.runtime.Updater != nil && a.runtime.Updater.Supported()
+		preview(w, status)
+		return
+	}
+	var action string
+	var version *string
+	if !readObject(w, r, 256, map[string]any{"action": &action, "version": &optionalField{target: &version}}) {
+		return
+	}
+	switch action {
+	case "check":
+		if version != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+	case "download", "restart":
+		if version == nil || *version == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+	default:
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	setAction(w, "service."+action)
+	status, code := a.startUpdate(r.Context(), action, version)
+	if code != http.StatusAccepted {
+		w.WriteHeader(code)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(status)
+}
+
+func (a *api) startUpdate(ctx context.Context, action string, version *string) (updateStatus, int) {
+	u := &a.updates
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.stopping || u.done != nil || u.status.State == "restarting" || a.runtime.Updater == nil {
+		return updateStatus{}, http.StatusServiceUnavailable
+	}
+	u.status.Supported = a.runtime.Updater.Supported()
+	if action != "check" {
+		if !u.status.Supported {
+			return updateStatus{}, http.StatusUnprocessableEntity
+		}
+		if *version != u.release.Version || (action == "download" && u.status.State != "available") ||
+			(action == "restart" && u.status.State != "ready") {
+			return updateStatus{}, http.StatusConflict
+		}
+	}
+	switch action {
+	case "check":
+		u.status = updateStatus{Current: u.status.Current, Supported: u.status.Supported, State: "checking"}
+		u.release = update.Release{}
+	case "download":
+		u.status.State = "downloading"
+	case "restart":
+		// 等配置写入和系统包操作完成后才允许切换进程.
+		if !a.migration.TryLock() {
+			return updateStatus{}, http.StatusServiceUnavailable
+		}
+		u.status.State = "restarting"
+	}
+	u.done = make(chan struct{})
+	ctx, u.cancel = context.WithCancel(context.WithoutCancel(ctx))
+	diagnostics.Info(ctx, "service."+action, "started")
+	go a.runUpdate(ctx, action, u.release)
+	return u.status, http.StatusAccepted
+}
+
+func (a *api) runUpdate(ctx context.Context, action string, release update.Release) {
+	u, updater := &a.updates, a.runtime.Updater
+	start := time.Now()
+	var err error
+	switch action {
+	case "check":
+		release, err = updater.Latest(ctx)
+	case "download":
+		err = updater.Download(ctx, release, func(n int64) {
+			u.mu.Lock()
+			u.status.Downloaded = n
+			u.mu.Unlock()
+		})
+	case "restart":
+		err = updater.Restart(ctx, release)
+		if err != nil {
+			a.migration.Unlock()
+		}
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if err != nil {
+		u.status.State, u.status.Reason, u.status.RequestID = "failed", updateReason(err), diagnostics.RequestID(ctx)
+		diagnostics.Error(ctx, "service."+action, "failed", diagnostics.Reason(u.status.Reason), diagnostics.Elapsed(start))
+	} else if action != "restart" {
+		u.release, u.status.Latest, u.status.Size = release, release.Version, release.Size
+		u.status.State = "latest"
+		if action == "download" {
+			u.status.State = "ready"
+		} else if update.Newer(release.Version, u.status.Current) {
+			u.status.State = "available"
+		}
+		diagnostics.Info(ctx, "service."+action, "success", diagnostics.Elapsed(start))
+	}
+	u.cancel()
+	close(u.done)
+	u.done = nil
+}
+
+func (u *updateTask) stop() {
+	u.mu.Lock()
+	u.stopping = true
+	done := u.done
+	if done != nil {
+		u.cancel()
+	}
+	u.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+}
+
+func updateReason(err error) string {
+	switch {
+	case errors.Is(err, update.ErrNoRelease):
+		return "no_release"
+	case errors.Is(err, update.ErrRateLimit):
+		return "rate_limit"
+	case errors.Is(err, update.ErrInvalidRelease):
+		return "release"
+	case errors.Is(err, update.ErrVerification):
+		return "verification"
+	case errors.Is(err, update.ErrStorage):
+		return "storage"
+	case errors.Is(err, update.ErrNetwork):
+		return "network"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	default:
+		return "install"
+	}
+}

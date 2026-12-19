@@ -1,0 +1,91 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"syscall"
+	"time"
+
+	"capybara/internal/store"
+)
+
+type Runtime struct {
+	Port          func() int
+	ChangePort    func(ctx context.Context, port int, save func(context.Context) error) error
+	Version       string
+	Updater       Updater
+	UpdateFailure string
+}
+
+type serviceSettings struct {
+	Port  int  `json:"port"`
+	Fixed bool `json:"fixed"`
+}
+
+func (a *api) settings(w http.ResponseWriter, r *http.Request) {
+	if !a.authorizeSetting(w, r) {
+		return
+	}
+	if !sameOrigin(r) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	if r.URL.RawQuery != "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	fixed := a.runtime.ChangePort == nil
+	if r.Method == http.MethodGet {
+		preview(w, serviceSettings{a.runtime.Port(), fixed})
+		return
+	}
+	var port int
+	if !readObject(w, r, 128, map[string]any{"port": &port}) {
+		return
+	}
+	if !store.ValidPort(port) {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if fixed {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		return
+	}
+	// 端口切换会更新管理防火墙, 与 WiFi 编辑, 配置迁移和服务重启互斥.
+	if !a.migration.TryLock() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	defer a.migration.Unlock()
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(100 * time.Second))
+	save := func(ctx context.Context) error { return a.db.SetPort(ctx, port) }
+	err := a.applyPort(r.Context(), w, port, save)
+	switch {
+	case errors.Is(err, syscall.EADDRINUSE):
+		w.WriteHeader(http.StatusConflict)
+	case err != nil:
+		failure(w, err)
+	default:
+		preview(w, serviceSettings{port, false})
+	}
+}
+
+var errFixedPort = errors.New("listen address set by command line")
+
+// 导入旧备份沿用本机设置. 新端口在防火墙核验和配置事务均成功后才接收请求.
+func (a *api) applyPort(ctx context.Context, w http.ResponseWriter, port int, save func(context.Context) error) error {
+	if port == 0 || port == a.runtime.Port() {
+		return save(ctx)
+	}
+	if a.runtime.ChangePort == nil {
+		return errFixedPort
+	}
+	if err := a.runtime.ChangePort(ctx, port, save); err != nil {
+		return err
+	}
+	w.Header().Set("Connection", "close")
+	w.Header().Set("X-Capybara-Port", strconv.Itoa(port))
+	return nil
+}

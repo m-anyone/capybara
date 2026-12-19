@@ -2,6 +2,9 @@ package diagnostics
 
 // 动作和原因使用固定代码. 展示文本由服务端生成, 读取系统日志时也使用相同的白名单.
 var actions = map[string]string{
+	"service.settings": "读取服务设置", "service.port": "修改运行端口",
+	"service.updates": "查询更新进度", "service.update": "更新服务", "service.check": "检查更新",
+	"service.download": "下载更新", "service.restart": "重启服务",
 	"service.debug": "设置调试模式",
 	"service.start": "启动服务", "service.stop": "停止服务", "service.fatal": "服务运行", "service.shutdown": "记录关机",
 	"service.logs": "读取日志", "service.debug_on": "开启调试模式", "service.debug_off": "关闭调试模式",
@@ -25,6 +28,8 @@ var results = map[string]string{
 	"started": "已开始", "success": "成功", "failed": "失败", "retry": "等待重试", "recovered": "已恢复", "rejected": "被拒绝", "slow": "耗时较长", "suppressed": "重复异常已合并",
 }
 var reasons = map[string]string{
+	"no_release": "暂无公开版本", "rate_limit": "GitHub 请求次数过多", "release": "发布文件无效",
+	"verification": "更新文件校验失败", "storage": "写入更新文件失败", "network": "连接 GitHub 失败", "restart": "新版本启动失败",
 	"management":    "管理端口防火墙安装或核验失败",
 	"not_installed": "流量服务未安装", "stopped": "流量服务未运行", "daily": "流量统计周期需要调整",
 	"timeout": "操作超时", "canceled": "操作已取消", "command": "系统命令执行失败", "invalid": "参数无效", "conflict": "配置冲突", "response": "系统响应异常", "unavailable": "服务暂时不可用", "rollback": "回滚失败",

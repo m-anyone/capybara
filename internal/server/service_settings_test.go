@@ -1,0 +1,125 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"syscall"
+	"testing"
+
+	"capybara/internal/openwrt"
+	"capybara/internal/store"
+)
+
+const settingsPath = sessionPath + "/settings"
+
+func TestServiceSettings(t *testing.T) {
+	const body = `{"port":9090}`
+	checkSettingAuthorization(t, settingsPath, body)
+	h := newHandler(t, &fakeRouter{}).(*api)
+	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+	read := func(want serviceSettings) {
+		t.Helper()
+		w := settingRequest(h, c, settingsPath, "GET", "", nil)
+		var got serviceSettings
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got != want {
+			t.Fatalf("read: %d %s, want %+v", w.Code, w.Body, want)
+		}
+	}
+	port := 8888
+	h.runtime.Port = func() int { return port }
+	read(serviceSettings{8888, true})
+	if w := settingRequest(h, c, settingsPath, "PUT", body, nil); w.Code != 422 {
+		t.Fatal("expected fixed port")
+	}
+	var calls int
+	h.runtime.ChangePort = func(ctx context.Context, value int, save func(context.Context) error) error {
+		calls++
+		if value == 9000 {
+			return syscall.EADDRINUSE
+		}
+		if err := save(ctx); err != nil {
+			return err
+		}
+		port = value
+		return nil
+	}
+	for _, data := range []string{`{}`, `{"port":0}`, `{"port":22}`, `{"port":65536}`, `{"port":"9999"}`, `{"port":8.5}`,
+		`{"port":2048,"port":9999}`, `{"port":9999,"address":"localhost"}`} {
+		if w := settingRequest(h, c, settingsPath, "PUT", data, nil); w.Code != 400 {
+			t.Fatalf("accepted %s: %d", data, w.Code)
+		}
+	}
+	h.migration.RLock()
+	w := settingRequest(h, c, settingsPath, "PUT", body, nil)
+	h.migration.RUnlock()
+	if w.Code != 503 || calls != 0 {
+		t.Fatal("concurrent change")
+	}
+	if w := settingRequest(h, c, settingsPath, "PUT", `{"port":9000}`, nil); w.Code != 409 {
+		t.Fatal("expected port conflict")
+	}
+	read(serviceSettings{8888, false})
+	if saved, _ := h.db.Port(t.Context()); saved != store.DefaultPort {
+		t.Fatal("persisted occupied port")
+	}
+	w = settingRequest(h, c, settingsPath, "PUT", body, nil)
+	if w.Code != 200 || w.Header().Get("X-Capybara-Port") != "9090" || w.Header().Get("Connection") != "close" {
+		t.Fatalf("port not applied: %d %v", w.Code, w.Header())
+	}
+	read(serviceSettings{9090, false})
+	if saved, _ := h.db.Port(t.Context()); saved != 9090 {
+		t.Fatal("port not persisted")
+	}
+	if w = settingRequest(h, c, settingsPath, "PUT", body, nil); w.Code != 200 || calls != 2 {
+		t.Fatal("reapplied same port")
+	}
+}
+
+func TestRestoreServicePort(t *testing.T) {
+	r := &fakeRouter{zone: "UTC"}
+	h := newHandler(t, r).(*api)
+	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+	data := strings.Replace(backupV1, `"maxSessions"`, `"port":9090,"maxSessions"`, 1)
+	restore := func(want int, changed string) {
+		t.Helper()
+		w := configRequest(h, c, "PUT", data, nil)
+		if w.Code != want || w.Header().Get("X-Capybara-Port") != changed {
+			t.Fatalf("restore: %d %v", w.Code, w.Header())
+		}
+	}
+	restore(423, "")
+	// -listen 与备份中的端口碰巧相同时, 仍应保护数据库中单独保存的端口.
+	h.runtime.Port = func() int { return 9090 }
+	restore(423, "")
+	port := store.DefaultPort
+	h.runtime.Port = func() int { return port }
+	occupied := true
+	h.runtime.ChangePort = func(ctx context.Context, next int, save func(context.Context) error) error {
+		if occupied {
+			return syscall.EADDRINUSE
+		}
+		if err := save(ctx); err != nil {
+			return err
+		}
+		port = next
+		return nil
+	}
+	restore(423, "")
+	if r.writes != 0 {
+		t.Fatal("started migration before checking new port")
+	}
+	occupied = false
+	r.writeErr = openwrt.ErrHostConflict
+	restore(409, "")
+	if saved, _ := h.db.Port(t.Context()); port != store.DefaultPort || saved != port {
+		t.Fatal("failed migration changed port")
+	}
+	r.writeErr = nil
+	restore(204, "9090")
+	data = backupV1
+	restore(204, "")
+	if saved, _ := h.db.Port(t.Context()); port != 9090 || saved != port {
+		t.Fatal("legacy backup lost port")
+	}
+}

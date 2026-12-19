@@ -5,7 +5,7 @@ STOP=10
 USE_PROCD=1
 
 start_service() {
-    # 服务在前台监听 8080, 以 root 身份管理系统配置.
+    # 服务在前台读取已保存的运行端口, 以 root 身份管理系统配置.
     procd_open_instance
     procd_set_param command /usr/bin/capybara
     procd_set_param user root

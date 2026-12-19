@@ -55,6 +55,8 @@ type api struct {
 	reading  chan struct{}
 	repeats  repeats
 	http.Handler
+	runtime     Runtime
+	updates     updateTask
 	traffic     traffic.History
 	setup       trafficTask
 	router      router
@@ -72,10 +74,16 @@ type Handler interface {
 }
 
 func New(client router, web fs.FS, db *store.Store) Handler {
+	return NewWithRuntime(client, web, db, Runtime{Port: func() int { return store.DefaultPort }})
+}
+
+func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handler {
 	a := &api{
-		router: client, db: db, state: state{attempts: make(map[string][]time.Time)},
+		runtime: rt,
+		router:  client, db: db, state: state{attempts: make(map[string][]time.Time)},
 		logs: diagnostics.Default, readLogs: diagnostics.Read, reading: make(chan struct{}, 2),
 	}
+	a.updates.init(rt)
 	mux := http.NewServeMux()
 	origin := http.NewCrossOriginProtection()
 	mux.Handle(sessionPath, origin.Handler(http.HandlerFunc(a.handle)))
@@ -93,6 +101,8 @@ func New(client router, web fs.FS, db *store.Store) Handler {
 	mux.Handle(sessionPath+"/device-traffic", origin.Handler(http.HandlerFunc(a.deviceTraffic)))
 	mux.Handle(sessionPath+"/speed", origin.Handler(a.speed()))
 	mux.Handle(sessionPath+"/traffic-setup", origin.Handler(http.HandlerFunc(a.trafficSetup)))
+	mux.Handle(sessionPath+"/settings", origin.Handler(http.HandlerFunc(a.settings)))
+	mux.Handle(sessionPath+"/update", origin.Handler(http.HandlerFunc(a.serviceUpdate)))
 	mux.Handle(sessionPath+"/config", origin.Handler(a.transfer(false)))
 	mux.Handle(sessionPath+"/openwrt-backup", origin.Handler(a.transfer(true)))
 	mux.HandleFunc("/api/", http.NotFound)

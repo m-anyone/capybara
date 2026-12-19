@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"syscall"
+	"time"
 
 	"capybara/internal/openwrt"
 	"capybara/internal/store"
@@ -94,10 +96,26 @@ func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) 
 		return
 	}
 
-	err = a.restoreConfig(ctx, current, next)
+	// 显式 -listen 仅覆盖运行值. 导回相同的持久化设置时沿用该覆盖.
+	port := next.App.Port
+	if a.runtime.ChangePort == nil && port != 0 {
+		if port != current.App.Port {
+			w.WriteHeader(http.StatusLocked)
+			return
+		}
+		port = 0
+	}
+	if port != 0 && port != a.runtime.Port() {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(150 * time.Second))
+	}
+	err = a.applyPort(ctx, w, port, func(ctx context.Context) error {
+		return a.restoreConfig(ctx, current, next)
+	})
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, errFixedPort), errors.Is(err, syscall.EADDRINUSE):
+		w.WriteHeader(http.StatusLocked)
 	case errors.Is(err, errRollback), errors.Is(err, openwrt.ErrCronRollback):
 		w.WriteHeader(http.StatusInternalServerError)
 	case errors.Is(err, openwrt.ErrHostConflict):

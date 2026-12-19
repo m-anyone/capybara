@@ -6,20 +6,15 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
-	"log"
-	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"capybara/internal/diagnostics"
 	"capybara/internal/openwrt"
-	"capybara/internal/server"
 	"capybara/internal/store"
+	"capybara/internal/update"
 )
 
 // 前端和后端以同一个可执行文件部署到 OpenWrt.
@@ -31,7 +26,7 @@ var assets embed.FS
 var version string
 
 func main() {
-	addr := flag.String("listen", "0.0.0.0:8080", "HTTP listen address")
+	addr := flag.String("listen", "", "override saved HTTP address (default 0.0.0.0:8080)")
 	dbPath := flag.String("db", store.DefaultPath, "SQLite database file in a private directory")
 	flag.Parse()
 	if err := run(*addr, *dbPath, flag.Args()); err != nil {
@@ -56,9 +51,26 @@ func main() {
 }
 
 func run(addr, path string, args []string) error {
+	// 下载校验只读取构建标签, 保持本机数据库和服务状态.
+	if len(args) == 1 && args[0] == "version" {
+		fmt.Println(version)
+		return nil
+	}
 	shutdown := len(args) == 1 && args[0] == "record-shutdown"
 	if len(args) > 0 && args[0] != "config" && !shutdown {
-		return errors.New("usage: capybara [-db path] [-listen address] [config [options] | record-shutdown]")
+		return errors.New("usage: capybara [-db path] [-listen address] [config [options] | version | record-shutdown]")
+	}
+	trial, err := update.BeginTrial(path)
+	if err != nil {
+		return err
+	}
+	if trial != nil {
+		// defer 逆序执行, 回退前关闭候选版本的监听和数据库.
+		defer func() {
+			if trial.Rollback() != nil {
+				diagnostics.Error(context.Background(), "service.restart", "failed", diagnostics.Reason("rollback"))
+			}
+		}()
 	}
 	db, err := store.Open(path)
 	if err != nil {
@@ -71,53 +83,9 @@ func run(addr, path string, args []string) error {
 	if len(args) > 0 {
 		return configure(context.Background(), db, args[1:], os.Stdout)
 	}
-	web, err := fs.Sub(assets, "web/dist")
-	if err != nil {
-		return err
-	}
-	listener, err := net.Listen("tcp", addr)
-	if err != nil {
-		return err
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	device := openwrt.NewForListener(listener.Addr().String())
-	if err := device.EnsureManagementAccess(ctx); err != nil {
-		listener.Close()
-		return err
-	}
-	handler := server.New(device, web, db)
-	srv := &http.Server{
-		Addr: addr, Handler: handler, ErrorLog: log.New(httpErrorLog{}, "", 0),
-		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
-		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
-		MaxHeaderBytes: 16 << 10,
-	}
-	// 只在启动时交接旧配置. 周期任务和网络事件由 OpenWrt 处理.
-	handler.AdoptSystemConfig(ctx)
-	done := make(chan error, 1)
-	go func() {
-		<-ctx.Done()
-		grace, cancel := context.WithTimeout(context.Background(), 65*time.Second)
-		defer cancel()
-		done <- srv.Shutdown(grace)
-	}()
-	tag := version
-	if tag == "" {
-		tag = "开发版"
-	}
-	diagnostics.Info(ctx, "service.start", "success", slog.String("version", tag))
-	if err := srv.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	shutdownErr := <-done
-	handler.WaitForSetup()
-	if shutdownErr != nil {
-		diagnostics.Error(ctx, "service.stop", "failed", diagnostics.Reason("timeout"))
-	} else {
-		diagnostics.Info(ctx, "service.stop", "success")
-	}
-	return nil
+	return serve(ctx, addr, path, db, trial)
 }
 
 // net/http 的底层报错可能包含对端输入. 仅写入固定故障码.

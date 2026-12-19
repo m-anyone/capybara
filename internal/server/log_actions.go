@@ -18,6 +18,8 @@ var operations = map[string]string{
 	"GET /config": "system.export", "POST /config": "system.preview", "PUT /config": "system.restore",
 	"GET /openwrt-backup": "system.native_export", "POST /openwrt-backup": "system.native_preview", "PUT /openwrt-backup": "system.native_restore",
 	"GET /logs": "service.logs", "PUT /logs": "service.debug",
+	"GET /settings": "service.settings", "PUT /settings": "service.port",
+	"GET /update": "service.updates", "POST /update": "service.update",
 }
 
 func requestAction(r *http.Request) string {
