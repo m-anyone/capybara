@@ -11,7 +11,7 @@ const time = new Intl.DateTimeFormat("zh-CN", { timeStyle: "medium", hourCycle: 
 
 export function LogActions({ logs }: { logs: LogList }) {
   return (
-    <div className="status-actions log-actions">
+    <div className="status-actions">
       {logs.updated && <time dateTime={logs.updated.toISOString()}>{time.format(logs.updated)} 更新</time>}
       <Switch isSelected={logs.auto} onChange={logs.setAuto}>
         <Switch.Content>

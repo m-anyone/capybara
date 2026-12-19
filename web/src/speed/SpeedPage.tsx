@@ -31,7 +31,10 @@ export function SpeedPage({ hostname, onChange }: { hostname: string; onChange: 
           return (
             <div key={id} data-active={running && sample.phase === (id === "jitter" ? "latency" : id)}>
               <dt><Icon name={icon} />{title}</dt>
-              <dd><strong>{value === null ? "—" : value.toFixed(value < 10 ? 2 : 1)}</strong>{unit}</dd>
+              <dd data-empty={value === null}>
+                <strong>{value === null ? "—" : value.toFixed(value < 10 ? 2 : 1)}</strong>
+                <span>{unit}</span>
+              </dd>
             </div>
           );
         })}

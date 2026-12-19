@@ -1,12 +1,13 @@
 .speed-card { gap: 24px; padding: 26px; }
-.speed-card .card__header, .speed-card .card__title, .speed-metrics dt, .speed-card .card__footer {
+.speed-card .card__header, .speed-metrics dt, .speed-card .card__footer {
   display: flex;
   align-items: center;
 }
 .speed-card .card__header { gap: 16px; flex-direction: column; }
-.speed-card .card__title { gap: 9px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.speed-card .card__title { overflow-wrap: anywhere; }
+.speed-card .card__title svg { align-self: start; height: 1lh; }
 .speed-card svg { color: var(--accent); flex-shrink: 0; }
-.speed-card .exchange { color: var(--muted); width: 18px; }
+.speed-card .exchange { @apply size-4 text-muted; }
 .speed-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -17,8 +18,9 @@
 .speed-metrics > div { padding: 0 12px; text-align: center; }
 .speed-metrics > div + div { border-left: 1px solid var(--separator); }
 .speed-metrics dt { color: var(--muted); font-size: 14px; gap: 8px; justify-content: center; }
-.speed-metrics dt svg { width: 17px; }
-.speed-metrics dd { margin-top: 12px; color: var(--muted); font-size: 14px; }
+.speed-metrics dt svg { @apply size-4; }
+.speed-metrics dd { display: flex; justify-content: center; align-items: baseline; margin-top: 12px; color: var(--muted); font-size: 14px; }
+.speed-metrics dd[data-empty="true"] { align-items: center; }
 .speed-metrics strong { color: var(--foreground); font-size: clamp(24px, 2.7vw, 40px); line-height: 1.2; margin-right: 8px; font-weight: 600; }
 .speed-metrics [data-active="true"] :is(dt, strong) { color: var(--accent); }
 .speed-card .card__footer { gap: 32px; }
@@ -31,22 +33,19 @@
 }
 @media (max-width: 790px) {
   .speed-card { padding: 18px 16px; gap: 18px; }
-  .speed-card .card__header { gap: 10px; }
-  .speed-card .card__title { font-size: 14px; gap: 6px; }
+  .speed-card .card__header { flex-direction: row; justify-content: center; gap: 12px; }
+  .speed-card .card__title { @apply text-sm; }
+  .speed-card .card__title:first-child { flex-shrink: 0; }
+  .speed-card .exchange { transform: rotate(90deg); }
   .speed-metrics { grid-template-columns: minmax(0, 1fr); padding: 0 14px; }
   .speed-metrics > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 16px 0; }
   .speed-metrics > div + div { border: 0; border-top: 1px solid var(--separator); }
   .speed-metrics dd { margin: 0 0 0 auto; font-size: 12px; }
-  .speed-metrics strong { font-size: 22px; margin-right: 5px; }
+  .speed-metrics strong { @apply mr-1 text-xl; }
   .speed-card .card__footer { gap: 16px; }
 }
 @media (max-width: 565px) {
   .speed-card .card__footer { flex-direction: column; align-items: stretch; }
-  .speed-progress, .speed-metrics dt { font-size: 13px; }
-}
-@media (max-width: 408px) {
-  .speed-card .card__title svg { display: none; }
-  .speed-metrics > div { display: grid; gap: 6px; text-align: left; }
-  .speed-metrics dd { margin: 0; }
-  .speed-metrics dt { justify-content: start; }
+  .speed-card .button { width: 100%; height: 44px; }
+  .speed-progress, .speed-metrics dt { @apply text-sm; }
 }

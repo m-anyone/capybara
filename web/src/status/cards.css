@@ -8,15 +8,7 @@
   padding: 22px 26px 18px;
   font-size: 14px;
 }
-.status-card .card__title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-  font-size: 17px;
-  font-weight: 650;
-}
-.status-card .card__title svg { color: var(--accent); width: 21px; height: 21px; }
+.status-card .card__title { margin-bottom: 12px; }
 .status-card small { color: var(--muted); font-size: 13px; font-weight: 500; margin-left: -4px; }
 .status-card .chip { margin-left: auto; }
 .details div, .memory-heading {
@@ -40,8 +32,8 @@
 .load-average dt { font-size: 12px; }
 .load-average dd { font-size: 20px; line-height: 1.3; font-weight: 600; }
 @media (max-width: 830px) {
-  .status-card { padding: 18px 16px 14px; font-size: 13px; }
-  .status-card .card__title { margin-bottom: 8px; font-size: 16px; gap: 8px; }
+  .status-card { padding: 18px 16px 14px; }
+  .status-card .card__title { margin-bottom: 8px; }
 }
 @media (max-width: 740px) {
   .status-grid { grid-template-columns: minmax(0, 1fr); }
