@@ -37,6 +37,11 @@ func (a *api) snapshot(ctx context.Context, zone string) (backupConfig, error) {
 	if err != nil {
 		return backupConfig{}, err
 	}
+	// 沿用 v1 文件格式, 将 OpenWrt 的实时计划写入原有字段.
+	app.RebootPlan, _, err = a.readRebootPlan(ctx)
+	if err != nil {
+		return backupConfig{}, err
+	}
 	return backupConfig{Format: backupFormat, Version: backupVersion, Hostname: status.Hostname, Timezone: zone, Hosts: hosts, App: app}, nil
 }
 
@@ -91,7 +96,7 @@ func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) 
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
-	case errors.Is(err, errRollback):
+	case errors.Is(err, errRollback), errors.Is(err, openwrt.ErrCronRollback):
 		w.WriteHeader(http.StatusInternalServerError)
 	case errors.Is(err, openwrt.ErrHostConflict):
 		w.WriteHeader(http.StatusConflict)

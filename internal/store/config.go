@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-// Config 仅包含可迁移的应用设置. 会话凭据、开关机历史和计划执行记录归属原设备.
+// Config 沿用已有备份格式. RebootPlan 由配置迁移接口与 OpenWrt cron 同步.
 type Config struct {
 	SessionTTLSeconds int64        `json:"sessionTTLSeconds"`
 	MaxSessions       int          `json:"maxSessions"`
@@ -43,7 +43,7 @@ func validConfigText(text string, min, max int) bool {
 	return size >= min && size <= max && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
 }
 
-// 从同一个 SQLite 快照读取全部设置, 包括当前离线设备的备注.
+// 从同一个 SQLite 快照读取应用设置和备注. 重启计划由导出接口填入系统值.
 func (s *Store) ExportConfig(ctx context.Context) (Config, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -51,10 +51,6 @@ func (s *Store) ExportConfig(ctx context.Context) (Config, error) {
 	}
 	defer tx.Rollback()
 	opts, err := settings(ctx, tx)
-	if err != nil {
-		return Config{}, err
-	}
-	plan, err := rebootPlan(ctx, tx)
 	if err != nil {
 		return Config{}, err
 	}
@@ -80,7 +76,7 @@ func (s *Store) ExportConfig(ctx context.Context) (Config, error) {
 	return Config{
 		SessionTTLSeconds: int64(opts.SessionTTL / time.Second),
 		MaxSessions:       opts.MaxSessions,
-		RebootPlan:        plan,
+		RebootPlan:        DefaultRebootPlan(),
 		DeviceNotes:       notes,
 	}, nil
 }
@@ -97,10 +93,8 @@ func (s *Store) ImportConfig(ctx context.Context, cfg Config) error {
 	if _, err := tx.ExecContext(ctx, updateSettings, cfg.SessionTTLSeconds, cfg.MaxSessions); err != nil {
 		return err
 	}
-	// 仅在计划内容变化时更新保存时间, 让新计划从下一分钟生效并保留目标机的执行去重记录.
-	const changed = updateRebootPlan + " AND (enabled<>?1 OR at_time<>?2 OR days<>?3)"
-	p := cfg.RebootPlan
-	if _, err := tx.ExecContext(ctx, changed, p.Enabled, p.Time, p.dayMask(), s.now().Unix()); err != nil {
+	// 导入接口先应用系统配置. 清理旧计划与导入应用设置共用事务, 失败时一起回滚.
+	if _, err := tx.ExecContext(ctx, clearLegacyRebootPlan); err != nil {
 		return err
 	}
 	// 以文件中的备注列表为准, 整个替换与其余设置一起提交或回滚.

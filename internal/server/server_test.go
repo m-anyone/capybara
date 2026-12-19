@@ -16,6 +16,7 @@ import (
 )
 
 type fakeRouter struct {
+	limitMigrations     int
 	calls, reads        int
 	version             [32]byte
 	failure, accountErr error
@@ -25,6 +26,8 @@ type fakeRouter struct {
 	writes              int
 	writeErr, zoneErr   error
 	reboot              func(context.Context) error
+	plan                store.RebootPlan
+	cronErr             error
 	setupTraffic        func(context.Context) error
 }
 

@@ -6,11 +6,11 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"capybara/internal/diagnostics"
 	"capybara/internal/openwrt"
-	"capybara/internal/reboot"
 	"capybara/internal/store"
 	"capybara/internal/traffic"
 )
@@ -27,6 +27,9 @@ type router interface {
 	Status(context.Context) (openwrt.System, error)
 	SetHostname(context.Context, string) error
 	Reboot(context.Context) error
+	RebootPlan(context.Context) (store.RebootPlan, error)
+	SetRebootPlan(context.Context, store.RebootPlan) error
+	MigrateRebootPlan(context.Context, store.RebootPlan) error
 	BootInfo(context.Context) (openwrt.BootInfo, error)
 	Timezones(context.Context) (openwrt.Timezones, error)
 	SetTimezone(context.Context, string) error
@@ -51,24 +54,20 @@ type api struct {
 	reading  chan struct{}
 	repeats  repeats
 	http.Handler
-	traffic   traffic.History
-	setup     trafficTask
-	router    router
-	db        *store.Store
-	state     state
-	manual    rebootGuard
-	migration sync.RWMutex
+	traffic     traffic.History
+	setup       trafficTask
+	router      router
+	db          *store.Store
+	state       state
+	manual      rebootGuard
+	pendingPlan atomic.Pointer[store.RebootPlan]
+	migration   sync.RWMutex
 }
 
 type Handler interface {
 	http.Handler
 	WaitForSetup()
-	RunRebootPlan(context.Context)
-	RunDeviceLimits(context.Context)
-}
-
-func (a *api) RunRebootPlan(ctx context.Context) {
-	reboot.Run(ctx, a.db, a.router, a.migration.RLocker())
+	AdoptSystemConfig(context.Context)
 }
 
 func New(client router, web fs.FS, db *store.Store) Handler {

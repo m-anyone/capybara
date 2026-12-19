@@ -29,9 +29,7 @@ func TestMigratePowerHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := &Store{db: raw, now: time.Now}
-	if err := old.SetRebootPlan(ctx, want); err != nil {
-		t.Fatal(err)
-	}
+	seedLegacyPlan(t, raw, want)
 	key := [32]byte{7}
 	token, _, err := old.Create(ctx, "", key)
 	if err != nil {
@@ -42,7 +40,7 @@ func TestMigratePowerHistory(t *testing.T) {
 	}
 	db := openStore(t, path)
 	checkSession(t, db, token, key, true)
-	if got, err := db.RebootPlan(ctx); err != nil || !reflect.DeepEqual(got, want) {
+	if got, err := db.LegacyRebootPlan(ctx); err != nil || !reflect.DeepEqual(got, &want) {
 		t.Fatalf("plan: %+v, %v", got, err)
 	}
 	if history, err := db.PowerHistory(ctx, "current"); err != nil || history == nil || len(history) != 0 {

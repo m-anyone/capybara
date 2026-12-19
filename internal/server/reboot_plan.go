@@ -1,15 +1,22 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
+	"capybara/internal/openwrt"
 	"capybara/internal/store"
 )
 
 func (a *api) rebootPlan(w http.ResponseWriter, r *http.Request) {
 	if !a.authorizeSetting(w, r) {
+		return
+	}
+	if !sameOrigin(r) {
+		w.WriteHeader(http.StatusForbidden)
 		return
 	}
 	write := r.Method == http.MethodPut
@@ -37,19 +44,40 @@ func (a *api) rebootPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if write {
-		if err := a.db.SetRebootPlan(ctx, plan); err != nil {
-			failure(w, err)
+		if err := a.router.SetRebootPlan(ctx, plan); err != nil {
+			cronFailure(w, err)
 			return
 		}
+		// 手动保存成功也完成旧计划的交接. 管理请求断开时仍清理待迁移记录.
+		if a.pendingPlan.Swap(nil) != nil {
+			if err := a.db.ClearLegacyRebootPlan(context.WithoutCancel(ctx)); err != nil {
+				failure(w, err)
+				return
+			}
+		}
 	}
-	plan, err = a.db.RebootPlan(ctx)
+	plan, issue, err := a.readRebootPlan(ctx)
 	if err != nil {
-		failure(w, err)
+		cronFailure(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(struct {
 		store.RebootPlan
 		RouterTime time.Time `json:"routerTime"`
-	}{plan, now})
+		CronIssue  string    `json:"cronIssue,omitempty"`
+	}{plan, now, issue})
+}
+
+func cronFailure(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, openwrt.ErrCronConflict):
+		w.WriteHeader(http.StatusConflict)
+	case errors.Is(err, openwrt.ErrCronMissing):
+		w.WriteHeader(http.StatusFailedDependency)
+	case errors.Is(err, openwrt.ErrCronRollback):
+		w.WriteHeader(http.StatusInternalServerError)
+	default:
+		failure(w, err)
+	}
 }

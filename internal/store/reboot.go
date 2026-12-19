@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// 数据库 v2 引入服务内调度. v5 仅暂存迁移到 OpenWrt cron 所需的设置.
 const rebootSchema = `
 CREATE TABLE reboot_plan (
   id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -20,10 +21,22 @@ INSERT INTO reboot_plan VALUES (1, 0, '04:00', 127, 0, '');
 PRAGMA user_version = 2;
 `
 
+const migrateCronSchema = `
+CREATE TABLE pending_cron AS
+  SELECT enabled, at_time, days FROM reboot_plan
+  WHERE enabled=1 OR at_time<>'04:00' OR days<>127;
+DROP TABLE reboot_plan;
+PRAGMA user_version = 5;
+`
+
 type RebootPlan struct {
 	Enabled bool   `json:"enabled"`
 	Time    string `json:"time"`
 	Days    []int  `json:"days"`
+}
+
+func DefaultRebootPlan() RebootPlan {
+	return RebootPlan{Time: "04:00", Days: []int{1, 2, 3, 4, 5, 6, 7}}
 }
 
 // 周一到周日分别对应最低的 7 位. 返回 0 表示日期列表为空或无效.
@@ -47,57 +60,33 @@ func (p RebootPlan) Valid() bool {
 	return err == nil && len(p.Time) == 5 && p.dayMask() != 0
 }
 
-func (s *Store) RebootPlan(ctx context.Context) (RebootPlan, error) {
-	return rebootPlan(ctx, s.db)
-}
-
-func rebootPlan(ctx context.Context, q queryer) (RebootPlan, error) {
+// LegacyRebootPlan 只读取旧版待迁移记录. cron 写入失败时保留原值供下次启动重试.
+func (s *Store) LegacyRebootPlan(ctx context.Context) (*RebootPlan, error) {
 	var p RebootPlan
 	var mask int
-	err := q.QueryRowContext(ctx, "SELECT enabled, at_time, days FROM reboot_plan WHERE id=1").
+	err := s.db.QueryRowContext(ctx, "SELECT enabled, at_time, days FROM pending_cron").
 		Scan(&p.Enabled, &p.Time, &mask)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
-		return RebootPlan{}, err
+		return nil, err
 	}
 	for day := 1; day <= 7; day++ {
 		if mask&(1<<(day-1)) != 0 {
 			p.Days = append(p.Days, day)
 		}
 	}
-	return p, nil
+	if !p.Valid() || mask != p.dayMask() {
+		return nil, errors.New("invalid legacy reboot plan")
+	}
+	return &p, nil
 }
 
-const updateRebootPlan = "UPDATE reboot_plan SET enabled=?1, at_time=?2, days=?3, saved_at=?4 WHERE id=1"
+const clearLegacyRebootPlan = "DELETE FROM pending_cron"
 
-func (s *Store) SetRebootPlan(ctx context.Context, p RebootPlan) error {
-	if !p.Valid() {
-		return errors.New("invalid reboot plan")
-	}
-	_, err := s.db.ExecContext(ctx, updateRebootPlan, p.Enabled, p.Time, p.dayMask(), s.now().Unix())
+// ClearLegacyRebootPlan 在 cron 接管或用户成功保存新计划后调用.
+func (s *Store) ClearLegacyRebootPlan(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, clearLegacyRebootPlan)
 	return err
-}
-
-// ClaimReboot 按路由器的当地时间匹配. 保存后从下一分钟生效, 用当地分钟去重以覆盖夏令时回拨.
-func (s *Store) ClaimReboot(ctx context.Context, local time.Time) (bool, error) {
-	const due = ` WHERE id=1 AND enabled=1 AND at_time=? AND (days & ?)<>0 AND saved_at<? AND last_local_minute<?`
-	dayBit := 1 << ((int(local.Weekday()) + 6) % 7)
-	minuteStart := local.Unix() - int64(local.Second())
-	slot := local.Format("2006-01-02 15:04")
-	args := []any{local.Format("15:04"), dayBit, minuteStart, slot}
-
-	// 通常只读. 到点后用相同条件原子更新, 多个进程中只有写入成功的进程可触发重启.
-	var matched int
-	err := s.db.QueryRowContext(ctx, "SELECT 1 FROM reboot_plan"+due, args...).Scan(&matched)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	result, err := s.db.ExecContext(ctx, "UPDATE reboot_plan SET last_local_minute=?"+due, append([]any{slot}, args...)...)
-	if err != nil {
-		return false, err
-	}
-	rows, err := result.RowsAffected()
-	return rows == 1, err
 }

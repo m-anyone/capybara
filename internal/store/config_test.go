@@ -40,12 +40,6 @@ func TestConfigMigration(t *testing.T) {
 	if err := source.SetSettings(ctx, Settings{SessionTTL: 90 * time.Second, MaxSessions: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if err := source.SetRebootPlan(ctx, RebootPlan{true, "00:30", []int{2, 1}}); err != nil {
-		t.Fatal(err)
-	}
-	if claimed, err := source.ClaimReboot(ctx, now.Add(time.Minute)); err != nil || !claimed {
-		t.Fatalf("source claim: %t, %v", claimed, err)
-	}
 	for _, row := range []DeviceNote{{"02:11:22:33:44:02", "离线🙂"}, {"02:11:22:33:44:01", "手机"}} {
 		if err := source.SetDeviceNote(ctx, row.MAC, row.Note); err != nil {
 			t.Fatal(err)
@@ -61,6 +55,8 @@ func TestConfigMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := snapshot(t, source)
+	// 模拟导出接口从 cron 读取计划并填入兼容的备份格式.
+	cfg.RebootPlan = RebootPlan{true, "00:30", []int{1, 2}}
 	want := `{"sessionTTLSeconds":90,"maxSessions":1,"rebootPlan":{"enabled":true,"time":"00:30","days":[1,2]},"deviceNotes":[{"mac":"02:11:22:33:44:01","note":"手机"},{"mac":"02:11:22:33:44:02","note":"离线🙂"}]}`
 	if data, err := json.Marshal(cfg); err != nil || string(data) != want {
 		t.Fatalf("backup: %s, %v", data, err)
@@ -68,6 +64,7 @@ func TestConfigMigration(t *testing.T) {
 	if err := target.ImportConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
+	cfg.RebootPlan = DefaultRebootPlan()
 	if got := snapshot(t, target); !reflect.DeepEqual(got, cfg) {
 		t.Fatalf("restored: %+v", got)
 	}
@@ -77,39 +74,9 @@ func TestConfigMigration(t *testing.T) {
 	if history, err := target.PowerHistory(ctx, ""); err != nil || len(history) != 1 || !history[0].Started.Equal(now.Add(-2*time.Hour)) {
 		t.Fatalf("history: %+v, %v", history, err)
 	}
-	// 源设备已认领的重启时间仍可在目标设备正常执行.
-	if claimed, err := target.ClaimReboot(ctx, now.Add(time.Minute)); err != nil || !claimed {
-		t.Fatalf("target claim: %t, %v", claimed, err)
+	if got, err := target.LegacyRebootPlan(ctx); err != nil || got != nil {
+		t.Fatalf("unexpected pending plan: %+v, %v", got, err)
 	}
-}
-
-func TestConfigPlanTiming(t *testing.T) {
-	db := openStore(t, filepath.Join(t.TempDir(), "data", "test.db"))
-	ctx := t.Context()
-	now := time.Date(2026, 1, 5, 0, 30, 10, 0, time.FixedZone("CST", 8*3600))
-	db.now = func() time.Time { return now.UTC() }
-	cfg := snapshot(t, db)
-	cfg.RebootPlan = RebootPlan{true, "00:30", []int{2, 1}}
-	check := func(want bool) {
-		t.Helper()
-		if err := db.ImportConfig(ctx, cfg); err != nil {
-			t.Fatal(err)
-		}
-		if claimed, err := db.ClaimReboot(ctx, now); err != nil || claimed != want {
-			t.Fatalf("claim %t, %v, want %t", claimed, err, want)
-		}
-	}
-	check(false)
-	now = now.AddDate(0, 0, 1)
-	// 仅调整星期排序和会话设置时保留原计划生效时间.
-	cfg.RebootPlan.Days = []int{1, 2}
-	cfg.MaxSessions++
-	check(true)
-	// 修改计划后模拟时区回拨, 当地同一分钟的任务仍只执行一次.
-	cfg.RebootPlan.Days = []int{2}
-	now = now.Add(time.Hour).In(time.FixedZone("UTC+7", 7*3600))
-	db.now = func() time.Time { return now.Add(-time.Minute) }
-	check(false)
 }
 
 func TestConfigValidation(t *testing.T) {
@@ -148,7 +115,8 @@ func TestConfigValidation(t *testing.T) {
 
 func TestConfigImportRollback(t *testing.T) {
 	ctx := t.Context()
-	db := openStore(t, filepath.Join(t.TempDir(), "data", "test.db"))
+	pending := RebootPlan{true, "01:25", []int{3, 7}}
+	db := openStore(t, version4Database(t, pending))
 	if err := db.SetDeviceNote(ctx, "02:11:22:33:44:01", "原值"); err != nil {
 		t.Fatal(err)
 	}
@@ -170,10 +138,17 @@ func TestConfigImportRollback(t *testing.T) {
 	if got := snapshot(t, db); !reflect.DeepEqual(got, before) {
 		t.Fatalf("partial migration: %+v", got)
 	}
+	if got, err := db.LegacyRebootPlan(ctx); err != nil || !reflect.DeepEqual(got, &pending) {
+		t.Fatalf("pending plan changed on failed import: %+v, %v", got, err)
+	}
 	cfg.DeviceNotes = []DeviceNote{}
 	if err := db.ImportConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
+	if got, err := db.LegacyRebootPlan(ctx); err != nil || got != nil {
+		t.Fatalf("pending plan after successful import: %+v, %v", got, err)
+	}
+	cfg.RebootPlan = DefaultRebootPlan()
 	if got := snapshot(t, db); !reflect.DeepEqual(got, cfg) {
 		t.Fatalf("clear notes: %+v", got)
 	}
@@ -183,7 +158,7 @@ func TestConfigConsistentSnapshot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data", "test.db")
 	reader, writer := openStore(t, path), openStore(t, path)
 	a := snapshot(t, reader)
-	b := Config{60, 1, RebootPlan{true, "22:00", []int{7}}, []DeviceNote{{"02:11:22:33:44:55", "家用"}}}
+	b := Config{60, 1, DefaultRebootPlan(), []DeviceNote{{"02:11:22:33:44:55", "家用"}}}
 	ctx := t.Context()
 	finished := make(chan error, 1)
 	// 另一连接交替替换整套设置, 每份导出都应对应一次完整提交.

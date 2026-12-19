@@ -1,0 +1,59 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"capybara/internal/diagnostics"
+	"capybara/internal/openwrt"
+	"capybara/internal/store"
+)
+
+// 旧版数据库只参与一次交接. 已写入的 cron 条目优先, 避免恢复旧库时覆盖系统计划.
+func (a *api) AdoptSystemConfig(ctx context.Context) {
+	ctx = a.logs.Context(ctx)
+	if err := a.adoptRebootPlan(ctx); err != nil {
+		diagnostics.Error(ctx, "reboot.migrate", "failed", diagnostics.Reason("unavailable"))
+	}
+	// 现有限速规则沿用 UCI, 为旧部署补齐系统钩子. 两项迁移相互独立.
+	check, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	if err := a.router.RefreshDeviceLimits(check); err != nil {
+		diagnostics.Error(ctx, "devices.refresh", "failed", diagnostics.Reason("unavailable"))
+	}
+}
+
+func (a *api) adoptRebootPlan(ctx context.Context) error {
+	old, err := a.db.LegacyRebootPlan(ctx)
+	if err != nil || old == nil {
+		return err
+	}
+	if err := a.router.MigrateRebootPlan(ctx, *old); err != nil {
+		a.pendingPlan.Store(old)
+		return err
+	}
+	a.pendingPlan.Store(nil)
+	if err := a.db.ClearLegacyRebootPlan(ctx); err != nil {
+		return err
+	}
+	diagnostics.Info(ctx, "reboot.migrate", "success")
+	return nil
+}
+
+// 读取和导出使用同一份系统计划. 执行服务异常时仍可查看、恢复或关闭已有计划.
+func (a *api) readRebootPlan(ctx context.Context) (store.RebootPlan, string, error) {
+	plan, err := a.router.RebootPlan(ctx)
+	switch {
+	case errors.Is(err, openwrt.ErrCronMissing):
+		return plan, "missing", nil
+	case errors.Is(err, openwrt.ErrCronStopped):
+		return plan, "stopped", nil
+	case err != nil:
+		return store.RebootPlan{}, "", err
+	}
+	if old := a.pendingPlan.Load(); old != nil && !plan.Enabled {
+		return *old, "pending", nil
+	}
+	return plan, "", nil
+}

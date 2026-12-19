@@ -63,7 +63,7 @@ func (c *Client) readZones(ctx context.Context) (zoneState, error) {
 	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", zoneReadCode)
 	var data statusBuffer
 	cmd.Stdout = &data
-	if err := c.run(cmd); err != nil {
+	if err := c.runUCICommand(ctx, cmd); err != nil {
 		return zoneState{}, errUnavailable
 	}
 	var state zoneState
@@ -82,7 +82,7 @@ func (c *Client) applyZone(ctx context.Context, prev, next zoneSetting) error {
 	}
 	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", zoneWriteCode)
 	cmd.Stdin = bytes.NewReader(data)
-	if c.run(cmd) != nil || c.run(exec.CommandContext(ctx, "/etc/init.d/system", "reload")) != nil {
+	if c.runUCICommand(ctx, cmd) != nil || c.run(exec.CommandContext(ctx, "/etc/init.d/system", "reload")) != nil {
 		return errUnavailable
 	}
 	// 兼容精简镜像的 /etc/TZ 和安装 zoneinfo 后的 /tmp/localtime.
@@ -90,5 +90,6 @@ func (c *Client) applyZone(ctx context.Context, prev, next zoneSetting) error {
 	if err != nil || state.zoneSetting != next || !state.Active {
 		return errUnavailable
 	}
-	return nil
+	// crond 进程可能缓存本地时区. 时区更新和回滚时都让启用中的计划使用新规则.
+	return c.ReloadCronTimezone(ctx)
 }

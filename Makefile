@@ -11,7 +11,7 @@ guest := ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgen
 
 # 在 Go 编译时嵌入 Vite 产物.
 build: web
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o $(bin) .
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=$$VITE_CAPYBARA_VERSION" -o $(bin) .
 
 web: web/node_modules/.package-lock.json
 	npm --prefix web run build

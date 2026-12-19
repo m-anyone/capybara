@@ -73,10 +73,10 @@ func TestConfigBackupLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 首次导入更新三个系统设置, 重复导入同一个文件时跳过已生效的变更.
+	// 首次导入更新四个系统设置, 重复导入同一个文件时跳过已生效的变更.
 	for range 2 {
 		w = configRequest(h, c, "PUT", body, nil)
-		if w.Code != 204 || w.Body.Len() != 0 || r.writes != 3 || !reflect.DeepEqual(export(), next) {
+		if w.Code != 204 || w.Body.Len() != 0 || r.writes != 4 || !reflect.DeepEqual(export(), next) {
 			t.Fatalf("import: %d, writes=%d", w.Code, r.writes)
 		}
 	}
@@ -177,7 +177,7 @@ func TestConfigBackupStorageFailure(t *testing.T) {
 		t.Fatalf("unchanged config: %v, writes=%d", err, r.writes)
 	}
 	if err := h.restoreConfig(ctx, before, next); err == nil || errors.Is(err, errRollback) ||
-		r.hostname != before.Hostname || r.zone != before.Timezone || len(r.hosts) != 0 || r.writes != 6 {
+		r.hostname != before.Hostname || r.zone != before.Timezone || len(r.hosts) != 0 || r.writes != 8 || !reflect.DeepEqual(r.plan, before.App.RebootPlan) {
 		t.Fatalf("database failure: %v, writes=%d", err, r.writes)
 	}
 }

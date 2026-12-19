@@ -1,0 +1,153 @@
+package openwrt
+
+import (
+	"context"
+	"errors"
+
+	"capybara/internal/store"
+)
+
+var (
+	ErrCronConflict = errors.New("openwrt: conflicting reboot schedule")
+	ErrCronMissing  = errors.New("openwrt: cron service unavailable")
+	ErrCronStopped  = errors.New("openwrt: cron inactive or autostart disabled")
+	ErrCronRollback = errors.New("openwrt: failed to restore reboot schedule")
+	cronWrites      = make(chan struct{}, 1)
+)
+
+type cronManager struct {
+	client *Client
+	path   string
+}
+
+func (c *Client) RebootPlan(ctx context.Context) (store.RebootPlan, error) {
+	return (cronManager{c, RootCrontabPath}).read(ctx)
+}
+
+func (c *Client) SetRebootPlan(ctx context.Context, p store.RebootPlan) error {
+	return (cronManager{c, RootCrontabPath}).save(ctx, p, false)
+}
+
+// MigrateRebootPlan 仅在已有 SQLite 计划尚未交给 cron 时创建任务, 已有系统配置优先.
+func (c *Client) MigrateRebootPlan(ctx context.Context, p store.RebootPlan) error {
+	return (cronManager{c, RootCrontabPath}).save(ctx, p, true)
+}
+
+// 改变系统时区后, 已运行的 crond 需要重新读取本地时间规则.
+func (c *Client) ReloadCronTimezone(ctx context.Context) error {
+	return (cronManager{c, RootCrontabPath}).reloadTimezone(ctx)
+}
+
+func lockCron(ctx context.Context) (func(), error) {
+	select {
+	case cronWrites <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-cronWrites
+			return nil, err
+		}
+		return func() { <-cronWrites }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (m cronManager) load() (cronFile, cronSection, error) {
+	file, err := readCronFile(m.path)
+	if err != nil {
+		return cronFile{}, cronSection{}, err
+	}
+	section, err := parseCron(file.body)
+	return file, section, err
+}
+
+func (m cronManager) read(ctx context.Context) (store.RebootPlan, error) {
+	unlock, err := lockCron(ctx)
+	if err != nil {
+		return store.RebootPlan{}, err
+	}
+	defer unlock()
+	_, section, err := m.load()
+	if err != nil || !section.plan.Enabled {
+		return section.plan, err
+	}
+	// 故障时仍返回已保存计划, 供界面显示和重新启用.
+	state, err := m.state(ctx)
+	if err == nil && (!state.enabled || !state.running) {
+		err = ErrCronStopped
+	}
+	return section.plan, err
+}
+
+func (m cronManager) save(ctx context.Context, p store.RebootPlan, migrate bool) error {
+	if !p.Valid() {
+		return ErrCronConflict
+	}
+	unlock, err := lockCron(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	old, section, err := m.load()
+	if err != nil {
+		return err
+	}
+	if migrate && section.present() {
+		return nil
+	}
+	if !section.present() && !p.Enabled && p.Time == store.DefaultRebootPlan().Time && len(p.Days) == 7 {
+		return nil
+	}
+	next := cronFile{body: section.replace(old.body, p), exists: true}
+	if !section.plan.Enabled && !p.Enabled {
+		// 注释中的计划仅涉及文件, 让管理员决定其它 cron 任务的运行状态.
+		if old == next {
+			return nil
+		}
+		return replaceCronFile(m.path, old, next)
+	}
+	state, err := m.state(ctx)
+	if err != nil && (p.Enabled || !errors.Is(err, ErrCronMissing)) {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// 文件替换后, 即使客户端断线也要完成服务核验或回滚.
+	ctx = context.WithoutCancel(ctx)
+	if old != next {
+		if err := replaceCronFile(m.path, old, next); err != nil {
+			return err
+		}
+	}
+	if err := m.apply(ctx, state, p.Enabled, old != next); err != nil {
+		if old != next && replaceCronFile(m.path, next, old) != nil {
+			return ErrCronRollback
+		}
+		if !m.restore(ctx, state, old != next) {
+			return ErrCronRollback
+		}
+		return err
+	}
+	return nil
+}
+
+func (m cronManager) reloadTimezone(ctx context.Context) error {
+	unlock, err := lockCron(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	_, section, err := m.load()
+	// 只在明确识别出运行中的受管任务时重启 cron, 异常任务表由重启计划页处理.
+	if err != nil || !section.plan.Enabled {
+		return nil
+	}
+	state, err := m.state(ctx)
+	if errors.Is(err, ErrCronMissing) || (err == nil && !state.running) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return m.start(context.WithoutCancel(ctx), "restart")
+}

@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"slices"
 	"time"
+
+	"capybara/internal/diagnostics"
 )
 
 var errRollback = errors.New("configuration rollback failed")
@@ -25,10 +27,19 @@ func (a *api) restoreConfig(ctx context.Context, current, next backupConfig) (er
 		// 逆序还原已成功的步骤. 某一步失败时继续尝试其余恢复操作.
 		rollback, stop := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
 		defer stop()
+		if len(undo) == 0 {
+			return
+		}
+		start := time.Now()
 		for _, restore := range slices.Backward(undo) {
 			if restore(rollback) != nil {
 				err = errRollback
 			}
+		}
+		if errors.Is(err, errRollback) {
+			diagnostics.Error(rollback, "system.rollback", "failed", diagnostics.Elapsed(start))
+		} else {
+			diagnostics.Info(rollback, "system.rollback", "success", diagnostics.Elapsed(start))
 		}
 	}()
 	if !slices.Equal(current.Hosts, next.Hosts) {
@@ -49,8 +60,28 @@ func (a *api) restoreConfig(ctx context.Context, current, next backupConfig) (er
 		}
 		undo = append(undo, func(c context.Context) error { return a.router.SetTimezone(c, current.Timezone) })
 	}
-	if !reflect.DeepEqual(current.App, next.App) {
-		return a.db.ImportConfig(ctx, next.App)
+	pending := a.pendingPlan.Load() != nil
+	if pending || !reflect.DeepEqual(current.App.RebootPlan, next.App.RebootPlan) {
+		// 待迁移计划只是旧版期望值, 回滚需要以当前系统实际状态为准.
+		previous := current.App.RebootPlan
+		if pending {
+			previous, err = a.router.RebootPlan(ctx)
+			if err != nil {
+				return err
+			}
+		}
+		if err = a.router.SetRebootPlan(ctx, next.App.RebootPlan); err != nil {
+			return err
+		}
+		undo = append(undo, func(c context.Context) error { return a.router.SetRebootPlan(c, previous) })
+	}
+	// 只更改计划时跳过 SQLite, 避免重写所有设备备注.
+	current.App.RebootPlan = next.App.RebootPlan
+	if pending || !reflect.DeepEqual(current.App, next.App) {
+		if err = a.db.ImportConfig(ctx, next.App); err != nil {
+			return err
+		}
+		a.pendingPlan.Store(nil)
 	}
 	return nil
 }

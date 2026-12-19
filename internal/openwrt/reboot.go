@@ -24,7 +24,7 @@ func (c *Client) LocalTime(ctx context.Context) (time.Time, error) {
 	return local, nil
 }
 
-// 计划到期后通过 OpenWrt 的固定系统接口请求正常重启.
+// 立即重启通过 OpenWrt 的固定系统接口请求正常重启.
 func (c *Client) Reboot(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

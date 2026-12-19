@@ -32,9 +32,7 @@ func TestMigrateDevices(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := RebootPlan{Enabled: true, Time: "09:00", Days: []int{1}}
-	if err := old.SetRebootPlan(ctx, plan); err != nil {
-		t.Fatal(err)
-	}
+	seedLegacyPlan(t, raw, plan)
 	start := time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC)
 	if err := old.RecordShutdown(ctx, "a", start, start.Add(time.Hour)); err != nil {
 		t.Fatal(err)
@@ -45,7 +43,7 @@ func TestMigrateDevices(t *testing.T) {
 
 	db := openStore(t, path)
 	checkSession(t, db, token, key, true)
-	if got, err := db.RebootPlan(ctx); err != nil || !reflect.DeepEqual(got, plan) {
+	if got, err := db.LegacyRebootPlan(ctx); err != nil || !reflect.DeepEqual(got, &plan) {
 		t.Fatalf("plan: %v, %v", got, err)
 	}
 	if got, err := db.PowerHistory(ctx, "b"); err != nil || len(got) != 1 || !got[0].Started.Equal(start) {
