@@ -39,7 +39,7 @@ func connect(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	// 单连接串行写入. 命令行和服务进程共享文件时, 写事务在读配置前取得锁.
-	dsn := url.URL{Scheme: "file", Path: path, RawQuery: "_pragma=busy_timeout(3000)&_txlock=immediate"}
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: "_pragma=busy_timeout(3000)&_pragma=synchronous(FULL)&_txlock=immediate"}
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
 		return nil, err

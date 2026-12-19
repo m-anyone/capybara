@@ -30,7 +30,7 @@ func TestPowerLoss(t *testing.T) {
 			staged := filepath.Join(dir, downloadPrefix+"123")
 			tx := trial(staged, target, path)
 			trialFile(t, target, "v6")
-			trialFile(t, staged, "v7")
+			trialFile(t, staged, "v8")
 			if err := os.Chmod(staged, 0755); err != nil {
 				t.Fatal(err)
 			}
@@ -51,12 +51,12 @@ func TestPowerLoss(t *testing.T) {
 			switched := phase == "renamed" || phase == "synced" || phase == "committed"
 			oldOrNew := "v6"
 			if switched {
-				oldOrNew = "v7"
+				oldOrNew = "v8"
 			}
 			checkTrialFile(t, target, oldOrNew)
 			version := 6
 			if phase == "committed" {
-				version = 7
+				version = 8
 			}
 			checkUpgrade(t, path, version)
 
@@ -74,7 +74,7 @@ func TestPowerLoss(t *testing.T) {
 					t.Fatal(err)
 				}
 				db.Close()
-				version = 7
+				version = 8
 			}
 			if err := r.Finish(nil); err != nil {
 				t.Fatal(err)
@@ -151,7 +151,7 @@ func seedUpgrade(t *testing.T, path, snapshot string) {
 		t.Fatal(err)
 	}
 	defer raw.Close()
-	if _, err := raw.Exec("DROP TABLE traffic_resets; PRAGMA user_version=6"); err != nil {
+	if _, err := raw.Exec("DROP TABLE traffic_archive_days; DROP TABLE traffic_totals; DROP TABLE traffic_resets; PRAGMA user_version=6"); err != nil {
 		t.Fatal(err)
 	}
 	trialFile(t, snapshot, "")

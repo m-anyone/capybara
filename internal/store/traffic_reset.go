@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net"
+	"time"
 )
 
 // 重置基准属于本机的 nlbwmon 计数, 与可跨设备迁移的配置分别存储.
@@ -21,7 +22,8 @@ PRAGMA user_version = 7;
 `
 
 type TrafficReset struct {
-	At       int64 // 路由器确认重置时的 Unix 秒数. 零值表示使用完整统计周期.
+	At       int64  // 路由器确认重置时的 Unix 秒数. 零值表示使用完整统计周期.
+	Day      string // 重置周期在 nlbwmon 中的文件日期. 旧记录为空, 使用 At 推算周期.
 	Upload   uint64
 	Download uint64
 	Pending  bool // 实时计数恢复时再建立基准.
@@ -29,7 +31,18 @@ type TrafficReset struct {
 
 var errTrafficReset = errors.New("invalid device traffic reset")
 
-func validResetMAC(mac string) bool {
+func (r TrafficReset) valid() bool {
+	if r.At <= 0 {
+		return false
+	}
+	if r.Day == "" {
+		return true
+	}
+	_, err := time.Parse(time.DateOnly, r.Day)
+	return err == nil
+}
+
+func validTrafficMAC(mac string) bool {
 	addr, err := net.ParseMAC(mac)
 	return err == nil && len(addr) == 6 && addr[0]&1 == 0 && mac != "00:00:00:00:00:00" && addr.String() == mac
 }
@@ -38,25 +51,37 @@ func validResetMAC(mac string) bool {
 func trafficBytes(n uint64) []byte { return binary.BigEndian.AppendUint64(nil, n) }
 
 func (s *Store) SetTrafficReset(ctx context.Context, mac string, reset TrafficReset) error {
-	if !validResetMAC(mac) || reset.At <= 0 {
+	if !validTrafficMAC(mac) || !reset.valid() {
 		return errTrafficReset
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO traffic_resets(mac,reset_at,upload,download,pending) VALUES(?,?,?,?,?)
-		ON CONFLICT(mac) DO UPDATE SET reset_at=excluded.reset_at, upload=excluded.upload,
-		download=excluded.download, pending=excluded.pending`,
-		mac, reset.At, trafficBytes(reset.Upload), trafficBytes(reset.Download), reset.Pending)
-	return err
+	// 和每日归档串行提交, 使重置前已归档和仍待归档的计数都遵循同一个重置时间.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "DELETE FROM traffic_totals WHERE mac=?", mac); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO traffic_resets(mac,reset_at,reset_day,upload,download,pending) VALUES(?,?,?,?,?,?)
+		ON CONFLICT(mac) DO UPDATE SET reset_at=excluded.reset_at, reset_day=excluded.reset_day,
+		upload=excluded.upload, download=excluded.download, pending=excluded.pending`,
+		mac, reset.At, reset.Day, trafficBytes(reset.Upload), trafficBytes(reset.Download), reset.Pending)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // 恢复采样时原子比对全部旧值, 保护用户在查询期间发起的新重置.
 func (s *Store) CompareAndSwapTrafficReset(ctx context.Context, mac string, before, after TrafficReset) (bool, error) {
-	if !validResetMAC(mac) || before.At <= 0 || after.At <= 0 {
+	if !validTrafficMAC(mac) || !before.valid() || !after.valid() {
 		return false, errTrafficReset
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE traffic_resets SET reset_at=?, upload=?, download=?, pending=?
-		WHERE mac=? AND reset_at=? AND upload=? AND download=? AND pending=?`,
-		after.At, trafficBytes(after.Upload), trafficBytes(after.Download), after.Pending,
-		mac, before.At, trafficBytes(before.Upload), trafficBytes(before.Download), before.Pending)
+	result, err := s.db.ExecContext(ctx, `UPDATE traffic_resets SET reset_at=?, reset_day=?, upload=?, download=?, pending=?
+		WHERE mac=? AND reset_at=? AND reset_day=? AND upload=? AND download=? AND pending=?`,
+		after.At, after.Day, trafficBytes(after.Upload), trafficBytes(after.Download), after.Pending,
+		mac, before.At, before.Day, trafficBytes(before.Upload), trafficBytes(before.Download), before.Pending)
 	if err != nil {
 		return false, err
 	}
@@ -64,16 +89,16 @@ func (s *Store) CompareAndSwapTrafficReset(ctx context.Context, mac string, befo
 	return n == 1, err
 }
 
-const selectTrafficResets = "SELECT mac,reset_at,upload,download,pending FROM traffic_resets"
+const selectTrafficResets = "SELECT mac,reset_at,reset_day,upload,download,pending FROM traffic_resets"
 
 func scanTrafficReset(row interface{ Scan(...any) error }) (string, TrafficReset, error) {
 	var mac string
 	var reset TrafficReset
 	var upload, download []byte
-	if err := row.Scan(&mac, &reset.At, &upload, &download, &reset.Pending); err != nil {
+	if err := row.Scan(&mac, &reset.At, &reset.Day, &upload, &download, &reset.Pending); err != nil {
 		return "", TrafficReset{}, err
 	}
-	if !validResetMAC(mac) || reset.At <= 0 || len(upload) != 8 || len(download) != 8 {
+	if !validTrafficMAC(mac) || !reset.valid() || len(upload) != 8 || len(download) != 8 {
 		return "", TrafficReset{}, errTrafficReset
 	}
 	reset.Upload = binary.BigEndian.Uint64(upload)
@@ -82,10 +107,14 @@ func scanTrafficReset(row interface{ Scan(...any) error }) (string, TrafficReset
 }
 
 func (s *Store) TrafficReset(ctx context.Context, mac string) (TrafficReset, error) {
-	if !validResetMAC(mac) {
+	return trafficReset(ctx, s.db, mac)
+}
+
+func trafficReset(ctx context.Context, q queryer, mac string) (TrafficReset, error) {
+	if !validTrafficMAC(mac) {
 		return TrafficReset{}, errTrafficReset
 	}
-	_, reset, err := scanTrafficReset(s.db.QueryRowContext(ctx, selectTrafficResets+" WHERE mac=?", mac))
+	_, reset, err := scanTrafficReset(q.QueryRowContext(ctx, selectTrafficResets+" WHERE mac=?", mac))
 	if errors.Is(err, sql.ErrNoRows) {
 		return TrafficReset{}, nil
 	}
