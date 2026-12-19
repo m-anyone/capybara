@@ -53,7 +53,8 @@ export function WiFiDialog({ api, action, config, onClose, onSave }: Props) {
       onSave(result);
       onClose();
     } catch (cause) {
-      setConflict(!!network && cause instanceof SessionError && cause.status === 409);
+      // 等待恢复时, 弹窗中的原权限和热点标识也可能已经过期.
+      setConflict(!!network && cause instanceof SessionError && (cause.status === 409 || cause.status === 424));
       setError(message(cause));
       setBusy(false);
     }

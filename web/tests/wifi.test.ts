@@ -187,7 +187,7 @@ test("综合编辑通过一次同源 PATCH 发送变化字段, 权限携带原�
       internet: true, lan: false, admin: false, expectedAccess: { gateway: "", internet: true, lan: false, admin: false },
     } } },
   ]);
-  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [60_000, 60_000, 60_000]);
+  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [90_000, 90_000, 90_000]);
 });
 
 test("综合编辑按最终名称和频段查重, 按认证类型保护密码和加密套件", () => {
@@ -251,7 +251,7 @@ test("同源 PUT 携带弹窗打开时的权限和网关, 支持旧共享网络�
       }
     }
   }
-  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), Array(8).fill(60_000));
+  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), Array(8).fill(90_000));
 });
 
 test("双频新增发送有序 radio 数组, PATCH 只提交原网络标识和目标无线设备", async t => {
@@ -383,7 +383,7 @@ test("WiFi 接口处理会话过期和配置冲突, 使用本地错误提示", a
   assert.equal(await setWiFiEnabled(ref, false), null);
   assert.equal(await setWiFiAccess(network, true, false, false), null);
   assert.equal(await setWiFiBands(ref, ["radio1"]), null);
-  for (const [status, reason] of [[400, /配置无效/], [409, /同名网络.*无线设备状态.*局域网配置/], [422, /独立网段/], [500, /回滚失败/], [503, /暂时失败/]] as const) {
+  for (const [status, reason] of [[400, /配置无效/], [409, /同名网络.*无线设备状态.*局域网配置/], [422, /独立网段/], [424, /等待恢复.*自动重试/], [500, /回滚失败/], [503, /暂时失败/]] as const) {
     api.mock.mockImplementation(() => new Response("internal detail", { status }));
     await assert.rejects(addWiFi(input), err => err instanceof SessionError && err.status === status
       && reason.test(message(err)) && !message(err).includes("internal detail"));

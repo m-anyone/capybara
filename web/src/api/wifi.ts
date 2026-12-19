@@ -144,7 +144,7 @@ export async function updateWiFi(network: WiFiNetwork, update: WiFiUpdate): Prom
   if (typeof fields === "string" || !Object.keys(fields).length) throw new SessionError(400, "wifi");
   const access = fields.access && { ...fields.access, expectedAccess: expectedAccess(network) };
   const body = { ...reference(network), update: { ...fields, access } };
-  return readWiFi(await request(endpoint, "PATCH", body, AbortSignal.timeout(60_000)));
+  return readWiFi(await request(endpoint, "PATCH", body, AbortSignal.timeout(90_000)));
 }
 
 export async function setWiFiAccess(
@@ -156,7 +156,7 @@ export async function setWiFiAccess(
   if (!validAccess({ internet, lan, admin }) || !validAccess(before)
     || (before.gateway && !validGateway(before.gateway))) throw new SessionError(400, "wifi");
   const body = { ...ref, internet, lan, admin, expectedAccess: before };
-  return readWiFi(await request(endpoint, "PUT", body, AbortSignal.timeout(60_000)));
+  return readWiFi(await request(endpoint, "PUT", body, AbortSignal.timeout(90_000)));
 }
 
 // 单独提交目标启用状态, 保留路由器上的频段和访问权限.

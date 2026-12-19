@@ -117,6 +117,7 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     400: "WiFi 配置无效, 请检查后重试",
     409: "WiFi 配置冲突, 请检查同名网络, 无线设备状态或局域网配置",
     422: "有 WiFi 仍与有线 LAN 共用网段, 请先为这些 WiFi 启用独立网段",
+    424: "WiFi 编辑等待恢复, 系统将自动重试. 请稍后刷新并查看 WiFi 日志",
     500: "WiFi 配置回滚失败, 请通过有线 LAN 在 LuCI 中核对无线和防火墙设置",
     503: "WiFi 操作暂时失败, 请稍后重试",
   },
