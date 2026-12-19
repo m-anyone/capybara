@@ -21,10 +21,11 @@ var actions = map[string]string{
 	"hosts.list": "读取自定义 Host", "hosts.save": "保存自定义 Host", "hosts.reload": "重载 DNS", "hosts.rollback": "回滚 Host 配置",
 	"traffic.read": "读取流量统计", "traffic.status": "查询流量服务状态", "traffic.setup": "安装并启用流量服务",
 	"traffic.install": "安装 nlbwmon", "traffic.update": "更新软件包索引", "traffic.configure": "配置 nlbwmon", "traffic.enable": "设置 nlbwmon 自启", "traffic.start": "启动 nlbwmon",
-	"reboot.manual": "请求立即重启", "reboot.save": "保存重启计划", "reboot.read": "读取重启计划", "reboot.history": "读取开关机记录", "reboot.migrate": "迁移重启计划到 cron", "reboot.scheduled": "执行定时重启", "reboot.check": "检查重启计划",
+	"reboot.manual": "请求立即重启", "reboot.save": "保存重启计划", "reboot.read": "读取重启计划", "reboot.history": "读取开关机记录", "reboot.migrate": "迁移重启计划到 cron", "reboot.scheduled": "定时重启", "reboot.check": "检查重启计划",
 	"http.request": "处理接口请求", "http.panic": "处理异常请求", "speed.test": "局域网测速",
 }
 var results = map[string]string{
+	"skipped": "已跳过",
 	"started": "已开始", "success": "成功", "failed": "失败", "retry": "等待重试", "recovered": "已恢复", "rejected": "被拒绝", "slow": "耗时较长", "suppressed": "重复异常已合并",
 }
 var reasons = map[string]string{

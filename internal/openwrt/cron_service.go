@@ -33,8 +33,13 @@ func (m cronManager) check(ctx context.Context, action string) (bool, error) {
 	return false, errUnavailable
 }
 
-func (m cronManager) state(ctx context.Context) (cronState, error) {
-	for _, path := range []string{cronService, "/usr/sbin/crond", "/sbin/reboot"} {
+func (m cronManager) state(ctx context.Context, requireCommand bool) (cronState, error) {
+	// 停用和回滚只依赖 cron 本身, 让缺少命令依赖的设备也能撤销运行中的任务.
+	paths := []string{cronService, "/usr/sbin/crond"}
+	if requireCommand {
+		paths = append(paths, "/sbin/reboot", "/usr/bin/ucode", "/usr/bin/logger", "/bin/date")
+	}
+	for _, path := range paths {
 		f, err := m.client.stat(path)
 		if err != nil || !f.Mode().IsRegular() || f.Mode().Perm()&0111 == 0 {
 			return cronState{}, ErrCronMissing
@@ -91,7 +96,7 @@ func (m cronManager) apply(ctx context.Context, state cronState, enabled, change
 }
 
 func (m cronManager) restore(ctx context.Context, old cronState, changed bool) bool {
-	state, err := m.state(ctx)
+	state, err := m.state(ctx, false)
 	if err != nil {
 		return false
 	}

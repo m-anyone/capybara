@@ -84,6 +84,7 @@ func repack(raw *io.LimitedReader, dst *tar.Writer, root string, files []string,
 	reader := tar.NewReader(raw)
 	seen := make(map[string]bool)
 	var offset int64
+	remaining := int64(MaxBytes - 1024) // 预留 tar 结尾的两个空块.
 	count := 0
 	for {
 		h, err := reader.Next()
@@ -116,8 +117,8 @@ func repack(raw *io.LimitedReader, dst *tar.Writer, root string, files []string,
 			continue
 		}
 		path := "/" + h.Name
-		newCrontab := !exporting && !allowed[h.Name] && path == openwrt.RootCrontabPath
-		if !newCrontab && !allowed[h.Name] {
+		restoreCron := !exporting && path == openwrt.RootCrontabPath
+		if !restoreCron && !allowed[h.Name] {
 			if !exporting {
 				return 0, ErrIncompatible
 			}
@@ -128,29 +129,23 @@ func repack(raw *io.LimitedReader, dst *tar.Writer, root string, files []string,
 			return 0, err
 		}
 		header := &tar.Header{Name: h.Name, Mode: mode, Size: h.Size, ModTime: h.ModTime, Typeflag: tar.TypeReg, Format: tar.FormatUSTAR}
+		var body io.Reader = reader
+		if restoreCron || managedAsset(path) {
+			data, err := systemTask(reader, path, h.Size, !allowed[h.Name])
+			if err != nil {
+				return 0, err
+			}
+			body, header.Size = bytes.NewReader(data), int64(len(data))
+		}
+		// 升级后的 cron 命令可能占用额外的 tar 块. 按实际写入的头部、内容和填充单独限长.
+		remaining -= 512 + (header.Size+511)/512*512
+		if remaining < 0 {
+			return 0, ErrTooLarge
+		}
 		if err := dst.WriteHeader(header); err != nil {
 			return 0, ErrInvalid
 		}
-		if newCrontab || managedAsset(path) {
-			// 新增的系统执行入口只接受内置脚本或受管计划, 限制特例到指定文件和内容.
-			if h.Size > 128<<10 {
-				return 0, ErrInvalid
-			}
-			data, err := io.ReadAll(reader)
-			if err != nil || int64(len(data)) != h.Size {
-				return 0, ErrInvalid
-			}
-			if newCrontab {
-				if !openwrt.ValidManagedCrontab(data) {
-					return 0, ErrIncompatible
-				}
-			} else if !openwrt.ValidLimitAsset(path, data) && !openwrt.ValidAccessAsset(path, data) {
-				return 0, ErrInvalid
-			}
-			if _, err := dst.Write(data); err != nil {
-				return 0, ErrInvalid
-			}
-		} else if _, err := io.CopyN(dst, reader, h.Size); err != nil {
+		if _, err := io.CopyN(dst, body, header.Size); err != nil {
 			return 0, ErrInvalid
 		}
 		count++

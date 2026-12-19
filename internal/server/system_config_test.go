@@ -119,6 +119,7 @@ func TestSystemPlanIsSourceOfTruth(t *testing.T) {
 		code  int
 	}{
 		{openwrt.ErrCronStopped, "stopped", http.StatusServiceUnavailable},
+		{openwrt.ErrCronPending, "pending", http.StatusServiceUnavailable},
 		{openwrt.ErrCronMissing, "missing", http.StatusFailedDependency},
 		{openwrt.ErrCronConflict, "", http.StatusConflict},
 		{openwrt.ErrCronRollback, "", http.StatusInternalServerError},

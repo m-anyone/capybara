@@ -86,7 +86,7 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
   reboot: {
     400: "重启计划无效",
     409: "重启计划有冲突, 请检查 /etc/crontabs/root 中的卡皮巴拉任务",
-    424: "当前固件缺少 BusyBox crond, 请使用支持 cron 的 OpenWrt 固件",
+    424: "重启计划缺少系统组件, 请检查 cron 服务及 BusyBox crond, ucode, logger, date 和 reboot 命令",
     500: "重启计划回滚失败, 请核对 /etc/crontabs/root 和 cron 服务状态",
     502: "重启计划响应格式异常, 请重新加载",
     503: "OpenWrt 重启计划操作失败, 请稍后重试",

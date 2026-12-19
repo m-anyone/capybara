@@ -26,8 +26,12 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 
 func (a *api) adoptRebootPlan(ctx context.Context) error {
 	old, err := a.db.LegacyRebootPlan(ctx)
-	if err != nil || old == nil {
+	if err != nil {
 		return err
+	}
+	if old == nil {
+		// 已升级过 SQLite 的设备也可能仍在直接执行旧版 cron 重启命令.
+		return a.router.MigrateRebootPlan(ctx, store.DefaultRebootPlan())
 	}
 	if err := a.router.MigrateRebootPlan(ctx, *old); err != nil {
 		a.pendingPlan.Store(old)
@@ -45,6 +49,8 @@ func (a *api) adoptRebootPlan(ctx context.Context) error {
 func (a *api) readRebootPlan(ctx context.Context) (store.RebootPlan, string, error) {
 	plan, err := a.router.RebootPlan(ctx)
 	switch {
+	case errors.Is(err, openwrt.ErrCronPending):
+		return plan, "pending", nil
 	case errors.Is(err, openwrt.ErrCronMissing):
 		return plan, "missing", nil
 	case errors.Is(err, openwrt.ErrCronStopped):

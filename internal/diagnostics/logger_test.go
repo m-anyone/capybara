@@ -12,6 +12,15 @@ import (
 
 const procd = "Sat Dec 19 06:04:33 2026 daemon.info capybara[614]: "
 
+func TestCronBusyLog(t *testing.T) {
+	// BusyBox logger 使用 user.info 标签, 事件本身按 WARN 在日志页显示.
+	line := `Sat Dec 19 22:50:26 2026 user.info capybara[20529]: { "time": "2026-12-19T14:50:26+00:00", "level": "WARN", "module": "reboot", "action": "reboot.scheduled", "result": "skipped", "reason": "busy" }`
+	entry, ok := parseLine([]byte(line))
+	if !ok || entry.Level != "WARN" || entry.Message != "定时重启已跳过, 系统忙" {
+		t.Fatal("missing scheduled reboot log", entry)
+	}
+}
+
 func TestDebugLifetime(t *testing.T) {
 	var out, errs bytes.Buffer
 	s := New(&out, &errs)

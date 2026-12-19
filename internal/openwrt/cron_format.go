@@ -11,16 +11,19 @@ import (
 )
 
 const (
-	cronBegin = "# BEGIN capybara-reboot-v1"
-	cronEnd   = "# END capybara-reboot-v1"
+	cronBegin         = "# BEGIN capybara-reboot-v2"
+	cronEnd           = "# END capybara-reboot-v2"
+	legacyCronBegin   = "# BEGIN capybara-reboot-v1"
+	legacyCronEnd     = "# END capybara-reboot-v1"
+	legacyCronCommand = "/sbin/reboot"
 )
 
-// 仅接管一行固定命令. 停用时将这行注释掉, 时间和星期仍可从系统读取.
-var cronEntry = regexp.MustCompile(`^(# )?([0-9]{1,2})[ \t]+([0-9]{1,2})[ \t]+\*[ \t]+\*[ \t]+(\*|[0-6](,[0-6]){0,6})[ \t]+/sbin/reboot$`)
+// 解析时间字段后逐字核对对应版本的命令. 停用时用注释保留时间和星期.
+var cronEntry = regexp.MustCompile(`^(# )?([0-9]{1,2})[ \t]+([0-9]{1,2})[ \t]+\*[ \t]+\*[ \t]+(\*|[0-6](,[0-6]){0,6})[ \t]+`)
 
-func parseCronEntry(line string) (store.RebootPlan, error) {
+func parseCronEntry(line, command string) (store.RebootPlan, error) {
 	m := cronEntry.FindStringSubmatch(line)
-	if m == nil {
+	if m == nil || line[len(m[0]):] != command {
 		return store.RebootPlan{}, ErrCronConflict
 	}
 	minute, _ := strconv.Atoi(m[2])
@@ -60,12 +63,13 @@ func cronBlock(p store.RebootPlan) string {
 	if !p.Enabled {
 		prefix = "# "
 	}
-	return fmt.Sprintf("%s\n%s%d %d * * %s /sbin/reboot\n%s\n", cronBegin, prefix, minute, hour, days, cronEnd)
+	return fmt.Sprintf("%s\n%s%d %d * * %s %s\n%s\n", cronBegin, prefix, minute, hour, days, scheduledCommand, cronEnd)
 }
 
 type cronSection struct {
 	plan       store.RebootPlan
 	start, end int
+	legacy     bool
 }
 
 func (s cronSection) present() bool { return s.end > 0 }
@@ -73,23 +77,27 @@ func (s cronSection) present() bool { return s.end > 0 }
 // 记录原文件的字节范围, 只替换完整且唯一的受管段. 边界损坏或段内出现其它任务时保留现场.
 func parseCron(body string) (cronSection, error) {
 	s := cronSection{plan: store.DefaultRebootPlan()}
+	command, end := scheduledCommand, cronEnd
 	offset, step := 0, 0
 	for raw := range strings.SplitAfterSeq(body, "\n") {
 		line := strings.Trim(raw, " \t\r\n")
 		switch {
 		case step == 1:
 			var err error
-			s.plan, err = parseCronEntry(line)
+			s.plan, err = parseCronEntry(line, command)
 			if err != nil {
 				return cronSection{}, err
 			}
 			step = 2
 		case step == 2:
-			if line != cronEnd {
+			if line != end {
 				return cronSection{}, ErrCronConflict
 			}
 			s.end, step = offset+len(raw), 0
-		case line == cronBegin && !s.present():
+		case (line == cronBegin || line == legacyCronBegin) && !s.present():
+			if line == legacyCronBegin {
+				s.legacy, command, end = true, legacyCronCommand, legacyCronEnd
+			}
 			s.start, step = offset, 1
 		case strings.HasPrefix(line, "# BEGIN capybara-reboot") || strings.HasPrefix(line, "# END capybara-reboot"):
 			return cronSection{}, ErrCronConflict
@@ -112,9 +120,31 @@ func (s cronSection) replace(body string, p store.RebootPlan) string {
 	return body + cronBlock(p)
 }
 
+// 升级范围限定在已验证的完整旧任务段, 保留原时间、星期、制表符和启停标记.
+func (s cronSection) upgrade(body string) string {
+	if !s.legacy {
+		return body
+	}
+	upgrade := strings.NewReplacer(legacyCronBegin, cronBegin, legacyCronEnd, cronEnd, legacyCronCommand, scheduledCommand)
+	return body[:s.start] + upgrade.Replace(body[s.start:s.end]) + body[s.end:]
+}
+
+// UpgradeManagedCrontab 将旧备份中的受管计划转换为当前命令, 其它任务原样保留.
+func UpgradeManagedCrontab(data []byte) ([]byte, error) {
+	body := string(data)
+	section, err := parseCron(body)
+	if err != nil {
+		return nil, err
+	}
+	if !section.legacy {
+		return data, nil
+	}
+	return []byte(section.upgrade(body)), nil
+}
+
 // 新装路由器可能没有 root 任务表. 此时只接受卡皮巴拉生成的单个标准任务段.
 func ValidManagedCrontab(data []byte) bool {
 	body := string(data)
 	section, err := parseCron(body)
-	return err == nil && section.present() && body == cronBlock(section.plan)
+	return err == nil && section.present() && section.upgrade(body) == cronBlock(section.plan)
 }

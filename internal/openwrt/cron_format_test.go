@@ -26,11 +26,11 @@ func TestCronDays(t *testing.T) {
 		}
 	}
 	p := store.RebootPlan{Enabled: true, Time: "01:08", Days: []int{7, 1}}
-	if got := cronBlock(p); got != cronBegin+"\n8 1 * * 1,0 /sbin/reboot\n"+cronEnd+"\n" {
+	if got := cronBlock(p); got != cronBegin+"\n8 1 * * 1,0 "+scheduledCommand+"\n"+cronEnd+"\n" {
 		t.Fatal("unexpected Sunday task", got)
 	}
 	p = store.DefaultRebootPlan()
-	if got := cronBlock(p); got != cronBegin+"\n# 0 4 * * * /sbin/reboot\n"+cronEnd+"\n" {
+	if got := cronBlock(p); got != cronBegin+"\n# 0 4 * * * "+scheduledCommand+"\n"+cronEnd+"\n" {
 		t.Fatal("unexpected default task", got)
 	}
 }
@@ -43,7 +43,7 @@ func TestCronManagedSection(t *testing.T) {
 		block + block, cronBegin, cronEnd, strings.TrimSuffix(block, cronEnd+"\n"),
 		strings.ReplaceAll(block, "/sbin/reboot", "/sbin/reboot now"),
 		strings.ReplaceAll(block, cronEnd, "extra\n"+cronEnd),
-		strings.ReplaceAll(block, "v1", "v2"),
+		strings.ReplaceAll(block, "v2", "v3"),
 		strings.ReplaceAll(block, "0 4", "60 4"),
 		strings.ReplaceAll(block, "0 4", "0 24"),
 		strings.ReplaceAll(block, "* * *", "* * 0,0"),
