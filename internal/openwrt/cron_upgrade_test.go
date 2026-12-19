@@ -12,20 +12,18 @@ import (
 
 const legacySchedule = "# BEGIN capybara-reboot-v1\n9 23 * * 3,0 /sbin/reboot\n# END capybara-reboot-v1\n"
 
-func TestCronUpgradeBackup(t *testing.T) {
+func TestCronUpgradeManagedSection(t *testing.T) {
 	p := store.RebootPlan{Enabled: true, Time: "23:09", Days: []int{3, 7}}
 	current := cronBlock(p)
 	other := "1 2 * * * /sbin/reboot\r\n"
 	for _, valid := range []string{legacySchedule, current} {
-		if !ValidManagedCrontab([]byte(valid)) || ValidManagedCrontab([]byte(valid+other)) {
-			t.Fatal("expected a single canonical managed block")
-		}
-		got, err := UpgradeManagedCrontab([]byte(other + valid + other))
-		if err != nil || string(got) != other+current+other {
+		body := other + valid + other
+		section, err := parseCron(body)
+		if err != nil || section.upgrade(body) != other+current+other {
 			t.Fatal("upgrade changed unrelated tasks", err)
 		}
 	}
-	if got, err := UpgradeManagedCrontab([]byte(other)); err != nil || string(got) != other {
+	if section, err := parseCron(other); err != nil || section.upgrade(other) != other {
 		t.Fatal("unexpected change to unmanaged crontab", err)
 	}
 	for _, invalid := range []string{
@@ -35,7 +33,7 @@ func TestCronUpgradeBackup(t *testing.T) {
 		strings.Replace(legacySchedule, legacyCronCommand, legacyCronCommand+" now", 1),
 		strings.Replace(current, scheduledCommand, scheduledCommand+"; echo changed", 1),
 	} {
-		if _, err := UpgradeManagedCrontab([]byte(invalid)); err != ErrCronConflict || ValidManagedCrontab([]byte(invalid)) {
+		if _, err := parseCron(invalid); err != ErrCronConflict {
 			t.Fatal("accepted conflicting or altered schedule")
 		}
 	}

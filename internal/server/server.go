@@ -17,10 +17,6 @@ import (
 
 type router interface {
 	traffic.Source
-	FirmwareIdentity(context.Context) (openwrt.FirmwareIdentity, error)
-	BackupFiles(context.Context) ([]string, error)
-	BackupOpenWrt(context.Context) ([]byte, error)
-	RestoreOpenWrt(context.Context, []byte) error
 	SetupTraffic(context.Context) error
 	Authenticate(context.Context, string) ([32]byte, error)
 	AccountVersion() ([32]byte, error)
@@ -104,8 +100,7 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/traffic-setup", origin.Handler(http.HandlerFunc(a.trafficSetup)))
 	mux.Handle(sessionPath+"/settings", origin.Handler(http.HandlerFunc(a.settings)))
 	mux.Handle(sessionPath+"/update", origin.Handler(http.HandlerFunc(a.serviceUpdate)))
-	mux.Handle(sessionPath+"/config", origin.Handler(a.transfer(false)))
-	mux.Handle(sessionPath+"/openwrt-backup", origin.Handler(a.transfer(true)))
+	mux.Handle(sessionPath+"/config", origin.Handler(http.HandlerFunc(a.configTransfer)))
 	mux.HandleFunc("/api/", http.NotFound)
 	files := http.FileServerFS(web)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

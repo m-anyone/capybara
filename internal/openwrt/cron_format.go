@@ -128,23 +128,3 @@ func (s cronSection) upgrade(body string) string {
 	upgrade := strings.NewReplacer(legacyCronBegin, cronBegin, legacyCronEnd, cronEnd, legacyCronCommand, scheduledCommand)
 	return body[:s.start] + upgrade.Replace(body[s.start:s.end]) + body[s.end:]
 }
-
-// UpgradeManagedCrontab 将旧备份中的受管计划转换为当前命令, 其它任务原样保留.
-func UpgradeManagedCrontab(data []byte) ([]byte, error) {
-	body := string(data)
-	section, err := parseCron(body)
-	if err != nil {
-		return nil, err
-	}
-	if !section.legacy {
-		return data, nil
-	}
-	return []byte(section.upgrade(body)), nil
-}
-
-// 新装路由器可能没有 root 任务表. 此时只接受卡皮巴拉生成的单个标准任务段.
-func ValidManagedCrontab(data []byte) bool {
-	body := string(data)
-	section, err := parseCron(body)
-	return err == nil && section.present() && section.upgrade(body) == cronBlock(section.plan)
-}

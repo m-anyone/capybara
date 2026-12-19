@@ -17,7 +17,7 @@ type auditResponse struct {
 	onFailure func()
 }
 
-// 保留测速和备份处理使用的 ResponseController 超时设置. 只跟踪状态码和归档大小.
+// 保留测速和配置迁移的 ResponseController 超时设置, 记录状态码和配置文件大小.
 func (w *auditResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 func (w *auditResponse) WriteHeader(code int) {
 	if w.status == 0 && code >= 200 {
@@ -35,7 +35,7 @@ func (w *auditResponse) Write(data []byte) (int, error) {
 	}
 	return w.ResponseWriter.Write(data)
 }
-func setArchiveSize(w http.ResponseWriter, size int) {
+func setConfigSize(w http.ResponseWriter, size int) {
 	if event, ok := w.(*auditResponse); ok {
 		event.size = int64(size)
 	}
@@ -78,7 +78,7 @@ func (a *api) record(ctx context.Context, r *http.Request, event *auditResponse,
 	if ctx.Err() == context.Canceled && r.Method == http.MethodGet {
 		return
 	}
-	read := r.Method == http.MethodGet && action != "system.export" && action != "system.native_export"
+	read := r.Method == http.MethodGet && action != "system.export"
 	poll := read || action == "speed.test"
 	attrs := []slog.Attr{slog.Int("status", status), diagnostics.Elapsed(start)}
 	if event.size > 0 {

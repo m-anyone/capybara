@@ -91,6 +91,30 @@ func TestConfigBackupLifecycle(t *testing.T) {
 	}
 }
 
+func TestConfigTransferRoutes(t *testing.T) {
+	r := &fakeRouter{zone: "UTC"}
+	h := newHandler(t, r)
+	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+	// 模拟已登录的旧版页面. 原生归档请求应走普通 404, JSON 接口只接收应用配置.
+	archive := func(header http.Header) {
+		header.Set("Origin", "http://example.com")
+		header.Set("X-Capybara-Request", "1")
+		header.Set("X-Capybara-Confirm", "restore-openwrt")
+		header.Set("Content-Type", "application/gzip")
+	}
+	for _, method := range []string{"GET", "POST", "PUT"} {
+		w := settingRequest(h, c, sessionPath+"/openwrt-backup", method, "", archive)
+		if w.Code != http.StatusNotFound || w.Header().Get("Content-Disposition") != "" {
+			t.Fatalf("%s obsolete route: %d", method, w.Code)
+		}
+	}
+	for _, method := range []string{"POST", "PUT"} {
+		if w := configRequest(h, c, method, backupV1, archive); w.Code != http.StatusUnsupportedMediaType || r.writes != 0 {
+			t.Fatalf("%s archive: %d, writes=%d", method, w.Code, r.writes)
+		}
+	}
+}
+
 func TestConfigBackupErrors(t *testing.T) {
 	r := &fakeRouter{zone: "UTC"}
 	h := newHandler(t, r)

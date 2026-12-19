@@ -40,7 +40,7 @@
 
 在 "连接设备" 中展开一台设备, 选择 "设置限速". 上传和下载分别填写 Mbps, 支持三位小数, 0 或留空表示该方向不限速. 点击 "取消限速" 清除两项设置.
 
-按 MAC 在 `/etc/config/capybara` 保存最多 256 条 UCI 限速设置, 随 OpenWrt 配置包迁移. 使用 [nftables 的 netdev 钩子](https://netfilter.org/projects/nftables/manpage.html#lbAF) 在内网逻辑接口上对 IPv4 和 IPv6 合并限速, 单独维护 `netdev capybara_limits` 表. 第一次配置限速时, 卡皮巴拉会在 `/etc/config/firewall` 中登记受管的 fw4 脚本. 接口事件和防火墙共用 `/etc/hotplug.d/iface/95-capybara-limits`. OpenWrt 在开机, 防火墙重载和网络接口变化时按 UCI 重新计算内网接口及限速规则. 脚本使用系统自带的 ucode, ubus 和 nft, 卡皮巴拉停止后仍可独立运行.
+按 MAC 在 `/etc/config/capybara` 保存最多 256 条 UCI 限速设置. 使用 [nftables 的 netdev 钩子](https://netfilter.org/projects/nftables/manpage.html#lbAF) 在内网逻辑接口上对 IPv4 和 IPv6 合并限速, 单独维护 `netdev capybara_limits` 表. 第一次配置限速时, 卡皮巴拉会在 `/etc/config/firewall` 中登记受管的 fw4 脚本. 接口事件和防火墙共用 `/etc/hotplug.d/iface/95-capybara-limits`. OpenWrt 在开机, 防火墙重载和网络接口变化时按 UCI 重新计算内网接口及限速规则. 脚本使用系统自带的 ucode, ubus 和 nft, 卡皮巴拉停止后仍可独立运行.
 
 首次升级会为既有限速配置补齐这些系统入口. 清除最后一条限速时会移除受管的限速表, 防火墙引用和相关脚本. 可在路由器执行 `nft -n list table netdev capybara_limits` 查看当前规则, 或执行 `logread -e capybara-limits` 查看系统脚本报错. 设备随机更换 MAC 后视为新设备.
 
@@ -96,9 +96,9 @@
 
 在 OpenWrt 的 `network.lan.device` 指向网桥时, 从静态以太网成员 (如 MT6000 的 lan1, lan2 或 UTM 的 eth0) 识别有线入口, 只对发往管理端口的 TCP 包使用保留标记位 `0x40000000`, 在转发路径清理该位. 自定义策略路由或流量控制应留出此位. 使用自定义网桥, VLAN 或第三方防火墙时, 请先通过有线 SSH 检查端口映射和现有规则. 已有共享网络仍沿用原有地址和二层互访关系, 建议逐个迁移以获得独立网段隔离.
 
-访问控制由 `/etc/config/firewall` 中的三个 `capybara_access_*` include 注册. 启动, 防火墙重载及接口变化时由 OpenWrt 执行 `/etc/hotplug.d/iface/94-capybara-access`, 卡皮巴拉停运后仍生效. 规则文件随 OpenWrt 备份迁移. 使用 `nft -n list chain inet fw4 capybara_access` 核对有线和获准 WiFi, `nft -n list table inet capybara_wire` 核对有线入口, `logread -e capybara-access` 检查系统脚本报错.
+访问控制由 `/etc/config/firewall` 中的三个 `capybara_access_*` include 注册. 启动, 防火墙重载及接口变化时由 OpenWrt 执行 `/etc/hotplug.d/iface/94-capybara-access`, 卡皮巴拉停运后仍生效. 使用 `nft -n list chain inet fw4 capybara_access` 核对有线和获准 WiFi, `nft -n list table inet capybara_wire` 核对有线入口, `logread -e capybara-access` 检查系统脚本报错.
 
-已有共享网络保留原有设置, 点击 "启用独立网段" 可逐个迁移. 迁移沿用原公网权限, 有线 LAN 和管理页默认关闭, 设备需要重新获取 IP. 先迁移仍桥接 LAN 的 WiFi, 再开启有线 LAN 互访. 自定义网络对管理端口默认关闭. WiFi 配置随 OpenWrt 备份迁移. 实际无线广播和互访需要在有无线硬件的设备验证.
+已有共享网络保留原有设置, 点击 "启用独立网段" 可逐个迁移. 迁移沿用原公网权限, 有线 LAN 和管理页默认关闭, 设备需要重新获取 IP. 先迁移仍桥接 LAN 的 WiFi, 再开启有线 LAN 互访. 自定义网络对管理端口默认关闭. 实际无线广播和互访需要在有无线硬件的设备验证.
 
 ## 测速
 
@@ -136,19 +136,17 @@ Go 服务使用 `log/slog` 输出单行 JSON, 通过 procd 接入 OpenWrt 的 lo
 
 ### 配置迁移
 
-在 "设置" 页导出卡皮巴拉配置, 在 "系统" 页导出 OpenWrt 配置. 在目标机选择对应的 "导入", 核对预览后确认. 操作前先导出目标机当前配置. 仅在可信管理网络或 HTTPS 连接下传输来自可信来源的备份, 文件应妥善加密保管.
+在 "设置" 页导出卡皮巴拉配置文件 `capybara-YYYY-MM-DD.json` (上限 4 MiB), 可用于跨机型迁移. 文件包含运行端口, 设备名, 时区, 自定义 host, 设备备注, 重启计划, 会话有效期和数量上限. 登录凭据, 会话和运行历史保留在各自设备.
 
-- **卡皮巴拉配置** 使用版本化 JSON (上限 4 MiB), 适合跨机型迁移. 内容为运行端口, 设备名, 时区, 卡皮巴拉管理的自定义 host, 全部设备备注, 重启计划, 会话有效期和数量上限. 旧版备份缺少端口字段时保留目标机端口. 导入前请核对预览中的端口, 端口变更后通过新地址访问. 导入会替换这些配置, 包括使用空列表清空已有记录. 登录凭据, 会话和运行历史保留在各自设备. 应用设置使用 SQLite 事务, 失败时尝试按逆序还原已应用的系统变更.
-- **OpenWrt 配置** 使用 [sysupgrade](https://github.com/openwrt/openwrt/blob/openwrt-25.12/package/base-files/files/sbin/sysupgrade) 生成 tar.gz (压缩及解压后各限 16 MiB). 仅接受本页面导出的归档, 校验板型标识, 平台, 固件主次版本和目标机的备份清单. 包含系统清单中符合条件的 /etc 普通文件, 例如网络, WiFi, 防火墙, 账号, SSH 私钥和自定义脚本. 会过滤卡皮巴拉数据库目录及系统临时生成的停用服务脚本. 设备标记只用于判断兼容性, 备份为明文内容的压缩包.
-- 同机型完整迁移时, 先安装匹配的固件, 卡皮巴拉及所需软件包, 恢复 OpenWrt 配置并手动重启, 再使用备份中的管理地址和 root 密码登录并导入卡皮巴拉配置. 两份文件中的设备名, 时区, 重启计划和自定义 host 以最后一次导入为准. 新机首次恢复重启计划时, 若系统清单中尚无 root 任务表, 只接收由卡皮巴拉生成的单个标准任务段. 限速的系统脚本及 `/lib/upgrade/keep.d/capybara-limits` 按内置内容校验. 重新核对 SSH 主机密钥和服务的开机启动状态. 跨机型 (例如 UTM 到 MT6000) 使用卡皮巴拉 JSON 文件.
+在目标机先导出当前配置, 再点击 "导入" 并核对预览. 导入会替换上述配置, 包括使用空列表清空已有记录. 旧版文件缺少端口字段时沿用目标机端口. 端口变更后请通过新地址访问. 应用设置使用 SQLite 事务, 导入失败时尝试逆序还原已应用的系统变更.
 
 ## 重启计划
 
 进入左侧的 "重启计划", 设置重启时间和重复日期, 打开启用开关后点击 "保存". 支持每天或每周任选一天至七天, 使用 OpenWrt 本地时间, 精确到分钟. 页面显示路由器时间和已保存计划的下次执行时间. 关闭开关后点击 "保存" 可以暂停计划并保留时间和日期.
 
-初始计划为每天 04:00, 默认关闭. 保存时只更新 `/etc/crontabs/root` 中由 `# BEGIN capybara-reboot-v2` 和 `# END capybara-reboot-v2` 标记的任务. 启用时启动 OpenWrt cron 并设置开机自启. 停用时将该任务注释, 保留日期, 时间和其它任务. 页面直接读取系统任务表, 在 cron 停止或自启关闭时提供修复操作. 服务启动和恢复 OpenWrt 备份时自动升级旧版 v1 任务, 保留原来的时间, 星期和启停状态.
+初始计划为每天 04:00, 默认关闭. 保存时只更新 `/etc/crontabs/root` 中由 `# BEGIN capybara-reboot-v2` 和 `# END capybara-reboot-v2` 标记的任务. 启用时启动 OpenWrt cron 并设置开机自启. 停用时将该任务注释, 保留日期, 时间和其它任务. 页面直接读取系统任务表, 在 cron 停止或自启关闭时提供修复操作. 服务启动时自动升级旧版 v1 任务, 保留原来的时间, 星期和启停状态.
 
-卡皮巴拉在安装服务, 写入配置, 迁移备份和更新程序期间持有 `/var/run/capybara-reboot.lock` 的共享锁. 手动和定时重启均需立即取得独占锁, 进程退出时由系统释放. 系统忙时, "立即重启" 提示稍后重试, 需要再次确认. cron 通过 OpenWrt 的 ucode 跳过本次定时重启, 用 logger 在系统日志中记录原因, 下次仍按原计划执行. 在 "日志" 页选择 "重启计划" 可查看跳过记录. 保护范围为卡皮巴拉发起的操作和受管计划, LuCI, SSH 和其他独立任务沿用各自的重启方式.
+卡皮巴拉在安装服务, 写入配置, 导入导出配置和更新程序期间持有 `/var/run/capybara-reboot.lock` 的共享锁. 手动和定时重启均需立即取得独占锁, 进程退出时由系统释放. 系统忙时, "立即重启" 提示稍后重试, 需要再次确认. cron 通过 OpenWrt 的 ucode 跳过本次定时重启, 用 logger 在系统日志中记录原因, 下次仍按原计划执行. 在 "日志" 页选择 "重启计划" 可查看跳过记录. 保护范围为卡皮巴拉发起的操作和受管计划, LuCI, SSH 和其他独立任务沿用各自的重启方式.
 
 升级时会将旧版 SQLite 中的自定义计划迁移至 cron, 已有受管任务优先. 迁移失败时保留原计划供重试, 成功后清理临时记录. 数据库版本升级到 6, 回退旧版程序时需要使用升级前的数据库副本.
 
@@ -229,7 +227,7 @@ capybara config -session-ttl 72h -max-sessions 64
 - `/api/session/device-limits` 通过 GET 查询限速列表及生效状态, PUT 按 MAC 写入一条规则. 速率使用整数 Kbps.
 - `/api/session/wifi` 通过 GET 读取, POST 新增, PUT 改变公网策略, DELETE 删除. 仅通过标准输入传递无线密码.
 - `/api/session/settings` 使用 GET 查询实际端口和启动参数覆盖状态, PUT 修改端口. `/api/session/update` 使用 GET 读取本机更新状态, POST 按顺序执行 `check`, `download` 和 `restart`. 下载和重启需携带已检查的版本号.
-- `/api/session/config` 和 `/api/session/openwrt-backup` 使用 GET 下载, POST 预览, PUT 导入. OpenWrt 请求均携带同源标记, 写入需额外的确认头. `internal/backup` 校验并重打包原生归档.
+- `/api/session/config` 使用 GET 下载卡皮巴拉 JSON 配置, POST 预览, PUT 导入. 预览和导入使用相同的文件格式和大小限制.
 - `internal/openwrt` 通过系统的 cron 管理定时重启, 立即重启使用 `ubus call system reboot`. 设备限速由 fw4 和接口事件应用.
 - `deploy/capybara.init` 让 procd 以 root 运行 `/usr/bin/capybara`, 日志接入 logread. `deploy/install.sh` 的目标固定为本机 UTM 的 SSH 端口.
 

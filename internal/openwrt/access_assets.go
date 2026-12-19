@@ -52,7 +52,7 @@ func accessFiles(ports string) map[string]string {
 	}
 }
 
-// 恢复时仅接受内置访问规则和规范的数字端口, 禁止归档附加其它 nft 表达式.
+// 安装和更新时核对内置访问规则及管理端口, 保护管理员自行修改的文件.
 func ValidAccessAsset(path string, content []byte) bool {
 	if path != accessInputPath {
 		expected, ok := accessFiles("80 443")[path]

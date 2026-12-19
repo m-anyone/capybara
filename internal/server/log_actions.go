@@ -16,7 +16,6 @@ var operations = map[string]string{
 	"GET /wifi":       "wifi.list", "POST /wifi": "wifi.add", "PUT /wifi": "wifi.access", "PATCH /wifi": "wifi.update", "DELETE /wifi": "wifi.delete",
 	"GET /speed": "speed.test", "POST /speed": "speed.test", "GET /traffic-setup": "traffic.status", "POST /traffic-setup": "traffic.setup",
 	"GET /config": "system.export", "POST /config": "system.preview", "PUT /config": "system.restore",
-	"GET /openwrt-backup": "system.native_export", "POST /openwrt-backup": "system.native_preview", "PUT /openwrt-backup": "system.native_restore",
 	"GET /logs": "service.logs", "PUT /logs": "service.debug",
 	"GET /settings": "service.settings", "PUT /settings": "service.port",
 	"GET /update": "service.updates", "POST /update": "service.update",

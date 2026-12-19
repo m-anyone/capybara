@@ -92,7 +92,10 @@ func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) 
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		download(w, "capybara.json", "application/json", data)
+		setConfigSize(w, len(data))
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", `attachment; filename="capybara.json"`)
+		_, _ = w.Write(data)
 		return
 	}
 

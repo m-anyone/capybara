@@ -8,11 +8,7 @@ import (
 	"syscall"
 )
 
-const (
-	RootCrontabPath = "/etc/crontabs/root"
-	// MaxCrontabBytes 统一限制系统任务表与备份迁移后的文件大小.
-	MaxCrontabBytes = maxResponse
-)
+const RootCrontabPath = "/etc/crontabs/root"
 
 type cronFile struct {
 	body   string
@@ -34,8 +30,8 @@ func readCronFile(path string) (cronFile, error) {
 		info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
 		return cronFile{}, ErrCronConflict
 	}
-	data, err := io.ReadAll(io.LimitReader(f, MaxCrontabBytes+1))
-	if err != nil || len(data) > MaxCrontabBytes {
+	data, err := io.ReadAll(io.LimitReader(f, maxResponse+1))
+	if err != nil || len(data) > maxResponse {
 		return cronFile{}, errUnavailable
 	}
 	return cronFile{string(data), true}, nil
@@ -45,7 +41,7 @@ func readCronFile(path string) (cronFile, error) {
 func replaceCronFile(path string, previous, next cronFile) error {
 	var name string
 	if next.exists {
-		if len(next.body) > MaxCrontabBytes {
+		if len(next.body) > maxResponse {
 			return errUnavailable
 		}
 		tmp, err := os.CreateTemp(filepath.Dir(path), ".capybara-reboot-*")
