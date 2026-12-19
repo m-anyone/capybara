@@ -1,0 +1,64 @@
+import type { Page } from "playwright";
+import { simulateWiFi } from "../../dev/wifiSimulation.ts";
+
+const routerTime = "2026-12-20T09:10:11+08:00";
+const mac = "02:12:34:56:78:9a";
+const ipv6 = "2001:db8:1234:5678:abcd:abcd:abcd:abcd";
+const link = { up: true, device: "br-lan", address: "192.168.1.1", protocol: "static", uptime: 12345 };
+const session = {
+  user: "root",
+  system: {
+    hostname: "OpenWrt", model: "GL.iNet GL-MT6000", version: "24.10.2", kernel: "6.6.93",
+    target: "mediatek/filogic", uptime: 1234567, load: [0.11, 0.06, 0.03],
+    memoryTotal: 1073741824, memoryAvailable: 768606208, memoryFree: 536870912,
+    lan: link, wan: { ...link, device: "eth1", protocol: "dhcp", address: "10.1.2.3" },
+  },
+};
+
+// 覆盖窄屏上容易撑开布局的长文本, 双频网络和多地址设备.
+const responses = {
+  "reboot-plan": { routerTime, time: "04:00", enabled: true, days: [1, 3, 5] },
+  "power-history": { history: [{ started: routerTime, stopped: null, current: true }] },
+  hosts: { hosts: [{ name: "home.lan", ip: "192.168.1.1" }, { name: "a".repeat(63) + ".lan", ip: ipv6 }] },
+  devices: { devices: [{
+    mac, connection: "wifi", ssid: "客厅", band: "5g", interface: "phy1-ap0", signal: -54,
+    connectedSeconds: 7560, addresses: ["192.168.1.104", ipv6], hostname: "Living-Room", note: "客厅电视",
+  }, {
+    mac: "02:12:34:56:78:9b", connection: "wired", ssid: "", interface: "lan1", signal: null,
+    connectedSeconds: null, addresses: [ipv6], hostname: "a".repeat(63), note: "b".repeat(64),
+  }] },
+  "device-limits": { limits: [{ mac, download: 102400, upload: 20480 }], offloading: false, active: true },
+  "device-traffic": { mac, start: routerTime, totals: Array(5).fill({ download: 8765432109, upload: 123456789 }) },
+  logs: { serverTime: routerTime, debugUntil: null, entries: [{
+    time: routerTime, level: "INFO", module: "devices", action: "devices.list", message: "已加载连接设备",
+    result: "ok", requestId: "0123456789abcdef", status: 200,
+  }] },
+  timezone: { routerTime, current: "Asia/Shanghai", zones: ["Asia/Shanghai", "Asia/Tokyo"] },
+  settings: { port: 8080, fixed: false },
+  update: { state: "ready", current: "1.0.0", latest: "1.0.1", supported: true },
+};
+
+export async function openRouter(page: Page, signedIn = true) {
+  const wifi = await simulateWiFi().loadWiFi();
+  if (wifi) wifi.networks[1].ssid = "w".repeat(32);
+  const data = new Map(Object.entries({ ...responses, wifi }));
+  // 直接在浏览器中提供构建产物和同源接口, 所有请求都由本地测试处理.
+  await page.route("**/*", async route => {
+    const req = route.request();
+    const { pathname } = new URL(req.url());
+    if (pathname === "/api/session") {
+      if (req.method() === "POST") signedIn = true;
+      if (req.method() === "DELETE") {
+        signedIn = false;
+        return route.fulfill({ status: 204 });
+      }
+      return signedIn ? route.fulfill({ json: session }) : route.fulfill({ status: 401 });
+    }
+    if (pathname.startsWith("/api/")) {
+      const json = data.get(pathname.slice("/api/session/".length));
+      return json && req.method() === "GET" ? route.fulfill({ json }) : route.fulfill({ status: 404 });
+    }
+    return route.fulfill({ path: "dist" + (pathname === "/" ? "/index.html" : pathname) });
+  });
+  await page.goto("http://capybara.test/");
+}

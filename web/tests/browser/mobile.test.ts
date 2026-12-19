@@ -1,0 +1,234 @@
+import { strict as assert } from "node:assert";
+import { after, before, test, type TestContext } from "node:test";
+import { chromium, type Browser, type Page } from "playwright";
+import { openRouter } from "./router.ts";
+
+let browser: Browser;
+before(async () => { browser = await chromium.launch(); });
+after(async () => { await browser?.close(); });
+
+async function phone(t: TestContext, width: number, height: number, signedIn = true) {
+  const page = await browser.newPage({
+    viewport: { width, height }, isMobile: true, hasTouch: true, reducedMotion: "reduce", locale: "zh-CN",
+  });
+  t.after(() => page.close());
+  page.setDefaultTimeout(5000);
+  await openRouter(page, signedIn);
+  return page;
+}
+
+function button(page: Page, name: string) {
+  return page.getByRole("button", { name, exact: true });
+}
+
+async function navigate(page: Page, name: string) {
+  await button(page, "打开主菜单").tap();
+  const menu = page.getByRole("navigation", { name: "主菜单" });
+  await menu.getByRole("button", { name, exact: true }).tap();
+  await menu.waitFor({ state: "hidden" });
+  await page.getByRole("heading", { name, level: 1, exact: true }).waitFor();
+}
+
+// 用首行的行框作基准, 同时覆盖短标题和折行的设备名, 允许亚像素取整.
+async function checkAlignment(page: Page, rows: string, label: string, ...items: string[]) {
+  const list = page.locator(rows);
+  await list.first().waitFor();
+  const offsets = await list.evaluateAll((elements, { label, items }) => elements.flatMap(row => {
+    const title = row.querySelector(label)!;
+    const style = getComputedStyle(title);
+    const center = title.getBoundingClientRect().top + parseFloat(style.paddingTop) + parseFloat(style.lineHeight) / 2;
+    return items.map(selector => {
+      const box = row.querySelector(selector)!.getBoundingClientRect();
+      return { selector, offset: box.top + box.height / 2 - center };
+    });
+  }), { label, items });
+  for (const { selector, offset } of offsets) {
+    assert.ok(Math.abs(offset) <= 1, `${label} 和 ${selector} 相差 ${offset}px`);
+  }
+}
+
+test("设备, 无线网卡和测速图标对齐主文案, 名称换行时保持首行对齐", async t => {
+  const page = await phone(t, 390, 844);
+  await navigate(page, "连接设备");
+  await page.locator(".device-identity").first().tap();
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await checkAlignment(page, ".device-summary", ".device-identity strong", ".chevron", ".device-link svg");
+    if (width <= 390) await checkAlignment(page, ".device-note", "span", ".button svg");
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await navigate(page, "WiFi");
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await checkAlignment(page, ".radio-identity", "strong", "svg");
+    await checkAlignment(page, ".wifi-band", "span", ".chip");
+    await checkAlignment(page, ".wifi-network", ".wifi-name", ".wifi-identity .chip");
+    if (width <= 390) await checkAlignment(page, ".wifi-network", ".wifi-name", ".wifi-edit svg");
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await navigate(page, "测速");
+  await checkAlignment(page, ".speed-metrics > div", "dt", "dt svg", "dd strong", "dd span");
+});
+
+test("手机上开关与标签横向并排, 长标签保持单行", async t => {
+  const page = await phone(t, 320, 844);
+  async function checkSwitches(scope: string) {
+    const rows = scope + " .switch__content";
+    for (const width of [320, 375, 430, 600]) {
+      await page.setViewportSize({ width, height: 844 });
+      await checkAlignment(page, rows, ".label", ".switch__control");
+      assert.ok(await page.locator(rows).evaluateAll(items => items.every(item => {
+        const label = item.querySelector(".label")!;
+        const text = label.getBoundingClientRect();
+        const control = item.querySelector(".switch__control")!.getBoundingClientRect();
+        return text.width > 0 && text.height <= parseFloat(getComputedStyle(label).lineHeight) + 1 &&
+          text.right <= control.left && label.scrollWidth <= label.clientWidth + 1;
+      })), `${width}px ${scope}`);
+    }
+  }
+
+  await checkSwitches(".status-actions");
+  await navigate(page, "日志");
+  await checkSwitches(".log-list");
+  await checkSwitches(".status-actions");
+  await navigate(page, "WiFi");
+  await button(page, "客厅 编辑 WiFi").tap();
+  await checkSwitches(".wifi-switches");
+  await page.getByRole("dialog").getByText("取消", { exact: true }).tap();
+  await button(page, "添加 WiFi").tap();
+  await checkSwitches(".wifi-switches");
+});
+
+test("横屏首屏可以登录, 菜单能滚动到退出登录", async t => {
+  const page = await phone(t, 740, 320, false);
+  const login = button(page, "登录");
+  const box = await login.boundingBox();
+  assert.ok(box && box.y >= 0 && box.y + box.height <= 320);
+  await page.getByPlaceholder("请输入密码").fill("test");
+  await login.tap();
+  await button(page, "打开主菜单").tap();
+  assert.ok(await page.locator(".menu-item").evaluateAll(items =>
+    items.length > 1 && items.every(item => item.clientHeight >= 44)));
+  await button(page, "退出登录").tap();
+  await login.waitFor();
+});
+
+test("退出失败时收起菜单并展示页顶错误", async t => {
+  const page = await phone(t, 375, 667);
+  await page.route("**/api/session", route => route.request().method() === "DELETE"
+    ? route.fulfill({ status: 503 }) : route.fallback());
+  await page.locator(".network").last().scrollIntoViewIfNeeded();
+  await button(page, "打开主菜单").tap();
+  await button(page, "退出登录").tap();
+  await page.getByRole("alert").waitFor();
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+});
+
+test("菜单支持遮罩, Esc 和关闭按钮, 返回宽屏保留折叠状态", async t => {
+  const page = await phone(t, 1280, 800);
+  await button(page, "收起侧边栏").tap();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const open = button(page, "打开主菜单");
+  const drawer = page.getByRole("dialog", { name: "主菜单" });
+  await open.tap();
+  assert.equal(await drawer.locator('[aria-current="page"]').innerText(), "状态");
+  await page.touchscreen.tap(370, 150);
+  await drawer.waitFor({ state: "hidden" });
+  await open.press("Enter");
+  await drawer.waitFor();
+  await page.keyboard.press("Escape");
+  await drawer.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "打开主菜单");
+  await open.tap();
+  await button(page, "关闭主菜单").tap();
+  await open.tap();
+  await drawer.waitFor();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await drawer.waitFor({ state: "hidden" });
+  await button(page, "展开侧边栏").tap();
+  await button(page, "收起侧边栏").waitFor();
+});
+
+const pages = {
+  "状态": ".network",
+  "连接设备": ".device-summary",
+  "WiFi": ".wifi-network",
+  "重启计划": ".power-start",
+  "自定义 host": ".host-actions",
+  "测速": ".speed-metrics",
+  "日志": ".log-row",
+  "系统": ".system-row:nth-child(3)",
+  "设置": ".update-actions",
+};
+
+for (const [width, height] of [[320, 568], [390, 844], [844, 390]]) {
+  test(`${width}x${height} 各页使用完整宽度, 列表和展开详情适配视口`, async t => {
+    const page = await phone(t, width, height);
+    for (const [title, content] of Object.entries(pages)) {
+      await navigate(page, title);
+      await page.locator(content).first().waitFor();
+      if (title === "连接设备") {
+        await page.getByRole("button", { name: /Living-Room/ }).tap();
+        await page.locator(".traffic-values").first().waitFor();
+        await button(page, "修改限速").waitFor();
+      }
+      if (title === "日志") {
+        await page.locator(".log-row").tap();
+        await button(page, "复制日志").waitFor();
+      }
+      const fits = await page.evaluate(() => {
+        const viewport = document.documentElement.clientWidth;
+        return document.querySelector("main")?.clientWidth === viewport &&
+          [document.documentElement, ...document.querySelectorAll(".card,.page-header,.device-details,.log-details")]
+            .every(el => el.scrollWidth <= el.clientWidth + 1);
+      });
+      assert.ok(fits, title);
+    }
+  });
+}
+
+test("短屏编辑表单可滚动到末尾并操作, 关闭后继续浏览", async t => {
+  const page = await phone(t, 740, 320);
+  for (const [title, trigger] of [
+    ["自定义 host", "添加 host"], ["WiFi", "添加 WiFi"], ["WiFi", "客厅 编辑 WiFi"], ["WiFi", "radio0 编辑网卡"],
+    ["系统", "编辑系统时区"], ["设置", "编辑运行端口"],
+  ]) {
+    await navigate(page, title);
+    await button(page, trigger).tap();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    if (trigger === "添加 WiFi") await dialog.getByText("允许访问管理页").tap();
+    // 验证操作区可以实际滚入弹窗, 避免只检查 DOM 中是否存在按钮.
+    const cancel = dialog.getByText("取消", { exact: true });
+    await cancel.scrollIntoViewIfNeeded();
+    assert.ok(await dialog.evaluate(el => {
+      const bounds = el.getBoundingClientRect();
+      const footer = el.querySelector(".modal__footer")!.getBoundingClientRect();
+      return bounds.top >= 0 && bounds.bottom <= innerHeight && footer.bottom <= bounds.bottom + 1 &&
+        el.scrollWidth <= el.clientWidth + 1;
+    }), trigger);
+    await cancel.tap();
+    await dialog.waitFor({ state: "hidden" });
+  }
+});
+
+test("编辑时可用高度缩小, 保留输入并可操作表单末尾的开关", async t => {
+  const page = await phone(t, 320, 568);
+  await navigate(page, "WiFi");
+  await button(page, "添加 WiFi").tap();
+  const dialog = page.getByRole("dialog");
+  const name = dialog.getByPlaceholder("最多 32 个 UTF-8 字节");
+  await name.fill("Guest");
+  await page.setViewportSize({ width: 320, height: 280 });
+  assert.equal(await name.inputValue(), "Guest");
+  assert.ok(await name.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 16));
+  await dialog.getByText("允许访问管理页").tap();
+  await dialog.getByText("取消", { exact: true }).tap();
+  await dialog.waitFor({ state: "hidden" });
+  await button(page, "radio0 编辑网卡").tap();
+  await page.setViewportSize({ width: 320, height: 568 });
+  const fields = dialog.locator(".radio-fields");
+  await fields.waitFor();
+  assert.ok(await fields.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await dialog.getByText("取消", { exact: true }).tap();
+});
