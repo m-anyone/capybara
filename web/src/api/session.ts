@@ -32,11 +32,12 @@ export interface Session {
 }
 
 type Action = "session" | "hostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
-  | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup"
+  | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup" | "trafficReset"
   | "config" | "importConfig" | "wifi" | "wifiRadio" | "limits" | "logs" | "settings" | "update";
 type Endpoint = "/api/session" | "/api/session/hostname" | "/api/session/reboot-plan"
   | "/api/session/reboot" | "/api/session/timezone" | "/api/session/hosts" | "/api/session/power-history"
   | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup"
+  | "/api/session/traffic-reset"
   | "/api/session/config" | "/api/session/wifi" | "/api/session/device-limits"
   | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update";
 type WiFiAccess = { internet: boolean; lan: boolean; admin: boolean };
@@ -136,6 +137,16 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     0: "流量统计设置状态异常, 请稍后重试",
     503: "流量统计设置暂时不可用, 请稍后重试",
   },
+  trafficReset: {
+    0: "暂时无法确认重置结果, 请重新加载流量统计后核对",
+    400: "设备 MAC 地址或重置请求无效",
+    403: "重置请求校验失败, 请刷新页面后重试",
+    409: "请先将 nlbwmon 设置为按天统计",
+    424: "请先安装并启用 nlbwmon",
+    500: "保存重置记录失败, 请检查系统日志后重试",
+    502: "请先启动 nlbwmon 服务",
+    503: "系统忙或暂时无法读取当天流量, 请稍后重试",
+  },
   config: configErrors,
   importConfig: { ...configErrors, 500: "部分配置回滚失败, 请检查系统配置" },
 };
@@ -174,11 +185,12 @@ export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | { hostname: string } | RebootPlan | { zone: string } | { hosts: Host[] }
-    | { mac: string; note: string } | DeviceLimit | Blob | WiFiBody | { debug: boolean } | { port: number } | UpdateCommand,
+    | { mac: string; note?: string } | DeviceLimit | Blob | WiFiBody | { debug: boolean } | { port: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {
   const headers = new Headers();
   if (method !== "GET") headers.set("X-Capybara-Request", "1");
+  if (method === "POST" && path === "/api/session/traffic-reset") headers.set("X-Capybara-Confirm", "reset-device-traffic");
   if (body) headers.set("Content-Type", "application/json");
   return fetch(path, {
     method, headers, mode: "same-origin", referrerPolicy: "same-origin", cache: "no-store", redirect: "error",

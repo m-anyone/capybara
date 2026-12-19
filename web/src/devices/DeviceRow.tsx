@@ -61,7 +61,7 @@ export function DeviceRow({ device, expanded, toggle, edit, onChange }: Props) {
             {addresses.length > 1 && <div><dt>全部 IP 地址</dt><dd>{addresses.join(", ")}</dd></div>}
           </dl>
           <DeviceLimitsPanel device={device} onChange={onChange} />
-          <DeviceTrafficPanel mac={mac} onChange={onChange} />
+          <DeviceTrafficPanel device={device} onChange={onChange} />
         </div>
       )}
     </div>

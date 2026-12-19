@@ -36,6 +36,10 @@
 
 "当天", "三天", "七天", "三十天" 均包含当前统计周期. 本机版本的 [固定日周期](https://github.com/jow-/nlbwmon/blob/master/timing.c#L130-L148) 从 UTC 零点开始, 上海时区为 08:00. "累计" 合并当前周期和系统现存的每日归档. 数值以 nlbwmon 实际计入的网络流量为准, 同网段直连流量及绕过连接跟踪的流量可能缺失.
 
+展开设备后, 当天计数和实时速率独立刷新. 后台从最近的日期开始分批读取归档, 每个周期汇总完成后即可查看. 归档读取失败时, 受影响的周期显示 "数据不完整". 例如 40 天前的一份归档损坏只影响 "累计". 页面持续查询期间, 汇总任务完成后每隔 30 秒重试失败日期, 每 5 分钟重新检查归档. "日志" 页会记录历史读取故障和恢复情况.
+
+在设备详情点击 "重置统计", 核对 MAC 地址并确认. 卡皮巴拉会从本次重置起重新计算该设备的五档流量, 保留其他设备的统计和 nlbwmon 共用的原始归档. 重置前损坏的历史归档也会从这台设备的统计范围中排除. 当天计数格式损坏时, 先记录重置请求, 以恢复后首次读取的有效样本为起点. 重置时间和当时的计数存入本机 SQLite 的 `traffic_resets` 表, 重启后继续生效.
+
 ### 设备限速
 
 在 "连接设备" 中展开一台设备, 选择 "设置限速". 上传和下载分别填写 Mbps, 支持三位小数, 0 或留空表示该方向不限速. 点击 "取消限速" 清除两项设置.
@@ -148,7 +152,7 @@ Go 服务使用 `log/slog` 输出单行 JSON, 通过 procd 接入 OpenWrt 的 lo
 
 卡皮巴拉在安装服务, 写入配置, 导入导出配置和更新程序期间持有 `/var/run/capybara-reboot.lock` 的共享锁. 手动和定时重启均需立即取得独占锁, 进程退出时由系统释放. 系统忙时, "立即重启" 提示稍后重试, 需要再次确认. cron 通过 OpenWrt 的 ucode 跳过本次定时重启, 用 logger 在系统日志中记录原因, 下次仍按原计划执行. 在 "日志" 页选择 "重启计划" 可查看跳过记录. 保护范围为卡皮巴拉发起的操作和受管计划, LuCI, SSH 和其他独立任务沿用各自的重启方式.
 
-升级时会将旧版 SQLite 中的自定义计划迁移至 cron, 已有受管任务优先. 迁移失败时保留原计划供重试, 成功后清理临时记录. 数据库版本升级到 6, 回退旧版程序时需要使用升级前的数据库副本.
+升级时会将旧版 SQLite 中的自定义计划迁移至 cron, 已有受管任务优先. 迁移失败时保留原计划供重试, 成功后清理临时记录. 数据库版本升级到 7, 回退旧版程序时需要使用升级前的数据库副本.
 
 停止或移除卡皮巴拉后, 已启用的重启计划和设备限速仍由 OpenWrt 执行. 希望一并停用时, 可提前关闭重启计划并清除设备限速.
 
@@ -223,7 +227,7 @@ capybara config -session-ttl 72h -max-sessions 64
 - `web/src` 管理登录, 会话恢复, 共用布局, 状态, 连接设备, 系统, 设置, 重启计划和自定义 host 页面. `web/public` 存放本地 SVG 插图.
 - `internal/server` 处理 `/api/session`. 用 POST 登录, GET 查询状态, DELETE 登出. 通过 `PUT /api/session/hostname` 修改主机名, 通过 `GET` 和 `PUT` 访问 `/api/session/timezone`, `/api/session/hosts` 和 `/api/session/reboot-plan`. 通过 `GET /api/session/power-history` 查询开关机记录, 通过 `POST /api/session/reboot` 请求立即重启. 写请求需要 `X-Capybara-Request: 1`. Cookie 使用 HttpOnly 和 SameSite=Strict, 有效期与 SQLite 中的会话一致.
 - `internal/openwrt` 先确认本机 root 已设置密码, 再由 `http://127.0.0.1:80/ubus` 上的 rpcd 校验. 登录时仅借助 rpcd 校验密码. 后续请求通过卡皮巴拉的持久会话校验后, 用本机 ucode 和 ubus 查询设备状态.
-- `GET /api/session/devices` 读取设备并合并备注, `PUT` 按 MAC 保存备注. `GET /api/session/device-traffic?mac=...` 读取流量汇总. `POST /api/session/traffic-setup` 启动可选安装或启用任务, `GET` 查询进度.
+- `GET /api/session/devices` 读取设备并合并备注, `PUT` 按 MAC 保存备注. `GET /api/session/device-traffic?mac=...` 读取流量汇总, `states` 分别标记五档数据的状态, `resetAt` 表示设备重置时间. `POST /api/session/traffic-reset` 提交单个 MAC, 需要确认头 `X-Capybara-Confirm: reset-device-traffic`. 204 表示完成, 202 表示等待有效采样. `POST /api/session/traffic-setup` 启动可选安装或启用任务, `GET` 查询进度.
 - `/api/session/device-limits` 通过 GET 查询限速列表及生效状态, PUT 按 MAC 写入一条规则. 速率使用整数 Kbps.
 - `/api/session/wifi` 通过 GET 读取, POST 新增, PUT 改变公网策略, DELETE 删除. 仅通过标准输入传递无线密码.
 - `/api/session/settings` 使用 GET 查询实际端口和启动参数覆盖状态, PUT 修改端口. `/api/session/update` 使用 GET 读取本机更新状态, POST 按顺序执行 `check`, `download` 和 `restart`. 下载和重启需携带已检查的版本号.

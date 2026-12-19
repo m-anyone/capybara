@@ -1,0 +1,72 @@
+import { Button, Modal, Spinner } from "@heroui/react";
+import { useRef, useState } from "react";
+import type { Device } from "../api/devices";
+import { message, SessionError } from "../api/session";
+import { resetTraffic } from "../api/traffic";
+import type { SessionExpired } from "./useDeviceList";
+
+interface Props {
+  device: Device;
+  onClose: () => void;
+  onRefresh: () => void;
+  onChange: SessionExpired;
+}
+
+export function TrafficResetDialog({ device, onClose, onRefresh, onChange }: Props) {
+  const sending = useRef(false);
+  const [phase, setPhase] = useState<"confirm" | "saving" | "pending" | "unknown">("confirm");
+  const [error, setError] = useState("");
+  const busy = phase === "saving";
+  const finished = phase === "pending" || phase === "unknown";
+
+  async function confirm() {
+    if (sending.current || finished) return;
+    sending.current = true;
+    setPhase("saving");
+    setError("");
+    try {
+      const result = await resetTraffic(device.mac);
+      if (result === null) return onChange(null);
+      if (result === "pending") return setPhase("pending");
+      onRefresh();
+    } catch (cause) {
+      // 网络中断时服务端可能已经写入, 先重新查询结果再决定是否重新发起.
+      const failure = cause instanceof SessionError ? cause : new SessionError(0, "trafficReset");
+      setPhase(failure.status === 0 ? "unknown" : "confirm");
+      setError(message(failure));
+      sending.current = false;
+    }
+  }
+
+  return (
+    <Modal.Backdrop isOpen isDismissable={!busy} isKeyboardDismissDisabled={busy}
+      onOpenChange={open => { if (!open && !busy) (finished ? onRefresh : onClose)(); }}>
+      <Modal.Container placement="center" size="md">
+        <Modal.Dialog>
+          <Modal.Header><Modal.Heading>重置流量统计</Modal.Heading></Modal.Header>
+          <Modal.Body className="flex flex-col gap-3">
+            <p className="wrap-anywhere font-medium">{device.hostname && device.hostname + " · "}{device.mac.toUpperCase()}</p>
+            {phase === "pending" && <p>已清空这台设备的历史统计. 当天数据损坏, 将从下一次有效采样开始计数.</p>}
+            {!finished && (
+              <>
+                <p>卡皮巴拉将按此 MAC 地址重新统计所有周期的流量. 重置后无法撤销.</p>
+                <p className="text-sm text-muted">其他设备的统计和 OpenWrt 原始归档(含损坏记录)均保留.</p>
+              </>
+            )}
+            {error && <p className="text-danger">{error}</p>}
+          </Modal.Body>
+          <Modal.Footer>
+            {finished ? <Button onPress={onRefresh}>{phase === "pending" ? "完成" : "重新加载"}</Button> : (
+              <>
+                <Button variant="secondary" isDisabled={busy} onPress={onClose}>取消</Button>
+                <Button variant="danger" isPending={busy} onPress={confirm}>
+                  {busy && <Spinner size="sm" color="current" />}{busy ? "正在重置" : "确认重置"}
+                </Button>
+              </>
+            )}
+          </Modal.Footer>
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
+  );
+}
