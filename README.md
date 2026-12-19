@@ -1,6 +1,6 @@
 # Capybara
 
-面向 OpenWrt 的路由器管理界面. 用 OpenWrt 的 root 密码登录, 在状态页查看设备和网络信息, 查看连接设备, 管理 WiFi, 配置迁移, 系统设置, 定时重启和自定义 host. Go 将 React, TypeScript 和 HeroUI 前端嵌入一个 Linux ARM64 可执行文件.
+面向 OpenWrt 的路由器管理界面. 用 OpenWrt 的 root 密码登录, 在状态页查看设备和网络信息, 查看连接设备, 管理 WiFi, 配置迁移, 运行端口, 在线更新, 系统设置, 定时重启和自定义 host. Go 将 React, TypeScript 和 HeroUI 前端嵌入一个 Linux ARM64 可执行文件.
 
 ## 本机调试
 
@@ -114,11 +114,27 @@ Go 服务使用 `log/slog` 输出单行 JSON, 通过 procd 接入 OpenWrt 的 lo
 
 点击 "系统时区" 右侧的 "编辑", 搜索并选择路由器提供的时区. 保存时更新 OpenWrt 的 `zonename` 和 `timezone` 并重新加载 system 服务. 时间来自路由器, 计划会跟随新时区执行. 时区列表依赖 LuCI 的 `getTimezones` 接口.
 
+## 设置
+
+### 运行端口
+
+在 "设置" 页编辑运行端口, 默认值为 8080. 选择 [浏览器允许访问](https://fetch.spec.whatwg.org/#port-blocking)的空闲 TCP 端口 (1 到 65535). 服务先检查占用, 更新并核验管理防火墙和独立 WiFi 的受管规则, 再保存端口并切换监听. 失败时尝试恢复原有规则和端口. 下次启动沿用已保存的端口.
+
+保存成功后通过页面给出的新地址访问. 通过 UTM 端口转发或反向代理访问时, 请同步修改转发目标. 显式指定 `-listen` 时以启动参数为准, 页面显示实际监听端口. 通过有线 SSH 执行 `capybara config -port 8080` 和 `/etc/init.d/capybara restart` 可以恢复默认端口.
+
+### 版本更新
+
+在 "设置" 页点击 "检查更新", 路由器从 [mebtte/capybara 的最新正式版](https://github.com/mebtte/capybara/releases/latest) 获取版本和发布文件信息. 正式版按三段数字比较版本, 开发版可以手动切换到正式版. 在线安装适用于部署在 `/usr/bin/capybara` 的 Linux ARM64 程序. 需要路由器能通过 HTTPS 访问 GitHub, 并为新版程序和数据库快照留出空间.
+
+1. 点击 "下载更新", 查看下载进度. 服务按 [GitHub Release 提供的大小和 SHA-256 摘要](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) 校验压缩包, 从包中提取 `capybara`. 离开设置页后下载继续, 返回时可查看进度.
+2. 点击 "重启更新" 并确认. 服务重新校验程序内容和构建版本, 等待当前请求结束, 保存 SQLite 快照, 再以原有参数启动新版本. 仅重启卡皮巴拉服务, 页面在重新连接并确认版本后自动刷新.
+3. 新版成功打开数据库, 绑定端口并核验管理防火墙后, 才原子替换安装文件. 这些启动检查失败时尝试恢复数据库并启动原版本. 失败提示和 "日志" 页可用于排查, 也可以通过 SSH 执行 `logread -e capybara`.
+
 ### 配置迁移
 
-在 "系统" 页的 "配置迁移" 中分别导出两份文件. 在目标机选择对应的 "导入", 核对预览后确认. 操作前先导出目标机当前配置. 仅在可信管理网络或 HTTPS 连接下传输来自可信来源的备份, 文件应妥善加密保管.
+在 "设置" 页导出卡皮巴拉配置, 在 "系统" 页导出 OpenWrt 配置. 在目标机选择对应的 "导入", 核对预览后确认. 操作前先导出目标机当前配置. 仅在可信管理网络或 HTTPS 连接下传输来自可信来源的备份, 文件应妥善加密保管.
 
-- **卡皮巴拉配置** 使用版本化 JSON (上限 4 MiB), 适合跨机型迁移. 内容为设备名, 时区, 卡皮巴拉管理的自定义 host, 全部设备备注, 重启计划, 会话有效期和数量上限. 导入会替换这些配置, 包括使用空列表清空已有记录. 登录凭据, 会话和运行历史保留在各自设备. 应用设置使用 SQLite 事务, 失败时尝试按逆序还原已应用的系统变更.
+- **卡皮巴拉配置** 使用版本化 JSON (上限 4 MiB), 适合跨机型迁移. 内容为运行端口, 设备名, 时区, 卡皮巴拉管理的自定义 host, 全部设备备注, 重启计划, 会话有效期和数量上限. 旧版备份缺少端口字段时保留目标机端口. 导入前请核对预览中的端口, 端口变更后通过新地址访问. 导入会替换这些配置, 包括使用空列表清空已有记录. 登录凭据, 会话和运行历史保留在各自设备. 应用设置使用 SQLite 事务, 失败时尝试按逆序还原已应用的系统变更.
 - **OpenWrt 配置** 使用 [sysupgrade](https://github.com/openwrt/openwrt/blob/openwrt-25.12/package/base-files/files/sbin/sysupgrade) 生成 tar.gz (压缩及解压后各限 16 MiB). 仅接受本页面导出的归档, 校验板型标识, 平台, 固件主次版本和目标机的备份清单. 包含系统清单中符合条件的 /etc 普通文件, 例如网络, WiFi, 防火墙, 账号, SSH 私钥和自定义脚本. 会过滤卡皮巴拉数据库目录及系统临时生成的停用服务脚本. 设备标记只用于判断兼容性, 备份为明文内容的压缩包.
 - 同机型完整迁移时, 先安装匹配的固件, 卡皮巴拉及所需软件包, 恢复 OpenWrt 配置并手动重启, 再使用备份中的管理地址和 root 密码登录并导入卡皮巴拉配置. 两份文件中的设备名, 时区, 重启计划和自定义 host 以最后一次导入为准. 新机首次恢复重启计划时, 若系统清单中尚无 root 任务表, 只接收由卡皮巴拉生成的单个标准任务段. 限速的系统脚本及 `/lib/upgrade/keep.d/capybara-limits` 按内置内容校验. 重新核对 SSH 主机密钥和服务的开机启动状态. 跨机型 (例如 UTM 到 MT6000) 使用卡皮巴拉 JSON 文件.
 
@@ -128,7 +144,7 @@ Go 服务使用 `log/slog` 输出单行 JSON, 通过 procd 接入 OpenWrt 的 lo
 
 初始计划为每天 04:00, 默认关闭. 保存时只更新 `/etc/crontabs/root` 中由 `# BEGIN capybara-reboot-v1` 和 `# END capybara-reboot-v1` 标记的任务. 启用时启动 OpenWrt cron 并设置开机自启. crond 按路由器本地时间直接运行 `/sbin/reboot`. 停用时将该任务注释, 保留日期, 时间和其它任务. 页面直接读取系统任务表, 在 cron 停止或自启关闭时提供修复操作.
 
-升级时会将旧版 SQLite 中的自定义计划迁移至 cron, 已有受管任务优先. 迁移失败时保留原计划供重试, 成功后清理临时记录. 数据库版本升级到 5, 回退旧版程序时需要使用升级前的数据库副本.
+升级时会将旧版 SQLite 中的自定义计划迁移至 cron, 已有受管任务优先. 迁移失败时保留原计划供重试, 成功后清理临时记录. 数据库版本升级到 6, 回退旧版程序时需要使用升级前的数据库副本.
 
 停止或移除卡皮巴拉后, 已启用的重启计划和设备限速仍由 OpenWrt 执行. 希望一并停用时, 可提前关闭重启计划并清除设备限速.
 
@@ -157,7 +173,7 @@ Vite 会在终端显示开发地址, 默认是 [127.0.0.1:5173](http://127.0.0.1
 | --- | --- |
 | `make dev-wifi` | 启动独立的本地 WiFi 模拟页 |
 | `make test` | 构建前端, 运行前端测试, Go 竞态测试, go vet 和部署脚本测试 |
-| `make build` | 生成 `build/capybara-linux-arm64` |
+| `make build` | 生成 `build/linux-arm64/capybara` 和发布包 `build/capybara-linux-arm64.tar.gz` |
 | `make deploy-dev` | 构建并更新 UTM 中的程序和 procd 脚本, 启用自启并检查运行状态 |
 | `make logs` | 查看虚拟机中 Capybara 的实时日志 |
 | `utmctl status Capybara` | 查看虚拟机状态 |
@@ -167,7 +183,7 @@ Vite 会在终端显示开发地址, 默认是 [127.0.0.1:5173](http://127.0.0.1
 
 ### 发布版本
 
-在 `mebtte/capybara` 仓库为包含源码和[发布工作流](.github/workflows/release.yml)的提交新建 `x.y.z` 格式的标签, 例如 `1.2.3`. 三段均为十进制数字. GitHub Actions 执行 `make test build`, 成功后创建同名 GitHub Release, 自动生成发布说明并附上 `capybara-linux-arm64`.
+在 `mebtte/capybara` 仓库为包含源码和[发布工作流](.github/workflows/release.yml)的提交新建 `x.y.z` 格式的标签, 例如 `1.2.3`. 三段均为十进制数字. GitHub Actions 执行 `make test build`, 成功后创建同名 GitHub Release, 自动生成发布说明并附上 `capybara-linux-arm64.tar.gz`. 压缩包名标明平台, 解压后的可执行文件统一为根目录下的 `capybara`. 构建时会核对文件名和解包后的程序内容.
 
 侧边栏展开时, "卡皮巴拉" 下方显示发布标签. 本地执行 Make 命令时使用当前提交上最高的 `x.y.z` 标签, 缺少匹配标签时显示 "开发版".
 
@@ -185,24 +201,28 @@ SQLite 文件位于 OpenWrt 的 `/etc/capybara/capybara.db`. 首次运行自动�
 # 查看当前设置
 capybara config
 
+# 修改运行端口, 在服务下次启动时生效
+capybara config -port 8080
+
 # 设置新登录的会话有效期和数量上限
 capybara config -session-ttl 72h -max-sessions 64
 ```
 
 - 会话默认从登录时起有效 3 天 (259200 秒). 支持 1 分钟至 72 小时的整秒值. 同时有效的会话默认为 64 个, 可设为 1 至 1024 个.
-- 修改配置后下次登录自动使用新值. 刷新页面, 更新程序和重启都沿用原到期时间. 登出时删除当前会话. 修改 root 密码或锁定账号后, 原会话在下次访问时失效.
+- 修改会话设置后下次登录自动使用新值. 刷新页面, 更新程序和重启都沿用原到期时间. 登出时删除当前会话. 修改 root 密码或锁定账号后, 原会话在下次访问时失效.
 - 设备名, 时区, DNS 映射和当前运行状态以 OpenWrt 为准. `settings` 表保存卡皮巴拉自身的配置. `sessions` 表保存随机 Cookie 的摘要, 绑定当前 root 凭据的校验值, 签发和到期时间. root 密码由 OpenWrt 管理. 普通状态读取只查询数据库, 登录时回收过期记录.
 - 初次从内存会话版本升级时需要重新登录一次. 数据库位于虚拟机持久磁盘, 刷写固件和恢复快照前应单独评估数据保留范围.
 - 可用全局参数 `-db` 指定其他数据库文件. 请使用当前用户专有的目录, 例如 `capybara -db /etc/capybara/capybara.db config`.
 
 ## 运行机制
 
-- `web/src` 管理登录, 会话恢复, 共用布局, 状态, 连接设备, 系统, 重启计划和自定义 host 页面. `web/public` 存放本地 SVG 插图.
+- `web/src` 管理登录, 会话恢复, 共用布局, 状态, 连接设备, 系统, 设置, 重启计划和自定义 host 页面. `web/public` 存放本地 SVG 插图.
 - `internal/server` 处理 `/api/session`. 用 POST 登录, GET 查询状态, DELETE 登出. 通过 `PUT /api/session/hostname` 修改主机名, 通过 `GET` 和 `PUT` 访问 `/api/session/timezone`, `/api/session/hosts` 和 `/api/session/reboot-plan`. 通过 `GET /api/session/power-history` 查询开关机记录, 通过 `POST /api/session/reboot` 请求立即重启. 写请求需要 `X-Capybara-Request: 1`. Cookie 使用 HttpOnly 和 SameSite=Strict, 有效期与 SQLite 中的会话一致.
 - `internal/openwrt` 先确认本机 root 已设置密码, 再由 `http://127.0.0.1:80/ubus` 上的 rpcd 校验. 登录时仅借助 rpcd 校验密码. 后续请求通过卡皮巴拉的持久会话校验后, 用本机 ucode 和 ubus 查询设备状态.
 - `GET /api/session/devices` 读取设备并合并备注, `PUT` 按 MAC 保存备注. `GET /api/session/device-traffic?mac=...` 读取流量汇总. `POST /api/session/traffic-setup` 启动可选安装或启用任务, `GET` 查询进度.
 - `/api/session/device-limits` 通过 GET 查询限速列表及生效状态, PUT 按 MAC 写入一条规则. 速率使用整数 Kbps.
 - `/api/session/wifi` 通过 GET 读取, POST 新增, PUT 改变公网策略, DELETE 删除. 仅通过标准输入传递无线密码.
+- `/api/session/settings` 使用 GET 查询实际端口和启动参数覆盖状态, PUT 修改端口. `/api/session/update` 使用 GET 读取本机更新状态, POST 按顺序执行 `check`, `download` 和 `restart`. 下载和重启需携带已检查的版本号.
 - `/api/session/config` 和 `/api/session/openwrt-backup` 使用 GET 下载, POST 预览, PUT 导入. OpenWrt 请求均携带同源标记, 写入需额外的确认头. `internal/backup` 校验并重打包原生归档.
 - `internal/openwrt` 通过系统的 cron 管理定时重启, 立即重启使用 `ubus call system reboot`. 设备限速由 fw4 和接口事件应用.
 - `deploy/capybara.init` 让 procd 以 root 运行 `/usr/bin/capybara`, 日志接入 logread. `deploy/install.sh` 的目标固定为本机 UTM 的 SSH 端口.
