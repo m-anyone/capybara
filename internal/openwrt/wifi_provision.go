@@ -13,6 +13,10 @@ func (c *Client) prepareWiFiAccess(ctx context.Context, change *wifiChange, mana
 	if err := ctx.Err(); err != nil {
 		return wifiProvision{}, err
 	}
+	// 已有独立网段的防火墙和无线配置分阶段提交. 新建和迁移仍按无线引用恢复网段.
+	if change.Toggle != nil && check.Current != "" {
+		return wifiProvision{Existing: &check}, nil
+	}
 	// 共享网段的公网状态来自 AP 所属网络. 在分配独立网段前核对该快照.
 	if check.Current == "" && change.expectedAccess != nil &&
 		*change.expectedAccess != (WiFiAccessSnapshot{Internet: check.Internet}) {

@@ -62,7 +62,10 @@ const wifiEditCode = `
         verifyTarget();
         if (!current) fields.network = target;
     }
-    if (!length(keys(fields)) && !length(missing) && !length(extra)) done("same");
+    if (!length(keys(fields)) && !length(missing) && !length(extra)) {
+        if (preview) reportPlan();
+        done("same");
+    }
 
     // 为扩展后的双频接口分配相同标记. 旧版独立同名热点编辑后继续独立管理.
     let tag = ap?.capybara_group;

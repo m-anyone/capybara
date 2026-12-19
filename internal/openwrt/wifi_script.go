@@ -122,10 +122,18 @@ function set(id, key, value) {
 }
 `
 
-const wifiWriteCode = wifiWritePrelude + `
+const wifiWriteCode = wifiWritePrelude + wifiEditSnapshotCode + `
+let preview = null;
+function reportPlan() {
+    preview.planned = editSnapshot(preview.current);
+    printf("%J", preview);
+    exit(0);
+}
 function newGroupID() {
+    if (req.groupTag) return req.groupTag;
     let tag = trim(fs.readfile("/proc/sys/kernel/random/uuid") || "");
     if (!tag) exit(1);
+    if (preview) preview.groupTag = tag;
     return tag;
 }
 function remove(s) {
@@ -148,9 +156,17 @@ if ((req.toggle || req.bands) && current && referenced(cfg, current, group)) don
 // 网段配置分两步执行. 在写入无线前核实原配置、目标权限和网络归属.
 function verifyTarget() {
     if (req.check) {
-        printf("%J", {state:"checked", current, before:b64enc(source),
+        let checked = {state:"checked", current, before:b64enc(source),
             internet:owner ? owner.internet : !!ap && network(ap) !== "cb_local",
-            lan:owner ? owner.lan : false, admin:owner ? owner.admin : false});
+            lan:owner ? owner.lan : false, admin:owner ? owner.admin : false};
+        // 在仅驻内存的 UCI 游标中预演同一次编辑, 生成断电后可识别的目标状态.
+        if (req.toggle && current) {
+            preview = checked;
+            preview.zone = owner;
+            preview.initial = editSnapshot(current);
+            return;
+        }
+        printf("%J", checked);
         exit(0);
     }
     if (!req.expect || b64dec(req.expect) !== source || (req.current || "") !== current ||
@@ -171,6 +187,7 @@ if (req.delete) {
 } else {
 ` + wifiEditCode + `
 }
+if (preview) reportPlan();
 ` + wifiCommitCode
 
 const wifiCommitCode = `

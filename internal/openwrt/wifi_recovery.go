@@ -43,6 +43,18 @@ func (c *Client) RecoverWiFi(ctx context.Context) {
 	if err != nil {
 		diagnostics.Warn(ctx, "wifi.recover", "failed", diagnostics.Reason("wifi_storage"))
 	}
+	// 编辑按网段逐一核对, commitZone 会自行取得 DHCP 写锁.
+	networks := pending[:0]
+	for _, j := range pending {
+		if j.Edit == nil {
+			networks = append(networks, j)
+			continue
+		}
+		if ctx.Err() == nil {
+			_ = c.resumeWiFiEdit(ctx, j)
+		}
+	}
+	pending = networks
 	if len(pending) == 0 {
 		return
 	}

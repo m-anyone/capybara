@@ -71,6 +71,8 @@ for (let pkg in packages) {
 }
 ` + wifiPolicyCode + wifiZoneSpec + `
 let existing = wifiPolicy(name), bridge = "br-" + name;
+// 同一次核验后若有外部无线编辑, 交由管理员处理.
+if (req.wireless && b64dec(req.wireless) !== original.wireless) conflict();
 let addresses = [], lan = null, wan = null, aps = [];
 cfg.foreach("network", "interface", function(s) {
     for (let ip in type(s.ipaddr) === "array" ? s.ipaddr : [s.ipaddr])
@@ -143,6 +145,7 @@ for (let pkg in old) {
 }
 for (let pkg in packages)
     if (pending(pkg) || fs.readfile("/etc/config/" + pkg) !== original[pkg]) conflict();
+if (req.validate) { print('{"state":"applied"}'); exit(0); }
 for (let pkg in changed) if (!cfg.commit(pkg)) exit(1);
 printf("%J", {state:"applied"});
 `

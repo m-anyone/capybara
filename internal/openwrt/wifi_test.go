@@ -130,6 +130,7 @@ func TestWiFiChanges(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := testClient(t)
+			testWiFiFiles(t, c)
 			response := wifiResult{State: tc.state, Before: "b2xk", After: "bmV3"}
 			writes, reloads, undo := 0, 0, 0
 			c.run = func(cmd *exec.Cmd) error {

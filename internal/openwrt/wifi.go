@@ -10,11 +10,12 @@ import (
 )
 
 var (
-	ErrInvalidWiFi   = errors.New("openwrt: invalid WiFi configuration")
-	ErrWiFiConflict  = errors.New("openwrt: WiFi configuration conflict")
-	ErrWiFiSharedLAN = errors.New("openwrt: wireless AP on wired LAN")
-	ErrWiFiRollback  = errors.New("openwrt: WiFi rollback failed")
-	wifiSection      = regexp.MustCompile(`^[a-zA-Z0-9_]+$`)
+	ErrInvalidWiFi     = errors.New("openwrt: invalid WiFi configuration")
+	ErrWiFiConflict    = errors.New("openwrt: WiFi configuration conflict")
+	ErrWiFiSharedLAN   = errors.New("openwrt: wireless AP on wired LAN")
+	ErrWiFiRollback    = errors.New("openwrt: WiFi rollback failed")
+	ErrWiFiEditPending = errors.New("openwrt: WiFi edit pending recovery")
+	wifiSection        = regexp.MustCompile(`^[a-zA-Z0-9_]+$`)
 )
 
 type WiFiConfig struct {

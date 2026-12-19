@@ -31,10 +31,12 @@ type Client struct {
 	limitsCleared   bool
 	limitRoot       string
 	wifiRoot        string
-	http            *http.Client
-	shadowPath      string
-	run             func(*exec.Cmd) error
-	stat            func(string) (os.FileInfo, error)
+	// wifiWrites 保护. 等待频段启动时只重查运行状态, 保留正在进行的 DFS 检测.
+	wifiWaiting map[string]string
+	http        *http.Client
+	shadowPath  string
+	run         func(*exec.Cmd) error
+	stat        func(string) (os.FileInfo, error)
 }
 
 func New() *Client {

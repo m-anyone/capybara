@@ -103,6 +103,9 @@ func (z *testZones) fake(t *testing.T) *Client {
 			if (req.Before == nil) != (z.zone == nil) || z.zone != nil && *req.Before != *z.zone {
 				t.Fatal("previous zone mismatch")
 			}
+			if req.Validate {
+				return json.NewEncoder(cmd.Stdout).Encode(zoneResult{State: "applied"})
+			}
 			z.changes = append(z.changes, req)
 			z.zone = req.After
 			output = `{"state":"applied"}`

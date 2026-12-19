@@ -49,6 +49,7 @@ func TestWiFiRollbackDiagnostics(t *testing.T) {
 	for _, failUndo := range []bool{false, true} {
 		ctx, output := captureSteps(t, slog.LevelInfo)
 		c := testClient(t)
+		testWiFiFiles(t, c)
 		reloads := 0
 		c.run = func(cmd *exec.Cmd) error {
 			if cmd.Path == "/sbin/wifi" {

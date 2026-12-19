@@ -60,7 +60,6 @@ func TestWiFiAccess(t *testing.T) {
 	dual := input
 	dual.Internet, dual.LAN, dual.Secondary = false, true, "radio1"
 	ref := WiFiRef{ID: "cfg123", Radio: input.Radio, SSID: input.SSID}
-	off := false
 	add := wifiChange{Add: &input}
 	toggle := wifiChange{Toggle: &ref, Internet: true}
 	remove := wifiChange{Delete: &ref}
@@ -75,12 +74,8 @@ func TestWiFiAccess(t *testing.T) {
 		{"add", add, "", "", "check setup write reload", nil},
 		{"add dual", wifiChange{Add: &dual}, "", "", "check setup write reload", nil},
 		{"migrate shared", toggle, "", "", "check setup write reload", nil},
-		{"keep LAN and admin", toggle, testWiFiName, "", "check setup write", nil},
-		{"disable LAN", wifiChange{Toggle: &ref, LAN: &off}, testWiFiName, "", "check setup write", nil},
-		{"disable admin", wifiChange{Toggle: &ref, Admin: &off}, testWiFiName, "", "check setup write", nil},
 		{"setup failure", add, "", "setup", "check setup", errUnavailable},
 		{"stale migration", toggle, "", "conflict", "check setup write undo", ErrWiFiConflict},
-		{"network changed", toggle, testWiFiName, "conflict", "check setup write undo", ErrWiFiConflict},
 		{"write failure", add, "", "write", "check setup write undo", errUnavailable},
 		{"reload failure", add, "", "reload", "check setup write reload rollback reload undo", errUnavailable},
 		{"delete independent", remove, testWiFiName, "", "check write reload remove", nil},
@@ -137,9 +132,6 @@ func TestWiFiAccess(t *testing.T) {
 						if want.Toggle != nil && want.Admin == nil {
 							want.Admin = &reply.Admin
 						}
-						if tc.current != "" {
-							reply.State = "same"
-						}
 						if m.fail == "conflict" {
 							reply.State = "conflict"
 						}
@@ -153,6 +145,61 @@ func TestWiFiAccess(t *testing.T) {
 			if err := c.applyWiFi(ctx, tc.change, m); err != tc.want || strings.Join(m.events, " ") != tc.events {
 				t.Fatalf("err=%v events=%v", err, m.events)
 			}
+		})
+	}
+}
+
+// 权限单独编辑时沿用当前无线配置, 仍核对权限快照和活动频段.
+func TestWiFiAccessOnly(t *testing.T) {
+	off := false
+	for _, tc := range []struct {
+		name       string
+		lan, admin *bool
+		conflict   bool
+	}{
+		{"keep LAN and admin", nil, nil, false},
+		{"disable LAN", &off, nil, false},
+		{"disable admin", nil, &off, false},
+		{"network changed", nil, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := wifiZone{Gateway: "192.168.240.1", LAN: true, Admin: true}
+			z := testZones{name: testWiFiName, zone: &old}
+			c := z.fake(t)
+			run := c.run
+			verified := false
+			c.run = func(cmd *exec.Cmd) error {
+				switch strings.Join(cmd.Args, " ") {
+				case "/usr/bin/ucode -e " + wifiWriteCode:
+					var change wifiChange
+					if json.NewDecoder(cmd.Stdin).Decode(&change) != nil || !change.Check {
+						t.Fatal("unexpected wireless write")
+					}
+					zone := old
+					if tc.conflict {
+						zone.Internet = true
+					}
+					return json.NewEncoder(cmd.Stdout).Encode(wifiResult{State: "checked", Before: "b2xk", Current: z.name, Zone: &zone, Initial: "same", Planned: "same"})
+				case "/usr/bin/ucode -e " + wifiEditStateCode:
+					return json.NewEncoder(cmd.Stdout).Encode(wifiEditState{Zone: *z.zone, Snapshot: "same", Wireless: "b2xk"})
+				case "/usr/bin/ucode -e " + wifiEditRuntimeCode:
+					if z.zone.Internet {
+						t.Fatal("granted internet before verification")
+					}
+					verified = true
+					return json.NewEncoder(cmd.Stdout).Encode(true)
+				}
+				return run(cmd)
+			}
+			err := c.SetWiFiAccess(t.Context(), WiFiRef{"home", "radio0", "Home"}, true, tc.lan, tc.admin, nil)
+			if tc.conflict {
+				if err != ErrWiFiConflict || len(z.changes) != 0 {
+					t.Fatalf("overrode new permissions: %v", err)
+				}
+			} else if err != nil || !verified || !z.zone.Internet || z.zone.LAN != (tc.lan == nil) || z.zone.Admin != (tc.admin == nil) {
+				t.Fatalf("incorrect access-only edit: %v, %v", z.zone, err)
+			}
+			checkPendingWiFi(t, c, "")
 		})
 	}
 }

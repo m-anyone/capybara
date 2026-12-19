@@ -40,11 +40,11 @@ func TestWiFiUpdateTransaction(t *testing.T) {
 		want   error
 		events string
 	}{
-		{"save", nil, "check commit reload"},
+		{"save", nil, "check commit reload verify"},
 		{"stale permissions", ErrWiFiConflict, "check"},
 		{"stale shared network", ErrWiFiConflict, "check"},
-		{"external change", ErrWiFiConflict, "check commit"},
-		{"reload failure", errUnavailable, "check commit reload rollback reload"},
+		{"external change", ErrWiFiConflict, "check commit verify"},
+		{"reload failure", errUnavailable, "check commit reload rollback reload verify"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			update := WiFiUpdate{
@@ -76,14 +76,16 @@ func TestWiFiUpdateTransaction(t *testing.T) {
 						change.Toggle == nil || *change.Toggle != ref {
 						t.Fatal("missing fields in combined update")
 					}
-					result := wifiResult{State: "checked", Before: "b2xk", Current: z.name, Internet: true}
+					result := wifiResult{State: "checked", Before: "b2xk", Current: z.name, Internet: true, Zone: z.zone,
+						Initial: "previous", Planned: "updated"}
 					if change.Check {
 						events = append(events, "check")
 					} else {
 						events = append(events, "commit")
 						if change.Expect != result.Before || change.Target != testWiFiName ||
-							change.Current != testWiFiName || *z.zone != (wifiZone{Gateway: original.Gateway, Admin: true}) {
-							t.Fatal("missing original wireless snapshot or new permissions")
+							change.Current != testWiFiName || *z.zone != (wifiZone{Gateway: original.Gateway}) ||
+							*change.LAN || *change.Admin || change.Internet {
+							t.Fatal("wireless commit must use restrictive policy")
 						}
 						result.State, result.After = "ok", "bmV3"
 						if tc.name == "external change" {
@@ -91,6 +93,18 @@ func TestWiFiUpdateTransaction(t *testing.T) {
 						}
 					}
 					return json.NewEncoder(cmd.Stdout).Encode(result)
+				case "/usr/bin/ucode -e " + wifiEditStateCode:
+					snapshot := "previous"
+					if tc.name == "save" {
+						snapshot = "updated"
+					}
+					return json.NewEncoder(cmd.Stdout).Encode(wifiEditState{Zone: *z.zone, Snapshot: snapshot, Wireless: "d2lmaQ=="})
+				case "/usr/bin/ucode -e " + wifiEditRuntimeCode:
+					if *z.zone != (wifiZone{Gateway: original.Gateway}) {
+						t.Fatal("granted access before checking the AP")
+					}
+					events = append(events, "verify")
+					return json.NewEncoder(cmd.Stdout).Encode(true)
 				case "/sbin/wifi reload":
 					events = append(events, "reload")
 					if tc.name == "reload failure" && !slices.Contains(events, "rollback") {
@@ -115,6 +129,10 @@ func TestWiFiUpdateTransaction(t *testing.T) {
 				err != nil && z.zone != nil && *z.zone != original {
 				t.Fatal("unexpected access change after failed update")
 			}
+			if err == nil && *z.zone != (wifiZone{Gateway: original.Gateway, Admin: true}) {
+				t.Fatal("missing final policy")
+			}
+			checkPendingWiFi(t, c, "")
 		})
 	}
 }

@@ -33,6 +33,7 @@ type wifiChange struct {
 	LAN      *bool           `json:"lan,omitempty"`
 	Admin    *bool           `json:"admin,omitempty"`
 	Target   string          `json:"target,omitempty"`
+	GroupTag string          `json:"groupTag,omitempty"`
 	Expect   string          `json:"expect,omitempty"`
 	Current  string          `json:"current,omitempty"`
 	Check    bool            `json:"check"`
@@ -42,6 +43,9 @@ type wifiChange struct {
 }
 
 type wifiResult struct {
+	Initial  string    `json:"initial,omitempty"`
+	Planned  string    `json:"planned,omitempty"`
+	GroupTag string    `json:"groupTag,omitempty"`
 	Zone     *wifiZone `json:"zone,omitempty"`
 	State    string    `json:"state"`
 	Before   string    `json:"before"`
@@ -140,6 +144,9 @@ func (c *Client) applyWiFi(ctx context.Context, change wifiChange, manager wifiN
 	if err != nil {
 		return err
 	}
+	if setup.Existing != nil {
+		return c.editManagedWiFi(ctx, change, *setup.Existing)
+	}
 	// 提交可能断开浏览器连接. 先持久化无线回滚, 再撤销网段.
 	ctx = context.WithoutCancel(ctx)
 	err = c.commitWiFi(ctx, change, manager, setup.Journal)
@@ -166,7 +173,9 @@ func (c *Client) commitWiFi(ctx context.Context, change wifiChange, manager wifi
 		}
 		return err
 	}
-	if journal != nil && c.syncWiFiConfig("wireless") != nil {
+	// 单独编辑名称, 密码, 频段和启用状态时, 全部接口来自同一次原子提交.
+	// 在重载前同步正式文件和目录, 让 OpenWrt 开机时读取完整的无线配置.
+	if c.syncWiFiConfig("wireless") != nil {
 		err = errUnavailable
 	} else {
 		err = c.reloadWiFi(ctx)
@@ -185,7 +194,7 @@ func (c *Client) commitWiFi(ctx context.Context, change wifiChange, manager wifi
 		// 恢复配置并重新加载都成功后才记为回滚完成.
 		start := time.Now()
 		undoErr := c.runUCIScript(ctx, wifiRollbackCode, result, nil)
-		if undoErr == nil && journal != nil {
+		if undoErr == nil {
 			undoErr = c.syncWiFiConfig("wireless")
 		}
 		if undoErr == nil {

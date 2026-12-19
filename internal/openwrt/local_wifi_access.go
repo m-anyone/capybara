@@ -9,9 +9,10 @@ import (
 )
 
 type wifiProvision struct {
-	Name    string
-	Undo    func(context.Context) error
-	Journal *wifiJournal
+	Existing *wifiResult
+	Name     string
+	Undo     func(context.Context) error
+	Journal  *wifiJournal
 }
 
 type wifiZone struct {
@@ -23,12 +24,14 @@ type wifiZone struct {
 }
 
 type zoneChange struct {
-	Name   string    `json:"name"`
-	Before *wifiZone `json:"before"`
-	After  *wifiZone `json:"after"`
-	Probe  bool      `json:"probe,omitempty"`
-	Create bool      `json:"create,omitempty"`
-	Undo   bool      `json:"undo,omitempty"`
+	Validate bool      `json:"validate,omitempty"`
+	Wireless string    `json:"wireless,omitempty"`
+	Name     string    `json:"name"`
+	Before   *wifiZone `json:"before"`
+	After    *wifiZone `json:"after"`
+	Probe    bool      `json:"probe,omitempty"`
+	Create   bool      `json:"create,omitempty"`
+	Undo     bool      `json:"undo,omitempty"`
 }
 
 type zoneResult struct {
@@ -141,11 +144,13 @@ func (c *Client) commitZone(ctx context.Context, change zoneChange) error {
 	if _, err := c.zoneScript(ctx, change); err != nil {
 		return err
 	}
-	// 确认网段已落盘再让无线接口引用它. 删除失败时同样先持久化恢复的网段.
+	// 独立网段的编辑只修改 firewall. 同步完成后才能继续无线提交或清理恢复记录.
 	if change.Before == nil || change.After == nil {
 		if err := c.syncWiFiConfig("network", "dhcp", "firewall"); err != nil {
 			return errUnavailable
 		}
+	} else if change.Wireless != "" && c.syncWiFiConfig("firewall") != nil {
+		return errUnavailable
 	}
 	if err := c.reloadZone(ctx, change.Before == nil || change.After == nil); err != nil {
 		return err
