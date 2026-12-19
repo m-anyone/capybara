@@ -34,7 +34,7 @@ func TestTrafficArchiveMigration(t *testing.T) {
 		}
 	})
 	db := openStore(t, path)
-	checkMigrationVersion(t, db.db, 8)
+	checkMigrationVersion(t, db.db, 9)
 	var sync int
 	if err := db.db.QueryRow("PRAGMA synchronous").Scan(&sync); err != nil || sync < 2 {
 		t.Fatalf("synchronous: %d, %v", sync, err)

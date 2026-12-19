@@ -42,7 +42,7 @@ func migrate(tx *sql.Tx) error {
 	// 每项迁移从对应的 user_version 向前升级一级, 新建数据库也走同一路径.
 	migrations := []string{
 		schema, rebootSchema, powerSchema, deviceNotesSchema, migrateCronSchema,
-		portSchema, trafficResetSchema, trafficArchiveSchema,
+		portSchema, trafficResetSchema, trafficArchiveSchema, configImportSchema,
 	}
 	if version < 0 || version > len(migrations) {
 		return fmt.Errorf("unsupported schema version %d", version)

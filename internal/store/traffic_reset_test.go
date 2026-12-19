@@ -38,7 +38,7 @@ func TestTrafficResetMigration(t *testing.T) {
 	t.Run("upgrade", func(t *testing.T) {
 		ctx := t.Context()
 		db := openStore(t, path)
-		checkMigrationVersion(t, db.db, 8)
+		checkMigrationVersion(t, db.db, 9)
 		if cfg := snapshot(t, db); cfg.Port != 9000 || len(cfg.DeviceNotes) != 1 || cfg.DeviceNotes[0] != (DeviceNote{mac, "手机"}) {
 			t.Fatalf("existing configuration changed: %+v", cfg)
 		}

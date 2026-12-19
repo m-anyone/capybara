@@ -99,6 +99,22 @@ func (s *Store) ImportConfig(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer tx.Rollback()
+	// 在同一写事务中检查恢复记录, 保护跨进程导入中的应用配置.
+	var pending bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM config_import)
+		OR EXISTS(SELECT 1 FROM config_import_step)`).Scan(&pending); err != nil {
+		return err
+	}
+	if pending {
+		return errors.New("configuration import pending")
+	}
+	if err := writeConfig(ctx, tx, cfg); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func writeConfig(ctx context.Context, tx *sql.Tx, cfg Config) error {
 	if _, err := tx.ExecContext(ctx, updateSettings, cfg.SessionTTLSeconds, cfg.MaxSessions, cfg.Port); err != nil {
 		return err
 	}
@@ -120,5 +136,5 @@ func (s *Store) ImportConfig(ctx context.Context, cfg Config) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }

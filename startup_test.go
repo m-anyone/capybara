@@ -27,7 +27,7 @@ func TestStartupKeepsSchemaOnListenerFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer raw.Close()
-	if _, err := raw.Exec("DROP TABLE traffic_archive_days; DROP TABLE traffic_totals; DROP TABLE traffic_resets; PRAGMA user_version=6"); err != nil {
+	if _, err := raw.Exec("DROP TABLE config_import_step; DROP TABLE config_import; DROP TABLE traffic_archive_days; DROP TABLE traffic_totals; DROP TABLE traffic_resets; PRAGMA user_version=6"); err != nil {
 		t.Fatal(err)
 	}
 	busy, err := net.Listen("tcp", "127.0.0.1:0")

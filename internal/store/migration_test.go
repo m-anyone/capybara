@@ -41,7 +41,7 @@ func TestMigrationAbortAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	checkMigrationVersion(t, m.tx, 8)
+	checkMigrationVersion(t, m.tx, 9)
 	if port, err := m.Port(); err != nil || port != 9100 {
 		t.Fatalf("port during trial: %d, %v", port, err)
 	}
@@ -72,7 +72,7 @@ func TestMigrationAbortAndRetry(t *testing.T) {
 	if err := next.Close(); err != nil {
 		t.Fatal(err)
 	}
-	checkMigrationVersion(t, raw, 8)
+	checkMigrationVersion(t, raw, 9)
 	checkSession(t, db, id, key, true)
 	if cfg := snapshot(t, db); cfg.Port != 9080 || len(cfg.DeviceNotes) != 1 || cfg.DeviceNotes[0].Note != "家用" {
 		t.Fatalf("settings after retry: %+v", cfg)

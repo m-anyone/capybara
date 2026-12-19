@@ -40,7 +40,7 @@ func TestMigrateRebootPlan(t *testing.T) {
 		}
 	})
 	db := openStore(t, path)
-	checkMigrationVersion(t, db.db, 8)
+	checkMigrationVersion(t, db.db, 9)
 	if got, err := db.Port(ctx); err != nil || got != DefaultPort {
 		t.Fatalf("port after migration: %d, %v", got, err)
 	}
