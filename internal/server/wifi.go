@@ -65,7 +65,7 @@ func (a *api) serveWiFi(w http.ResponseWriter, r *http.Request, write func(http.
 	}
 	if r.Method != http.MethodGet {
 		// 访问权限切换可能触发无线网络和防火墙重载, 为结果校验预留时间.
-		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Minute))
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(90 * time.Second))
 		if !write(w, r) {
 			return
 		}
@@ -160,6 +160,9 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 			err = openwrt.ErrInvalidWiFi
 		}
 	}
+	if errors.Is(err, openwrt.ErrWiFiEditPending) {
+		a.scheduleWiFiEdits()
+	}
 	return wifiWriteOK(w, err)
 }
 
@@ -171,6 +174,8 @@ func wifiWriteOK(w http.ResponseWriter, err error) bool {
 		w.WriteHeader(http.StatusBadRequest)
 	case errors.Is(err, openwrt.ErrWiFiSharedLAN):
 		w.WriteHeader(http.StatusUnprocessableEntity)
+	case errors.Is(err, openwrt.ErrWiFiEditPending):
+		w.WriteHeader(http.StatusFailedDependency)
 	case errors.Is(err, openwrt.ErrWiFiRollback):
 		w.WriteHeader(http.StatusInternalServerError)
 	case errors.Is(err, openwrt.ErrWiFiConflict):

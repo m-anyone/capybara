@@ -60,6 +60,7 @@ type api struct {
 	updates     updateTask
 	traffic     traffic.History
 	wifiFaults  wifiFaultLog
+	wifiRetries wifiEditRetries
 	setup       trafficTask
 	router      router
 	db          *store.Store

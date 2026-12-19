@@ -68,6 +68,9 @@ func failureReason(action string, status int) string {
 		}
 		return "conflict"
 	case 424:
+		if strings.HasPrefix(action, "wifi.") {
+			return "config_changed"
+		}
 		if traffic {
 			return "not_installed"
 		}

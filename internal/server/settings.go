@@ -13,6 +13,7 @@ import (
 
 type Runtime struct {
 	ScheduleTraffic func(context.Context) error
+	RetryWiFiEdits  func(context.Context) bool
 	Port            func() int
 	ChangePort      func(ctx context.Context, port int, save func(context.Context) error) error
 	Version         string

@@ -27,6 +27,8 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 	}
 	// 已按日统计的旧部署在升级后补齐 cron. 调度失败时保持 Web 和实时采样可用.
 	_ = a.scheduleTraffic(ctx)
+	// 开机时仍在等待无线接口就绪的编辑, 交给后台继续核对.
+	a.scheduleWiFiEdits()
 }
 
 func (a *api) adoptRebootPlan(ctx context.Context) error {
