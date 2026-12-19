@@ -1,4 +1,4 @@
-import { request, SessionError } from "./session.ts";
+import { readJSON, request, responseError, SessionError } from "./session.ts";
 import { validClock, validRouterTime } from "./time.ts";
 
 export interface RebootPlan {
@@ -7,7 +7,10 @@ export interface RebootPlan {
   days: number[];
 }
 
+export type CronIssue = "stopped" | "pending" | "missing";
+
 export interface SavedPlan extends RebootPlan {
+  cronIssue?: CronIssue;
   routerTime: string;
 }
 
@@ -23,9 +26,12 @@ export function validPlan(plan: RebootPlan): boolean {
 
 async function readPlan(response: Response): Promise<SavedPlan | null> {
   if (response.status === 401) return null;
-  if (!response.ok) throw new SessionError(response.status, "reboot");
-  const plan: SavedPlan = await response.json();
-  if (!validPlan(plan) || !validRouterTime(plan.routerTime)) throw new SessionError(502);
+  if (!response.ok) throw responseError(response, "reboot");
+  const plan = await readJSON<SavedPlan>(response, "reboot");
+  if (!validPlan(plan) || !validRouterTime(plan.routerTime)
+    || (plan.cronIssue !== undefined && !["stopped", "pending", "missing"].includes(plan.cronIssue))) {
+    throw responseError(response, "reboot", 502);
+  }
   return plan;
 }
 
@@ -44,6 +50,6 @@ export async function savePlan(plan: RebootPlan): Promise<SavedPlan | null> {
 export async function rebootNow(): Promise<true | null> {
   const response = await request("/api/session/reboot", "POST");
   if (response.status === 401) return null;
-  if (response.status !== 202) throw new SessionError(response.status, "rebootNow");
+  if (response.status !== 202) throw responseError(response, "rebootNow");
   return true;
 }

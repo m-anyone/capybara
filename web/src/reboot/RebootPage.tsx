@@ -9,9 +9,12 @@ export function RebootPage({ onChange }: { onChange: (session: null) => void }) 
   const { saved, error, retry, apply } = useSetting(loadPlan, onChange);
 
   if (error) return (
-    <div className="flex flex-wrap items-center gap-3">
-      <span className="text-danger">{error}</span>
-      <Button variant="secondary" onPress={retry}>重新加载</Button>
+    <div className="plan-layout">
+      <div className="col-span-full flex flex-wrap items-center gap-3">
+        <span className="text-danger wrap-anywhere">{error}</span>
+        <Button variant="secondary" onPress={retry}>重新加载</Button>
+      </div>
+      <PowerHistory onChange={onChange} />
     </div>
   );
   if (!saved) return <Spinner className="mx-auto my-10" />;

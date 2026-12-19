@@ -1,20 +1,22 @@
-import { Button, Card, Form, Input, Label, Spinner, Switch, ToggleButton } from "@heroui/react";
+import { Button, Card, Form, Input, Label, Switch, ToggleButton } from "@heroui/react";
 import { useState, type FormEvent } from "react";
-import { validPlan, type RebootPlan } from "../api/reboot";
+import { validPlan, type RebootPlan, type SavedPlan } from "../api/reboot";
 import { message } from "../api/session";
-import { samePlan, weekdays } from "./plan";
+import { ServiceSetupButton } from "../components/ServiceSetup";
+import { planAction, samePlan, weekdays } from "./plan";
 
 interface Props {
-  saved: RebootPlan;
+  saved: SavedPlan;
   onSave: (plan: RebootPlan) => Promise<void>;
 }
 
 export function PlanForm({ saved, onSave }: Props) {
-  const [plan, setPlan] = useState(saved);
+  const [plan, setPlan] = useState<RebootPlan>(saved);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const changed = !samePlan(saved, plan);
+  const action = planAction(saved, plan);
 
   function edit(fields: Partial<RebootPlan>) {
     setPlan({ ...plan, ...fields });
@@ -29,8 +31,9 @@ export function PlanForm({ saved, onSave }: Props) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !changed || !validPlan(plan)) return;
+    if (busy || !action || !validPlan(plan)) return;
     setBusy(true);
+    setSuccess(false);
     setError("");
     try {
       await onSave(plan);
@@ -79,11 +82,10 @@ export function PlanForm({ saved, onSave }: Props) {
         <Card.Footer>
           {error && <span className="text-danger">{error}</span>}
           {changed && !error && <span className="text-muted">待保存</span>}
-          {success && <span className="text-accent">已保存</span>}
-          <Button type="button" variant="secondary" isDisabled={!changed || busy} onPress={() => edit(saved)}>还原</Button>
-          <Button type="submit" isPending={busy} isDisabled={!changed || !validPlan(plan)}>
-            {busy && <Spinner size="sm" color="current" />}保存
-          </Button>
+          {success && !saved.cronIssue && <span className="text-accent">已保存</span>}
+          {(changed || !saved.cronIssue) &&
+            <Button type="button" variant="secondary" isDisabled={!changed || busy} onPress={() => edit(saved)}>还原</Button>}
+          <ServiceSetupButton type="submit" busy={busy} action={action ?? "保存"} isDisabled={!action || !validPlan(plan)} />
         </Card.Footer>
       </Form>
     </Card>

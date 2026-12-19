@@ -5,7 +5,7 @@ import { useRouterClock } from "../hooks/useRouterClock";
 import { useSetting } from "../hooks/useSetting";
 
 interface Props {
-  routerTime: string;
+  routerTime?: string;
   onChange: (session: null) => void;
 }
 
@@ -14,8 +14,15 @@ function Timestamp({ value }: { value: string }) {
   return <time dateTime={value}>{value.slice(0, 10)} {value.slice(11, 19)}</time>;
 }
 
-function CycleRow({ cycle, now }: { cycle: PowerCycle; now: number }) {
+function LiveDuration({ cycle, routerTime }: { cycle: PowerCycle; routerTime: string }) {
+  const { now } = useRouterClock(routerTime);
   const seconds = runningSeconds(cycle, now);
+  return seconds === null ? "-" : clockDuration(seconds);
+}
+
+function CycleRow({ cycle, routerTime }: { cycle: PowerCycle; routerTime?: string }) {
+  // 计划读取失败时保留独立的历史记录. 当前运行时长只用路由器报告的时间计算.
+  const seconds = cycle.stopped ? runningSeconds(cycle, 0) : null;
   return (
     <tr>
       <td data-label="开机时间">
@@ -28,14 +35,16 @@ function CycleRow({ cycle, now }: { cycle: PowerCycle; now: number }) {
         {cycle.stopped ? <Timestamp value={cycle.stopped} />
           : <span className="text-muted">{cycle.current ? "-" : "未记录"}</span>}
       </td>
-      <td data-label="运行时长">{seconds === null ? "-" : clockDuration(seconds)}</td>
+      <td data-label="运行时长">
+        {cycle.current && routerTime ? <LiveDuration cycle={cycle} routerTime={routerTime} />
+          : seconds === null ? "-" : clockDuration(seconds)}
+      </td>
     </tr>
   );
 }
 
 export function PowerHistory({ routerTime, onChange }: Props) {
   const { saved, error, retry } = useSetting(loadPowerHistory, onChange);
-  const { now } = useRouterClock(routerTime);
   return (
     <Card className="power-history">
       <Card.Header><Card.Title>最近开关机记录</Card.Title></Card.Header>
@@ -50,7 +59,7 @@ export function PowerHistory({ routerTime, onChange }: Props) {
         <table>
           <thead><tr><th>开机时间</th><th>关机时间</th><th>运行时长</th></tr></thead>
           <tbody>
-            {saved.map((cycle, i) => <CycleRow key={i} cycle={cycle} now={now} />)}
+            {saved.map((cycle, i) => <CycleRow key={i} cycle={cycle} routerTime={routerTime} />)}
           </tbody>
         </table>
       )}
