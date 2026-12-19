@@ -24,11 +24,11 @@ func trial(staged, target, database string) *Trial {
 }
 
 // 先启动候选文件, 原程序仍留在 procd 使用的固定位置. exec 保留 PID, 启动参数和日志管道.
-func (p *Program) Exec(ctx context.Context, database string, snapshot func(context.Context, string) error) error {
+func (p *Program) Exec(ctx context.Context, snapshot func(context.Context, string) error) error {
 	if !p.Supported() || p.staged == "" {
 		return errInstall
 	}
-	return trial(p.staged, p.path, database).launch(ctx, snapshot)
+	return trial(p.staged, p.path, p.database).launch(ctx, snapshot)
 }
 
 func (t *Trial) launch(ctx context.Context, snapshot func(context.Context, string) error) error {

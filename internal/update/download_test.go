@@ -13,6 +13,10 @@ import (
 	"testing/iotest"
 )
 
+func writeTo(dst io.Writer) openPayload {
+	return func(int64) (io.Writer, error) { return dst, nil }
+}
+
 func TestDownloadCheckedRelease(t *testing.T) {
 	data := make([]byte, 128<<10)
 	rng := rand.NewPCG(7, 12)
@@ -45,7 +49,7 @@ func TestDownloadCheckedRelease(t *testing.T) {
 	var dst strings.Builder
 	var count int
 	var last int64
-	err = c.Download(t.Context(), r, &dst, func(n int64) {
+	err = c.Download(t.Context(), r, writeTo(&dst), func(n int64) {
 		if n <= last || n > r.Size {
 			t.Fatalf("progress: %d -> %d, written %d", last, n, dst.Len())
 		}
@@ -73,7 +77,7 @@ func TestDownloadBlocksRedirects(t *testing.T) {
 			calls++
 			return redirect(target), nil
 		})
-		if err := c.Download(t.Context(), release, io.Discard, nil); err != ErrNetwork || calls != 1 {
+		if err := c.Download(t.Context(), release, writeTo(io.Discard), nil); err != ErrNetwork || calls != 1 {
 			t.Errorf("%q: %d requests, %v", target, calls, err)
 		}
 	}
@@ -116,7 +120,7 @@ func TestPackageLayout(t *testing.T) {
 		packageAsset(t, "symlink", "capybara"),
 		valid + valid, valid[:len(valid)-2], valid + "trailing", "bare binary",
 	} {
-		if unpack(strings.NewReader(archive), io.Discard) == nil {
+		if unpack(strings.NewReader(archive), writeTo(io.Discard)) == nil {
 			t.Fatalf("accepted invalid package (%d bytes)", len(archive))
 		}
 	}
@@ -156,7 +160,7 @@ func TestDownloadFailure(t *testing.T) {
 			if tc.name == "write failure" {
 				dst = failingWriter{}
 			}
-			if err := c.Download(t.Context(), want, dst, nil); err != tc.want {
+			if err := c.Download(t.Context(), want, writeTo(dst), nil); err != tc.want {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
 		})

@@ -8,12 +8,16 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"io"
 	"time"
 )
 
+// 只有经校验的 tar 头给出了实际程序大小, 此时再检查存储并创建目标文件.
+type openPayload func(size int64) (io.Writer, error)
+
 // Download 只用检查时选定的标签和固定包名构造地址. 下载进度和 SHA-256 均按压缩包计量.
-func (c *Client) Download(ctx context.Context, r Release, dst io.Writer, progress func(int64)) error {
+func (c *Client) Download(ctx context.Context, r Release, open openPayload, progress func(int64)) error {
 	if _, ok := parseVersion(r.Version); !ok || r.Size <= 0 || r.Size > maxBinary {
 		return ErrInvalidRelease
 	}
@@ -30,11 +34,11 @@ func (c *Client) Download(ctx context.Context, r Release, dst io.Writer, progres
 	}
 	hash := sha256.New()
 	raw := &packageReader{source: io.LimitReader(res.Body, r.Size+1), progress: progress, limit: r.Size}
-	err = unpack(io.TeeReader(raw, hash), dst)
+	err = unpack(io.TeeReader(raw, hash), open)
 	if raw.failed {
 		return cmp.Or(ctx.Err(), ErrNetwork)
 	}
-	if err == ErrStorage {
+	if errors.Is(err, ErrStorage) {
 		return err
 	}
 	if err != nil || raw.received != r.Size || !bytes.Equal(hash.Sum(nil), r.digest[:]) {
@@ -75,8 +79,8 @@ func (w programWriter) Write(data []byte) (int, error) {
 	return n, nil
 }
 
-// 只将根目录下的单个普通文件写入已创建的临时文件. 归档路径和权限均由服务端控制.
-func unpack(source io.Reader, dst io.Writer) error {
+// 只提取根目录下的单个普通文件. 归档路径和权限均由服务端控制.
+func unpack(source io.Reader, open openPayload) error {
 	buf := bufio.NewReader(source)
 	gz, err := gzip.NewReader(buf)
 	if err != nil {
@@ -91,6 +95,10 @@ func unpack(source io.Reader, dst io.Writer) error {
 	if err != nil || entry.Typeflag != tar.TypeReg || entry.Name != "capybara" || entry.Linkname != "" ||
 		entry.Size <= 0 || entry.Size > maxBinary {
 		return ErrVerification
+	}
+	dst, err := open(entry.Size)
+	if err != nil {
+		return err
 	}
 	if n, err := io.Copy(programWriter{dst}, archive); err != nil || n != entry.Size {
 		return cmp.Or(err, ErrVerification)

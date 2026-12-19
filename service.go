@@ -44,9 +44,11 @@ func serve(ctx context.Context, addr, path string, trial *update.Trial, guard *r
 		}
 	}
 	for {
-		program := update.NewProgram()
+		program := update.NewProgram(s.path)
 		restart, err := s.run(ctx, web, program, failure)
-		program.Discard()
+		if program.Discard() != nil {
+			diagnostics.Warn(ctx, "service.cleanup", "failed", diagnostics.Reason("storage"))
+		}
 		if !restart || ctx.Err() != nil {
 			return err
 		}
@@ -141,7 +143,7 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 	if !requested || ctx.Err() != nil {
 		return false, err
 	}
-	return true, s.guard.Handoff(func() error { return program.Exec(ctx, s.path, db.Snapshot) })
+	return true, s.guard.Handoff(func() error { return program.Exec(ctx, db.Snapshot) })
 }
 
 func (s startup) finishUpdate(ctx context.Context) {

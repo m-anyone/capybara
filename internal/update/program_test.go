@@ -13,7 +13,8 @@ import (
 func TestProgramStageAndConfirm(t *testing.T) {
 	const binary = "#!/bin/sh\n[ \"$1\" = version ] || exit 1\necho 1.12.3\n"
 	asset := packageAsset(t, binary, "capybara")
-	program := NewProgram()
+	program := NewProgram(filepath.Join(t.TempDir(), "state.db"))
+	trialFile(t, program.database, "database")
 	program.path = filepath.Join(t.TempDir(), "capybara")
 	trialFile(t, program.path, "old")
 	program.client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
@@ -74,7 +75,7 @@ func TestProgramStageAndConfirm(t *testing.T) {
 }
 
 func TestInstalledExecutableRequired(t *testing.T) {
-	p := NewProgram()
+	p := NewProgram(filepath.Join(t.TempDir(), "state.db"))
 	p.path = filepath.Join(t.TempDir(), "capybara")
 	trialFile(t, p.path, "another binary")
 	if p.Supported() || p.Download(t.Context(), Release{}, nil) == nil || p.Restart(t.Context(), Release{}) == nil {

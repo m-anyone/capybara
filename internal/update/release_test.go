@@ -125,7 +125,7 @@ func TestGitHubTimeout(t *testing.T) {
 		t.Fatalf("Latest: %v", err)
 	}
 	r := Release{Version: "1.2.3", Size: 3}
-	if err := c.Download(ctx, r, io.Discard, nil); err != context.DeadlineExceeded {
+	if err := c.Download(ctx, r, writeTo(io.Discard), nil); err != context.DeadlineExceeded {
 		t.Fatalf("Download: %v", err)
 	}
 }

@@ -36,7 +36,7 @@ func TestStartupKeepsSchemaOnListenerFailure(t *testing.T) {
 	}
 	defer busy.Close()
 	s := startup{addr: busy.Addr().String(), path: path}
-	restart, err := s.run(t.Context(), nil, update.NewProgram(), "")
+	restart, err := s.run(t.Context(), nil, update.NewProgram(path), "")
 	var operation *net.OpError
 	if restart || !errors.As(err, &operation) || operation.Op != "listen" {
 		t.Fatalf("expected listener failure, got %v, %v", restart, err)

@@ -21,7 +21,7 @@ func TestBuildPackage(t *testing.T) {
 	}
 	defer compressed.Close()
 	before, after := sha256.New(), sha256.New()
-	if err := unpack(compressed, after); err != nil {
+	if err := unpack(compressed, writeTo(after)); err != nil {
 		t.Fatal(err)
 	}
 	binary, err := os.Open(filepath.Join(root, "linux-arm64", "capybara"))
