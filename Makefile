@@ -5,13 +5,18 @@ ifndef VITE_CAPYBARA_VERSION
 export VITE_CAPYBARA_VERSION := $(shell git tag --points-at HEAD --sort=-version:refname 2>/dev/null | grep -E '^[0-9]+[.][0-9]+[.][0-9]+$$' | head -n 1)
 endif
 
-bin := build/capybara-linux-arm64
+platform := linux-arm64
+bin := build/$(platform)/capybara
+archive := build/capybara-$(platform).tar.gz
 config := $(HOME)/Library/Application Support/Capybara/OpenWrt
 guest := ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none -o StrictHostKeyChecking=yes -o 'UserKnownHostsFile="$(config)/known_hosts"' -o GlobalKnownHostsFile=/dev/null -i "$(config)/id_ed25519" -p 2222 root@127.0.0.1
 
-# 在 Go 编译时嵌入 Vite 产物.
+# 平台写在压缩包名中. 切换到程序目录打包, 解压后直接得到 capybara.
 build: web
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=$$VITE_CAPYBARA_VERSION" -o $(bin) .
+	COPYFILE_DISABLE=1 tar -czf $(archive) -C $(dir $(bin)) capybara
+	test "$$(tar -tzf $(archive))" = capybara
+	CAPYBARA_BUILD_DIR="$(CURDIR)/build" go test ./internal/update -run '^TestBuildPackage$$' -count=1
 
 web: web/node_modules/.package-lock.json
 	npm --prefix web run build
