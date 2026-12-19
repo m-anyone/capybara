@@ -9,6 +9,15 @@ const idle = { current: "1.2.9", state: "idle", supported: true };
 const release = { ...idle, latest: "1.2.10", state: "available", size: 100 };
 const restart = { action: "restart", version: release.latest } as const;
 
+test("更新中断后读取原版本及自动恢复提示", async t => {
+  const status = { ...idle, state: "failed", reason: "rollback" };
+  t.mock.method(globalThis, "fetch", async () => Response.json(status));
+  const result = await updateStatus();
+  assert.ok(result);
+  assert.equal(result.current, idle.current);
+  assert.match(updateError(result), /已自动恢复原版本/);
+});
+
 test("查询只读取本机状态, 检查, 下载和重启只发送指定动作及版本", async t => {
   const signal = new AbortController().signal;
   const sent: unknown[] = [];
