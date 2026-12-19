@@ -93,6 +93,9 @@ func (a *api) runTrafficSetup(parent context.Context, finish func()) {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	defer cancel()
 	err := a.router.SetupTraffic(ctx)
+	if err == nil {
+		err = a.scheduleTraffic(ctx)
+	}
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}
@@ -112,6 +115,19 @@ func (a *api) runTrafficSetup(parent context.Context, finish func()) {
 	close(job.done)
 	job.done = nil
 	job.mu.Unlock()
+}
+
+func (a *api) scheduleTraffic(ctx context.Context) error {
+	if a.runtime.ScheduleTraffic == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if err := a.runtime.ScheduleTraffic(ctx); err != nil {
+		diagnostics.Error(ctx, "traffic.schedule", "failed", diagnostics.Reason("config"))
+		return openwrt.ErrTrafficConfig
+	}
+	return nil
 }
 
 func setupReason(err error) string {

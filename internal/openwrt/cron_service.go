@@ -9,6 +9,8 @@ import (
 
 const cronService = "/etc/init.d/cron"
 
+var rebootDependencies = []string{"/sbin/reboot", "/usr/bin/ucode", "/usr/bin/logger", "/bin/date"}
+
 type cronState struct {
 	running bool
 	enabled bool
@@ -33,12 +35,9 @@ func (m cronManager) check(ctx context.Context, action string) (bool, error) {
 	return false, errUnavailable
 }
 
-func (m cronManager) state(ctx context.Context, requireCommand bool) (cronState, error) {
+func (m cronManager) state(ctx context.Context, dependencies ...string) (cronState, error) {
 	// 停用和回滚只依赖 cron 本身, 让缺少命令依赖的设备也能撤销运行中的任务.
-	paths := []string{cronService, "/usr/sbin/crond"}
-	if requireCommand {
-		paths = append(paths, "/sbin/reboot", "/usr/bin/ucode", "/usr/bin/logger", "/bin/date")
-	}
+	paths := append([]string{cronService, "/usr/sbin/crond"}, dependencies...)
 	for _, path := range paths {
 		f, err := m.client.stat(path)
 		if err != nil || !f.Mode().IsRegular() || f.Mode().Perm()&0111 == 0 {
@@ -96,7 +95,7 @@ func (m cronManager) apply(ctx context.Context, state cronState, enabled, change
 }
 
 func (m cronManager) restore(ctx context.Context, old cronState, changed bool) bool {
-	state, err := m.state(ctx, false)
+	state, err := m.state(ctx)
 	if err != nil {
 		return false
 	}

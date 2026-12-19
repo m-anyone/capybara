@@ -22,6 +22,8 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 	if err := a.router.RefreshDeviceLimits(check); err != nil {
 		diagnostics.Error(ctx, "devices.refresh", "failed", diagnostics.Reason("unavailable"))
 	}
+	// 已按日统计的旧部署在升级后补齐 cron. 调度失败时保持 Web 和实时采样可用.
+	_ = a.scheduleTraffic(ctx)
 }
 
 func (a *api) adoptRebootPlan(ctx context.Context) error {

@@ -38,7 +38,7 @@ func newTestCron(t *testing.T) *testCron {
 		t.Fatal(err)
 	}
 	c.stat = func(path string) (os.FileInfo, error) {
-		if !slices.Contains([]string{cronService, "/usr/sbin/crond", "/sbin/reboot", "/usr/bin/ucode", "/usr/bin/logger", "/bin/date"}, path) {
+		if !slices.Contains([]string{cronService, "/usr/sbin/crond", "/sbin/reboot", "/usr/bin/ucode", "/usr/bin/logger", "/bin/date", "/usr/bin/capybara"}, path) {
 			t.Fatal("unexpected probe", path)
 		}
 		if s.missing {

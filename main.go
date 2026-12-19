@@ -31,7 +31,9 @@ func main() {
 	dbPath := flag.String("db", store.DefaultPath, "SQLite database file in a private directory")
 	flag.Parse()
 	if err := run(*addr, *dbPath, flag.Args()); err != nil {
-		if flag.NArg() > 0 && flag.Arg(0) != "record-shutdown" {
+		if flag.NArg() == 1 && flag.Arg(0) == archiveCommand {
+			archiveFailure(err)
+		} else if flag.NArg() > 0 && flag.Arg(0) != "record-shutdown" {
 			fmt.Fprintln(os.Stderr, err)
 		} else {
 			reason := "database"
@@ -64,8 +66,9 @@ func run(addr, path string, args []string) error {
 		return nil
 	}
 	shutdown := len(args) == 1 && args[0] == "record-shutdown"
-	if len(args) > 0 && args[0] != "config" && !shutdown {
-		return errors.New("usage: capybara [-db path] [-listen address] [config [options] | version | record-shutdown]")
+	archive := len(args) == 1 && args[0] == archiveCommand
+	if len(args) > 0 && args[0] != "config" && !shutdown && !archive {
+		return errors.New("usage: capybara [-db path] [-listen address] [config [options] | version | record-shutdown | archive-traffic]")
 	}
 	// 关机记录在系统已经进入关机流程后执行. 常规启动、配置命令和升级先保护数据库迁移.
 	guard := &rebootlock.Transition{Path: rebootlock.Path}
@@ -79,6 +82,9 @@ func run(addr, path string, args []string) error {
 		// 命令行也可能是切换文件后的首个进程. 在打开数据库前保证程序目录落盘.
 		if err := update.SyncInstalled(); err != nil {
 			return update.ErrStorage
+		}
+		if archive {
+			return runTrafficArchive(path)
 		}
 		db, err := store.Open(path)
 		if err != nil {

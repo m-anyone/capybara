@@ -12,11 +12,12 @@ import (
 )
 
 type Runtime struct {
-	Port          func() int
-	ChangePort    func(ctx context.Context, port int, save func(context.Context) error) error
-	Version       string
-	Updater       Updater
-	UpdateFailure string
+	ScheduleTraffic func(context.Context) error
+	Port            func() int
+	ChangePort      func(ctx context.Context, port int, save func(context.Context) error) error
+	Version         string
+	Updater         Updater
+	UpdateFailure   string
 }
 
 type serviceSettings struct {

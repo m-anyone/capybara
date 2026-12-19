@@ -44,7 +44,7 @@ func replaceCronFile(path string, previous, next cronFile) error {
 		if len(next.body) > maxResponse {
 			return errUnavailable
 		}
-		tmp, err := os.CreateTemp(filepath.Dir(path), ".capybara-reboot-*")
+		tmp, err := os.CreateTemp(filepath.Dir(path), ".capybara-cron-*")
 		if err != nil {
 			return errUnavailable
 		}

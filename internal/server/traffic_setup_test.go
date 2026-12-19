@@ -191,3 +191,30 @@ func TestTrafficSetupFailures(t *testing.T) {
 		checkSetup(t, setupRequest(h, c, "GET", "", nil), 200, "success", "")
 	})
 }
+
+func TestTrafficScheduleAdoptionAndRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls int
+		h := newHandler(t, &fakeRouter{setupTraffic: func(context.Context) error { return nil }}).(*api)
+		h.runtime.ScheduleTraffic = func(ctx context.Context) error {
+			calls++
+			if calls < 3 {
+				return openwrt.ErrCronStopped
+			}
+			return nil
+		}
+		h.AdoptSystemConfig(t.Context())
+		if calls != 1 {
+			t.Fatal("missing upgrade", calls)
+		}
+		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+		for i, want := range []setupStatus{{State: "failed", Reason: "config"}, {State: "success"}} {
+			checkSetup(t, setupRequest(h, c, "POST", "", nil), 202, "running", "")
+			synctest.Wait()
+			checkSetup(t, setupRequest(h, c, "GET", "", nil), 200, want.State, want.Reason)
+			if calls != i+2 {
+				t.Fatal("scheduler calls", calls)
+			}
+		}
+	})
+}

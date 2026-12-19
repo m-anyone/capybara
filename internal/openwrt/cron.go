@@ -8,11 +8,11 @@ import (
 )
 
 var (
-	ErrCronConflict = errors.New("openwrt: conflicting reboot schedule")
+	ErrCronConflict = errors.New("openwrt: conflicting cron schedule")
 	ErrCronMissing  = errors.New("openwrt: cron service unavailable")
 	ErrCronStopped  = errors.New("openwrt: cron inactive or autostart disabled")
 	ErrCronPending  = errors.New("openwrt: reboot guard migration pending")
-	ErrCronRollback = errors.New("openwrt: failed to restore reboot schedule")
+	ErrCronRollback = errors.New("openwrt: failed to restore cron schedule")
 	cronWrites      = make(chan struct{}, 1)
 )
 
@@ -72,7 +72,7 @@ func (m cronManager) read(ctx context.Context) (store.RebootPlan, error) {
 		return section.plan, err
 	}
 	// 故障时仍返回已保存计划, 供界面显示和重新启用.
-	state, err := m.state(ctx, true)
+	state, err := m.state(ctx, rebootDependencies...)
 	if err == nil && (!state.enabled || !state.running) {
 		err = ErrCronStopped
 	}
@@ -116,10 +116,20 @@ func (m cronManager) save(ctx context.Context, p store.RebootPlan, migrate bool)
 		}
 		return replaceCronFile(m.path, old, next)
 	}
-	state, err := m.state(ctx, p.Enabled)
+	var dependencies []string
+	if p.Enabled {
+		dependencies = rebootDependencies
+	}
+	state, err := m.state(ctx, dependencies...)
 	if err != nil && (p.Enabled || !errors.Is(err, ErrCronMissing)) {
 		return err
 	}
+	// 升级已有命令时仅重载运行中的服务, 保留管理员设置的开机启动和停用状态.
+	return m.commit(ctx, old, next, state, p.Enabled && !upgrading)
+}
+
+// 受管任务共用同一把写锁. 从替换任务表到服务核验和回滚全程持锁.
+func (m cronManager) commit(ctx context.Context, old, next cronFile, state cronState, enable bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -130,8 +140,7 @@ func (m cronManager) save(ctx context.Context, p store.RebootPlan, migrate bool)
 			return err
 		}
 	}
-	// 升级已有命令时仅重载运行中的服务, 保留管理员设置的开机启动和停用状态.
-	if err := m.apply(ctx, state, p.Enabled && !upgrading, old != next); err != nil {
+	if err := m.apply(ctx, state, enable, old != next); err != nil {
 		if old != next && replaceCronFile(m.path, next, old) != nil {
 			return ErrCronRollback
 		}
@@ -149,12 +158,14 @@ func (m cronManager) reloadTimezone(ctx context.Context) error {
 		return err
 	}
 	defer unlock()
-	_, section, err := m.load()
-	// 只在明确识别出运行中的受管任务时重启 cron, 异常任务表由重启计划页处理.
+	file, section, err := m.load()
+	// 重启计划和流量归档均按路由器本地时间执行.
 	if err != nil || !section.plan.Enabled {
-		return nil
+		if entry, err := trafficCronEntry(file.body); err != nil || entry == "" {
+			return nil
+		}
 	}
-	state, err := m.state(ctx, false)
+	state, err := m.state(ctx)
 	if errors.Is(err, ErrCronMissing) || (err == nil && !state.running) {
 		return nil
 	}

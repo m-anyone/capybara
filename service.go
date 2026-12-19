@@ -102,6 +102,9 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 
 	svc := newService(device.SetManagementPort)
 	rt := server.Runtime{Version: version, Updater: program, UpdateFailure: failure, Port: svc.port}
+	rt.ScheduleTraffic = func(ctx context.Context) error {
+		return device.ScheduleTraffic(ctx, s.path)
+	}
 	if s.addr == "" {
 		rt.ChangePort = svc.changePort
 	}
