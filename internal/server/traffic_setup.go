@@ -9,12 +9,14 @@ import (
 	"sync"
 	"time"
 
+	"capybara/internal/diagnostics"
 	"capybara/internal/openwrt"
 )
 
 type setupStatus struct {
-	State  string `json:"state"`
-	Reason string `json:"reason"`
+	RequestID string `json:"requestId,omitempty"`
+	State     string `json:"state"`
+	Reason    string `json:"reason"`
 }
 
 type trafficTask struct {
@@ -48,7 +50,7 @@ func (a *api) trafficSetup(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	status, ok := a.taskStatus(r.Method == http.MethodPost)
+	status, ok := a.taskStatus(r.Context(), r.Method == http.MethodPost)
 	if !ok {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -61,7 +63,7 @@ func (a *api) trafficSetup(w http.ResponseWriter, r *http.Request) {
 }
 
 // 所有登录会话共享一个安装任务. 状态切换和启动在同一把锁下完成.
-func (a *api) taskStatus(start bool) (setupStatus, bool) {
+func (a *api) taskStatus(ctx context.Context, start bool) (setupStatus, bool) {
 	job := &a.setup
 	job.mu.Lock()
 	defer job.mu.Unlock()
@@ -74,7 +76,9 @@ func (a *api) taskStatus(start bool) (setupStatus, bool) {
 		}
 		job.status = setupStatus{State: "running"}
 		job.done = make(chan struct{})
-		go a.runTrafficSetup()
+		// 任务只在首次接收时记录一次, 同一编号用于后台执行和失败反馈.
+		diagnostics.Info(ctx, "traffic.setup", "started")
+		go a.runTrafficSetup(context.WithoutCancel(ctx))
 	}
 	if job.status.State == "" {
 		return setupStatus{State: "idle"}, true
@@ -82,10 +86,11 @@ func (a *api) taskStatus(start bool) (setupStatus, bool) {
 	return job.status, true
 }
 
-func (a *api) runTrafficSetup() {
+func (a *api) runTrafficSetup(parent context.Context) {
+	start := time.Now()
 	defer a.migration.RUnlock()
 	// 浏览器关闭页面后继续完成安装, 独立限定操作时长.
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	defer cancel()
 	err := a.router.SetupTraffic(ctx)
 	if ctx.Err() != nil {
@@ -93,8 +98,10 @@ func (a *api) runTrafficSetup() {
 	}
 	result := setupStatus{State: "success"}
 	if err != nil {
-		result = setupStatus{State: "failed", Reason: setupReason(err)}
+		result = setupStatus{State: "failed", Reason: setupReason(err), RequestID: diagnostics.RequestID(ctx)}
+		diagnostics.Error(ctx, "traffic.setup", "failed", diagnostics.Reason(result.Reason), diagnostics.Elapsed(start))
 	} else {
+		diagnostics.Info(ctx, "traffic.setup", "success", diagnostics.Elapsed(start))
 		a.traffic.Invalidate()
 	}
 	job := &a.setup

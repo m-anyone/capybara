@@ -42,7 +42,11 @@ func setupRequest(h http.Handler, c *http.Cookie, method, body string, edit func
 
 func checkSetup(t *testing.T, w *httptest.ResponseRecorder, code int, state, reason string) {
 	t.Helper()
-	want, _ := json.Marshal(setupStatus{State: state, Reason: reason})
+	var actual setupStatus
+	if json.Unmarshal(w.Body.Bytes(), &actual) != nil || (state == "failed" && len(actual.RequestID) != 16) || (state != "failed" && actual.RequestID != "") {
+		t.Fatal("invalid task request id")
+	}
+	want, _ := json.Marshal(setupStatus{State: state, Reason: reason, RequestID: actual.RequestID})
 	if w.Code != code || strings.TrimSpace(w.Body.String()) != string(want) || w.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("got %d %q, want %d %q", w.Code, w.Body, code, want)
 	}

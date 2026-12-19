@@ -134,6 +134,16 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 		case r.Method == http.MethodPut && internet != nil:
 			err = a.router.SetWiFiAccess(ctx, ref, *internet, lan, admin)
 		case r.Method == http.MethodPatch:
+			switch {
+			case patch.newSSID != nil || patch.password != nil:
+				setAction(w, "wifi.edit")
+			case patch.enabled != nil && *patch.enabled:
+				setAction(w, "wifi.enable")
+			case patch.enabled != nil:
+				setAction(w, "wifi.disable")
+			case patch.radios != nil:
+				setAction(w, "wifi.bands")
+			}
 			err = patch.apply(ctx, a.router, ref)
 		case r.Method == http.MethodDelete:
 			err = a.router.DeleteWiFi(ctx, ref)

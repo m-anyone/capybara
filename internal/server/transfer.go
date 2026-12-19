@@ -65,6 +65,7 @@ func (a *api) transfer(native bool) http.HandlerFunc {
 			if !ok {
 				return
 			}
+			setArchiveSize(w, len(data))
 		}
 		if native {
 			a.openwrtBackup(w, r, data)
@@ -94,6 +95,7 @@ func readBackup(w http.ResponseWriter, r *http.Request, kind string, limit int64
 }
 
 func download(w http.ResponseWriter, name, kind string, data []byte) {
+	setArchiveSize(w, len(data))
 	w.Header().Set("Content-Type", kind)
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	_, _ = w.Write(data)

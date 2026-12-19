@@ -126,7 +126,10 @@ func (c *Client) applyWiFiZone(ctx context.Context, change zoneChange) (wifiProv
 	restore := func(ctx context.Context) error {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 		defer cancel()
-		return c.commitZone(ctx, zoneChange{Name: change.Name, Before: change.After, After: change.Before, Undo: true})
+		start := time.Now()
+		err := c.commitZone(ctx, zoneChange{Name: change.Name, Before: change.After, After: change.Before, Undo: true})
+		logStep(ctx, "wifi.network_rollback", start, err)
+		return err
 	}
 	// 重载会中断当前管理连接, 提交后继续核对运行中的防火墙.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)

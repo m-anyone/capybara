@@ -72,7 +72,10 @@ func (c *Client) enableNLBW(ctx context.Context, fresh bool) error {
 		defer cancel()
 		cmd := exec.CommandContext(write, "/usr/bin/ucode", "-e", nlbwConfigureCode)
 		cmd.Stdin = bytes.NewReader(interval)
-		if c.run(cmd) != nil {
+		start := time.Now()
+		err := c.runUCICommand(write, cmd)
+		logStep(write, "traffic.configure", start, err)
+		if err != nil {
 			return ErrTrafficConfig
 		}
 	} else {
@@ -90,22 +93,37 @@ func (c *Client) enableNLBW(ctx context.Context, fresh bool) error {
 	}
 	start, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if c.run(exec.CommandContext(start, nlbwService, "enable")) != nil ||
-		c.run(exec.CommandContext(start, nlbwService, action)) != nil {
+	begin := time.Now()
+	err = c.run(exec.CommandContext(start, nlbwService, "enable"))
+	logStep(start, "traffic.enable", begin, err)
+	if err != nil {
 		return ErrTrafficStart
 	}
-	// procd 会异步启动守护进程. 确认周期与实际查询正常后才报告成功.
+	begin = time.Now()
+	err = c.startNLBW(start, action)
+	logStep(start, "traffic.start", begin, err)
+	if err != nil {
+		return ErrTrafficStart
+	}
+	return nil
+}
+
+// procd 会异步启动守护进程. 确认周期与实际查询正常后才报告成功.
+func (c *Client) startNLBW(ctx context.Context, action string) error {
+	if err := c.run(exec.CommandContext(ctx, nlbwService, action)); err != nil {
+		return err
+	}
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		if daily, err := c.TrafficDaily(start); err == nil && daily {
-			if _, err := c.TrafficDay(start, ""); err == nil {
+		if daily, err := c.TrafficDaily(ctx); err == nil && daily {
+			if _, err := c.TrafficDay(ctx, ""); err == nil {
 				return nil
 			}
 		}
 		select {
-		case <-start.Done():
-			return ErrTrafficStart
+		case <-ctx.Done():
+			return ctx.Err()
 		case <-tick.C:
 		}
 	}

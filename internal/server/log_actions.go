@@ -1,0 +1,86 @@
+package server
+
+import (
+	"net/http"
+	"strings"
+)
+
+// 仅使用固定动作名. 请求路径、查询串、正文和 Cookie 都留在业务处理函数内.
+var operations = map[string]string{
+	"GET ": "system.status", "POST ": "auth.login", "DELETE ": "auth.logout",
+	"PUT /hostname": "system.hostname", "GET /timezone": "system.zones", "PUT /timezone": "system.timezone",
+	"POST /reboot": "reboot.manual", "GET /reboot-plan": "reboot.read", "PUT /reboot-plan": "reboot.save", "GET /power-history": "reboot.history",
+	"GET /hosts": "hosts.list", "PUT /hosts": "hosts.save", "GET /devices": "devices.list", "PUT /devices": "devices.note",
+	"GET /device-limits": "devices.limits", "PUT /device-limits": "devices.limit", "GET /device-traffic": "traffic.read",
+	"PUT /wifi-radio": "wifi.radio",
+	"GET /wifi":       "wifi.list", "POST /wifi": "wifi.add", "PUT /wifi": "wifi.access", "PATCH /wifi": "wifi.update", "DELETE /wifi": "wifi.delete",
+	"GET /speed": "speed.test", "POST /speed": "speed.test", "GET /traffic-setup": "traffic.status", "POST /traffic-setup": "traffic.setup",
+	"GET /config": "system.export", "POST /config": "system.preview", "PUT /config": "system.restore",
+	"GET /openwrt-backup": "system.native_export", "POST /openwrt-backup": "system.native_preview", "PUT /openwrt-backup": "system.native_restore",
+	"GET /logs": "service.logs", "PUT /logs": "service.debug",
+}
+
+func requestAction(r *http.Request) string {
+	if path, ok := strings.CutPrefix(r.URL.Path, sessionPath); ok {
+		if name := operations[r.Method+" "+path]; name != "" {
+			return name
+		}
+	}
+	return "http.request"
+}
+
+func setAction(w http.ResponseWriter, action string) {
+	if event, ok := w.(*auditResponse); ok {
+		event.action = action
+	}
+}
+
+func failureReason(action string, status int) string {
+	switch status {
+	case 401:
+		return "unauthorized"
+	case 403:
+		return "forbidden"
+	case 404:
+		return "missing"
+	case 405:
+		return "method"
+	case 409:
+		if action == "traffic.read" {
+			return "daily"
+		}
+		return "conflict"
+	case 413:
+		return "large"
+	case 422:
+		if strings.HasPrefix(action, "wifi.") {
+			return "shared"
+		}
+		return "incompatible"
+	case 424:
+		if action == "traffic.read" {
+			return "not_installed"
+		}
+		return "unavailable"
+	case 429:
+		return "limited"
+	case 500:
+		if strings.HasPrefix(action, "wifi.") || action == "system.restore" || action == "reboot.save" {
+			return "rollback"
+		}
+		return "unknown"
+	case 502:
+		if action == "traffic.read" {
+			return "stopped"
+		}
+		return "response"
+	case 503:
+		return "unavailable"
+	case 504:
+		return "timeout"
+	}
+	if status >= 500 {
+		return "unknown"
+	}
+	return "invalid"
+}

@@ -67,7 +67,7 @@ func (c *Client) setHostname(ctx context.Context, name, path string) error {
 	defer cancel()
 	cmd := exec.CommandContext(commit, "/usr/bin/ucode", "-e", hostnameCode)
 	cmd.Stdin = strings.NewReader(name)
-	if err := c.run(cmd); err != nil {
+	if err := c.runUCICommand(commit, cmd); err != nil {
 		if changed && os.WriteFile(path, previous, 0600) != nil {
 			return errors.New("openwrt: hostname rollback failed")
 		}

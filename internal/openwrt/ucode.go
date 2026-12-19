@@ -81,7 +81,7 @@ func (c *Client) runUCIScript(ctx context.Context, script string, input any, out
 	}
 	var raw statusBuffer
 	cmd.Stdout = &raw
-	if c.run(cmd) != nil {
+	if c.runUCICommand(ctx, cmd) != nil {
 		return errUnavailable
 	}
 	if out != nil && json.Unmarshal(raw, out) != nil {

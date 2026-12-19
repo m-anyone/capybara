@@ -23,7 +23,7 @@ func (c *Client) Hosts(ctx context.Context) ([]Host, error) {
 	var data statusBuffer
 	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", hostsReadCode)
 	cmd.Stdout = &data
-	if c.run(cmd) != nil {
+	if c.runUCICommand(ctx, cmd) != nil {
 		return nil, errUnavailable
 	}
 	var hosts []Host
@@ -61,7 +61,13 @@ func (c *Client) SetHosts(ctx context.Context, hosts []Host) error {
 		return err
 	}
 	if err := c.reloadHosts(ctx, next); err != nil {
-		if c.writeHosts(ctx, next, previous) != nil || c.reloadHosts(ctx, previous) != nil {
+		start := time.Now()
+		undoErr := c.writeHosts(ctx, next, previous)
+		if undoErr == nil {
+			undoErr = c.reloadHosts(ctx, previous)
+		}
+		logStep(ctx, "hosts.rollback", start, undoErr)
+		if undoErr != nil {
 			return errors.New("openwrt: hosts rollback failed")
 		}
 		return err
@@ -79,7 +85,7 @@ func (c *Client) writeHosts(ctx context.Context, prev, next []Host) error {
 	var result statusBuffer
 	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", hostsWriteCode)
 	cmd.Stdin, cmd.Stdout = bytes.NewReader(data), &result
-	if c.run(cmd) != nil {
+	if c.runUCICommand(ctx, cmd) != nil {
 		return errUnavailable
 	}
 	switch string(result) {
@@ -95,11 +101,17 @@ func (c *Client) writeHosts(ctx context.Context, prev, next []Host) error {
 func (c *Client) reloadHosts(ctx context.Context, want []Host) error {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	if c.run(exec.CommandContext(ctx, "/etc/init.d/dnsmasq", "reload")) != nil {
-		return errUnavailable
+	start := time.Now()
+	err := c.run(exec.CommandContext(ctx, "/etc/init.d/dnsmasq", "reload"))
+	if err == nil {
+		var got []Host
+		got, err = c.Hosts(ctx)
+		if err == nil && !slices.Equal(got, want) {
+			err = errResponse
+		}
 	}
-	got, err := c.Hosts(ctx)
-	if err != nil || !slices.Equal(got, want) {
+	logStep(ctx, "hosts.reload", start, err)
+	if err != nil {
 		return errUnavailable
 	}
 	return nil

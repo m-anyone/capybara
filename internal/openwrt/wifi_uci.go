@@ -141,8 +141,13 @@ func (c *Client) applyWiFi(ctx context.Context, change wifiChange, manager wifiN
 }
 
 func (c *Client) commitWiFi(ctx context.Context, change wifiChange, manager wifiNetworkManager) error {
+	start := time.Now()
 	result, err := c.writeWiFi(ctx, change)
-	if err != nil || result.State == "same" {
+	if result.State == "same" {
+		return nil
+	}
+	logStep(ctx, "wifi.commit", start, err)
+	if err != nil {
 		return err
 	}
 	err = c.reloadWiFi(ctx)
@@ -150,7 +155,14 @@ func (c *Client) commitWiFi(ctx context.Context, change wifiChange, manager wifi
 		err = manager.removeWiFiNetwork(ctx, result.Current)
 	}
 	if err != nil {
-		if c.runUCIScript(ctx, wifiRollbackCode, result, nil) != nil || c.reloadWiFi(ctx) != nil {
+		// 恢复配置并重新加载都成功后才记为回滚完成.
+		start := time.Now()
+		undoErr := c.runUCIScript(ctx, wifiRollbackCode, result, nil)
+		if undoErr == nil {
+			undoErr = c.reloadWiFi(ctx)
+		}
+		logStep(ctx, "wifi.rollback", start, undoErr)
+		if undoErr != nil {
 			return ErrWiFiRollback
 		}
 		return err
@@ -161,7 +173,10 @@ func (c *Client) commitWiFi(ctx context.Context, change wifiChange, manager wifi
 func (c *Client) reloadWiFi(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	if c.run(exec.CommandContext(ctx, "/sbin/wifi", "reload")) != nil {
+	start := time.Now()
+	err := c.run(exec.CommandContext(ctx, "/sbin/wifi", "reload"))
+	logStep(ctx, "wifi.reload", start, err)
+	if err != nil {
 		return errUnavailable
 	}
 	return nil

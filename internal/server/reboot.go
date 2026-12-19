@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"capybara/internal/diagnostics"
 )
 
 const rebootCooldown = 30 * time.Second
@@ -41,6 +43,7 @@ func (a *api) reboot(w http.ResponseWriter, r *http.Request) {
 		retryReboot(w, wait)
 		return
 	}
+	diagnostics.Info(r.Context(), "reboot.manual", "started")
 	if err := a.router.Reboot(r.Context()); err != nil {
 		failure(w, err)
 		return
