@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { message, SessionError } from "../src/api/session.ts";
 import {
   addWiFi, canEditWiFiPassword, deleteWiFi, editWiFi, loadWiFi, setWiFiBands, setWiFiAccess, setWiFiEnabled,
-  wifiAPI, wiFiBandError, wiFiEditError, wiFiError,
-  type WiFiConfig, type WiFiInput, type WiFiNetwork, type WiFiRef,
+  prepareWiFiUpdate, updateWiFi, wifiAPI, wiFiBandError, wiFiEditError, wiFiError,
+  type WiFiConfig, type WiFiInput, type WiFiNetwork, type WiFiRef, type WiFiUpdate,
 } from "../src/api/wifi.ts";
 
 const path = "/api/session/wifi";
@@ -154,6 +154,74 @@ test("个人认证和开放热点可设密码, 其他认证支持改名", () => 
     assert.equal(wiFiEditError(custom, input.ssid, "", config), "");
     assert.match(wiFiEditError(custom, input.ssid, input.password, config), /仅支持修改/);
   }
+});
+
+test("综合编辑通过一次同源 PATCH 发送变化字段, 权限携带原网关和权限快照", async t => {
+  const sent: unknown[] = [];
+  const timeout = t.mock.method(AbortSignal, "timeout", () => new AbortController().signal);
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, path);
+    assert.equal(init.method, "PATCH");
+    assert.equal(init.mode, "same-origin");
+    assert.equal(new Headers(init.headers).get("X-Capybara-Request"), "1");
+    sent.push(JSON.parse(String(init.body)));
+    return Response.json({ ...config, networks: [{ ...network, password: "private" }] });
+  });
+  const existing = { ...network, gateway: "192.168.240.1", secondary: "radio1", admin: true, connected: 3 };
+  const expectedAccess = { gateway: existing.gateway, internet: true, lan: false, admin: true };
+  const access = { internet: false, lan: true, admin: false };
+  const changes = {
+    newSSID: input.ssid, password: input.password, enabled: false, encryption: input.encryption, radios: ["radio1"],
+  };
+  const draft = { ...changes, connected: 12, access: { ...access, expectedAccess: {}, extra: true } };
+  assert.deepEqual(await wifiAPI.updateWiFi(existing, draft), config);
+  assert.deepEqual(sent, [{ ...ref, update: { ...changes, access: { ...access, expectedAccess } } }]);
+  await updateWiFi(existing, {
+    newSSID: existing.ssid, password: "", enabled: false, encryption: "psk2", radios: ["radio1", "radio0"],
+    access: expectedAccess,
+  });
+  await updateWiFi(network, { access: { internet: true, lan: false, admin: false } });
+  assert.deepEqual(sent.slice(1), [
+    { ...ref, update: { enabled: false } },
+    { ...ref, update: { access: {
+      internet: true, lan: false, admin: false, expectedAccess: { gateway: "", internet: true, lan: false, admin: false },
+    } } },
+  ]);
+  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [60_000, 60_000, 60_000]);
+});
+
+test("综合编辑按最终名称和频段查重, 按认证类型保护密码和加密套件", () => {
+  const other = { ...network, id: "other", ssid: "Guest" };
+  const current = { ...config, networks: [network, other] };
+  const rename = { newSSID: other.ssid };
+  const move = { ...rename, radios: ["radio1"] };
+  assert.deepEqual(prepareWiFiUpdate(network, move, current), move);
+  assert.match(String(prepareWiFiUpdate(network, { ...rename, radios: ["radio0", "radio1"] }, current)), /同名/);
+  assert.match(String(prepareWiFiUpdate(network, { radios: ["radio2"] }, current)), /切换频段/);
+  const six = { ...network, radio: "radio2", encryption: "sae" };
+  assert.match(String(prepareWiFiUpdate(six, { encryption: "psk2" }, current)), /6 GHz/);
+  const custom = { ...network, encryption: "wpa2", canToggle: false };
+  assert.deepEqual(prepareWiFiUpdate(custom, { newSSID: input.ssid, enabled: false }, current),
+    { newSSID: input.ssid, enabled: false });
+  const personal = { ...network, encryption: "psk2+ccmp" };
+  const password = " ".repeat(8);
+  assert.deepEqual(prepareWiFiUpdate(personal, { encryption: "psk2", password }, current), { password });
+  assert.deepEqual(prepareWiFiUpdate(personal, { encryption: "sae", password: "" }, current), { encryption: "sae" });
+});
+
+test("空变更, 无效字段和受保护的认证或权限在发请求前拦截", async t => {
+  const api = t.mock.method(globalThis, "fetch");
+  for (const patch of [
+    {}, { newSSID: ref.ssid, enabled: true, password: "" }, { newSSID: " " }, { password: "short" },
+    { encryption: "none" }, { enabled: 1 }, { radios: [] }, { radios: ["radio0", "radio0"] },
+    { access: { internet: false, lan: true } }, { access: null },
+  ]) await assert.rejects(updateWiFi(network, patch as WiFiUpdate), { status: 400 });
+  const custom = { ...network, encryption: "wpa2", canToggle: false };
+  await assert.rejects(updateWiFi(custom, { encryption: "sae", password: input.password }), { status: 400 });
+  await assert.rejects(updateWiFi(custom, { access: { internet: true, lan: false, admin: false } }), { status: 400 });
+  await assert.rejects(updateWiFi({ ...network, encryption: "none" }, { encryption: "sae" }), { status: 400 });
+  await assert.rejects(updateWiFi({ ...network, canChangeBands: false }, { radios: ["radio1"] }), { status: 400 });
+  assert.equal(api.mock.callCount(), 0);
 });
 
 test("同源 PUT 携带弹窗打开时的权限和网关, 支持旧共享网络迁移", async t => {
@@ -310,6 +378,7 @@ test("WiFi 接口处理会话过期和配置冲突, 使用本地错误提示", a
   assert.equal(await loadWiFi(), null);
   assert.equal(await addWiFi(input), null);
   assert.equal(await editWiFi(ref, input.ssid), null);
+  assert.equal(await updateWiFi(network, { newSSID: input.ssid }), null);
   assert.equal(await deleteWiFi(ref), null);
   assert.equal(await setWiFiEnabled(ref, false), null);
   assert.equal(await setWiFiAccess(network, true, false, false), null);

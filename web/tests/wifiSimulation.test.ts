@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { simulateWiFi } from "../dev/wifiSimulation.ts";
 import { SessionError } from "../src/api/session.ts";
-import { dialogAction } from "../src/wifi/actions.ts";
 
 const input = {
   ssid: "测试", password: "abc12345", radio: "radio0", secondary: "radio1", encryption: "sae" as const, internet: false,
@@ -293,16 +292,67 @@ test("双频中任一无线设备会连带开启其他热点时拒绝整组启�
   assert.deepEqual(await api.loadWiFi(), before);
 });
 
-test("管理页关闭后, 旧的公网或有线 LAN 确认框应重新读取权限", async () => {
+test("一次编辑按最终频段和名称查重, 同时应用认证, 访问权限和启用状态", async () => {
+  const api = simulateWiFi();
+  const [home, iot] = (await api.loadWiFi())!.networks;
+  const access = { internet: false, lan: true, admin: false };
+  const changed = (await api.updateWiFi(home, {
+    newSSID: iot.ssid, radios: ["radio1"], enabled: false, encryption: "sae", password: input.password, access,
+  }))!;
+  const [updated, other] = changed.networks;
+  assert.equal(updated.secondary, undefined);
+  assert.equal(updated.ssid, iot.ssid);
+  assert.equal(updated.radio, "radio1");
+  assert.equal(updated.encryption, "sae");
+  assert.equal(updated.gateway, home.gateway);
+  assert.deepEqual([updated.internet, updated.lan, updated.admin], [false, true, false]);
+  assert.equal(updated.disabled, true);
+  assert.equal(updated.connected, 0);
+  assert.deepEqual(updated.runtime, [{ radio: "radio1", state: "disabled" }]);
+  assert.deepEqual(other, iot);
+  assert.ok(!JSON.stringify(changed).includes(input.password));
+  await assert.rejects(api.updateWiFi(home, { enabled: false }), { status: 409 });
+  await assert.rejects(api.updateWiFi(updated, { radios: ["radio0"], enabled: true }), { status: 400 });
+  assert.deepEqual(await api.loadWiFi(), changed);
+});
+
+test("开放网络只设密码时按频段补默认认证, 旧共享网络保留权限迁移网段", async () => {
+  const config = (await simulateWiFi().loadWiFi())!;
+  const network = { ...config.networks[1], encryption: "none", gateway: undefined };
+  for (const band of ["2g", "6g"]) {
+    const api = simulateWiFi({ radios: [{ ...config.radios[0], band }], networks: [network] });
+    const migrated = (await api.updateWiFi(network, {
+      password: "", access: { internet: false, lan: false, admin: false },
+    }))!.networks[0];
+    assert.equal(migrated.gateway, "192.168.240.1");
+    assert.equal(migrated.encryption, "none");
+    const secured = await api.updateWiFi(migrated, { password: input.password });
+    assert.equal(secured?.networks[0].encryption, band === "6g" ? "sae" : "psk2");
+  }
+});
+
+test("启用频段冲突时保留整份配置", async () => {
+  const config = (await simulateWiFi().loadWiFi())!;
+  config.radios[0].disabled = true;
+  config.networks[0].disabled = true;
+  const api = simulateWiFi(config);
+  const before = (await api.loadWiFi())!;
+  await assert.rejects(api.updateWiFi(before.networks[0], {
+    enabled: true, newSSID: "新网络", encryption: "sae", access: { internet: false, lan: false, admin: false },
+  }), { status: 409 });
+  assert.deepEqual(await api.loadWiFi(), before);
+});
+
+test("管理页关闭后, 旧的公网或有线 LAN 编辑应重新读取权限", async () => {
   for (const kind of ["internet", "lan"] as const) {
     const api = simulateWiFi();
     const network = (await api.loadWiFi())!.networks[0];
-    const older = dialogAction({ kind, network }, api, input);
-    const closed = await dialogAction({ kind: "admin", network }, api, input).submit();
+    const access = { internet: true, lan: true, admin: true, [kind]: false };
+    const closed = await api.updateWiFi(network, { access: { internet: true, lan: true, admin: false } });
     assert.equal(closed!.networks[0].admin, false);
-    await assert.rejects(older.submit(), { status: 409 });
+    await assert.rejects(api.updateWiFi(network, { newSSID: "新网络", enabled: false, access }), { status: 409 });
     assert.deepEqual(await api.loadWiFi(), closed);
-    const confirmed = await dialogAction({ kind, network: closed!.networks[0] }, api, input).submit();
+    const confirmed = await api.updateWiFi(closed!.networks[0], { access: { ...access, admin: false } });
     assert.equal(confirmed?.networks[0].admin, false);
     assert.equal(confirmed?.networks[0][kind], false);
   }

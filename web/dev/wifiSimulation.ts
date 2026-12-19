@@ -1,6 +1,7 @@
 import { SessionError } from "../src/api/session.ts";
 import {
-  wiFiBandError, wiFiEditError, wiFiError, type WiFiAPI, type WiFiConfig, type WiFiRef,
+  prepareWiFiUpdate, wiFiBandError, wiFiEditError, wiFiError,
+  type WiFiAPI, type WiFiConfig, type WiFiNetwork, type WiFiRef, type WiFiUpdate,
 } from "../src/api/wifi.ts";
 import { bandIDs } from "../src/wifi/bands.ts";
 import { editRadio, mt6000Radios, radioSnapshot, type FiveGHzState } from "./radioSimulation.ts";
@@ -49,6 +50,10 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
     if (!item.canToggle) throw new SessionError(409, "wifi");
     return item;
   }
+  function checkAccess(ref: WiFiNetwork, item: WiFiNetwork) {
+    if (!item.canToggle || ref.gateway !== item.gateway || ref.internet !== item.internet ||
+      !!ref.lan !== !!item.lan || !!ref.admin !== !!item.admin) throw new SessionError(409, "wifi");
+  }
   // 先校验所有目标频段, 再一次性启用无线设备, 保护同一设备上的其他热点.
   function enableRadios(ids: string[], currentID?: string) {
     const radios = ids.map(id => {
@@ -60,6 +65,32 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
       return radio;
     });
     for (const radio of radios) radio.disabled = false;
+  }
+  // 在副本中准备全部变更. 网段耗尽或无线设备启用失败时保留原配置.
+  function applyChanges(item: WiFiNetwork, fields: WiFiUpdate) {
+    const next = { ...item };
+    if (fields.access) {
+      next.gateway ??= nextGateway(config);
+      Object.assign(next, fields.access);
+    }
+    if (fields.radios) {
+      if (!item.canToggle || !item.canChangeBands) throw new SessionError(409, "wifi");
+      next.radio = fields.radios[0];
+      if (fields.radios.length === 2) next.secondary = fields.radios[1];
+      else delete next.secondary;
+    }
+    if (fields.newSSID) next.ssid = fields.newSSID;
+    if (fields.enabled !== undefined) next.disabled = !fields.enabled;
+    if (fields.encryption) next.encryption = fields.encryption;
+    else if (fields.password && item.encryption === "none") {
+      const radio = config.radios.find(r => r.id === next.radio);
+      next.encryption = radio?.band === "6g" ? "sae" : "psk2";
+    }
+    // 模拟终端重新关联, 仅保存公开字段.
+    if (next.ssid !== item.ssid || fields.password || fields.encryption || next.disabled !== item.disabled) next.connected = 0;
+    if (!next.disabled && (fields.radios || fields.enabled)) enableRadios(bandIDs(next), next.id);
+    config.networks[config.networks.indexOf(item)] = next;
+    return snapshot();
   }
   return {
     set5GHzState(state) { fiveGHz = state; },
@@ -84,14 +115,15 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
     async editWiFi(ref, newSSID, password = "") {
       const item = findNetwork(ref);
       if (wiFiEditError(item, newSSID, password, config)) throw new SessionError(400, "wifi");
-      // 模拟终端重新关联, 仅保存名称和公开的加密方式.
-      if (newSSID !== item.ssid || password) item.connected = 0;
-      item.ssid = newSSID;
-      if (password && item.encryption === "none") {
-        const radio = config.radios.find(r => r.id === item.radio);
-        item.encryption = radio?.band === "6g" ? "sae" : "psk2";
-      }
-      return snapshot();
+      return applyChanges(item, { newSSID, password });
+    },
+    async updateWiFi(ref, update) {
+      const item = findNetwork(ref);
+      const fields = prepareWiFiUpdate(ref, update, config);
+      if (typeof fields === "string" || !Object.keys(fields).length) throw new SessionError(400, "wifi");
+      if (fields.access) checkAccess(ref, item);
+      if ((fields.password || fields.encryption) && ref.encryption !== item.encryption) throw new SessionError(409, "wifi");
+      return applyChanges(item, fields);
     },
     async deleteWiFi(ref) {
       const item = findManaged(ref);
@@ -101,33 +133,18 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
     async setWiFiAccess(ref, internet, lan, admin) {
       const item = findManaged(ref);
       if ([internet, lan, admin].some(value => typeof value !== "boolean")) throw new SessionError(400, "wifi");
-      if (ref.gateway !== item.gateway || ref.internet !== item.internet ||
-        !!ref.lan !== !!item.lan || !!ref.admin !== !!item.admin) throw new SessionError(409, "wifi");
-      // 旧共享网络首次保存权限时分配网关. 获取网关成功后一起更新三项权限.
-      item.gateway ??= nextGateway(config);
-      item.internet = internet;
-      item.lan = lan;
-      item.admin = admin;
-      return snapshot();
+      checkAccess(ref, item);
+      return applyChanges(item, { access: { internet, lan, admin } });
     },
     async setWiFiEnabled(ref, enabled) {
       if (typeof enabled !== "boolean") throw new SessionError(400, "wifi");
-      const item = findNetwork(ref);
-      if (enabled) enableRadios(bandIDs(item), item.id);
-      if (!enabled || item.disabled) item.connected = 0;
-      item.disabled = !enabled;
-      return snapshot();
+      return applyChanges(findNetwork(ref), { enabled });
     },
     async setWiFiBands(ref, radios) {
       const item = findManaged(ref);
       if (!item.canChangeBands) throw new SessionError(409, "wifi");
       if (wiFiBandError(radios, config, item.ssid, item.id)) throw new SessionError(400, "wifi");
-      // 停用期间仅变更频段配置, 待下次开启 WiFi 时再启用无线设备.
-      if (!item.disabled) enableRadios(radios, item.id);
-      item.radio = radios[0];
-      if (radios.length === 2) item.secondary = radios[1];
-      else delete item.secondary;
-      return snapshot();
+      return applyChanges(item, { radios });
     },
   };
 }

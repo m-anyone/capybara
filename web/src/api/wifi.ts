@@ -1,7 +1,12 @@
 import { readJSON, request, responseError, SessionError } from "./session.ts";
 import { readRuntime, type WiFiBandRuntime } from "./wifiRuntime.ts";
 import { readRadioSettings, wiFiRadioDfs, wiFiRadioError, type WiFiRadioInput, type WiFiRadioSettings } from "./radio.ts";
+import {
+  expectedAccess, passwordError, prepareWiFiUpdate, ssidError, validAccess,
+  validGateway, validID, validRadios, validRef, wiFiError,
+} from "./wifiValidation.ts";
 
+export { canEditWiFiPassword, prepareWiFiUpdate, wiFiBandError, wiFiEditError, wiFiError } from "./wifiValidation.ts";
 export { wiFiRadioDfs, wiFiRadioError, type WiFiRadioInput, type WiFiRadioSettings, type WiFiBandRuntime };
 
 export interface WiFiConfig {
@@ -48,97 +53,18 @@ export interface WiFiInput {
   admin?: boolean;
 }
 
+export type WiFiAccess = { internet: boolean; lan: boolean; admin: boolean };
+
+export interface WiFiUpdate {
+  newSSID?: string;
+  password?: string;
+  encryption?: WiFiInput["encryption"];
+  enabled?: boolean;
+  radios?: string[];
+  access?: WiFiAccess;
+}
+
 const endpoint = "/api/session/wifi";
-const encoder = new TextEncoder();
-
-function validID(id: string): boolean {
-  return typeof id === "string" && /^[A-Za-z0-9_]+$/.test(id);
-}
-
-function validGateway(value: string): boolean {
-  if (typeof value !== "string") return false;
-  const parts = value.split(".");
-  return parts.length === 4 && parts.every(part => /^(?:0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255);
-}
-
-function ssidError(ssid: string): string {
-  // 按 UTF-8 字节数限制 SSID, 保留名称前后的空格. 编码前先检查孤立代理项.
-  if (typeof ssid !== "string" || !/\P{White_Space}/u.test(ssid)) return "请输入 WiFi 名称";
-  if (/[\p{Cc}\p{Cs}]/u.test(ssid)) return "请去掉 WiFi 名称中的控制字符或无效字符";
-  return encoder.encode(ssid).length > 32 ? "WiFi 名称最多 32 个 UTF-8 字节" : "";
-}
-
-function passwordError(password: string): string {
-  return typeof password === "string" && /^[\x20-\x7e]{8,63}$/.test(password)
-    ? "" : "WiFi 密码需为 8 到 63 个可打印的 ASCII 字符";
-}
-
-function validRef(ref: WiFiRef): boolean {
-  return validID(ref?.id) && validID(ref.radio) && !ssidError(ref.ssid);
-}
-
-function validRadios(radios: string[]): boolean {
-  return Array.isArray(radios) && validID(radios[0]) && (radios.length === 1 ||
-    (radios.length === 2 && validID(radios[1]) && radios[0] !== radios[1]));
-}
-
-export function wiFiBandError(radios: string[], config: WiFiConfig, ssid: string, excludeID?: string): string {
-  if (!validRadios(radios)) return "请选择一到两个不同的无线设备";
-  const bands = radios.map(id => config.radios.find(row => row.id === id)?.band);
-  if (bands.includes(undefined)) return "请选择当前路由器的无线设备";
-  if (bands.length === 2 && !(bands.includes("2g") && bands.includes("5g"))) {
-    return "双频 WiFi 需要同时选择 2.4 GHz 和 5 GHz";
-  }
-  if (excludeID !== undefined && bands[0] !== "2g" && bands[0] !== "5g") {
-    return "切换频段时请选择 2.4 GHz 或 5 GHz";
-  }
-  return duplicateError(radios, config, ssid, excludeID);
-}
-
-// 双频网络在两个无线设备上都占用此名称. 编辑时只排除当前网络自身.
-function duplicateError(radios: string[], config: WiFiConfig, ssid: string, excludeID?: string): string {
-  const duplicate = config.networks.some(row => row.id !== excludeID && row.ssid === ssid
-    && radios.some(id => id === row.radio || id === row.secondary));
-  return duplicate ? "所选无线设备已有同名 WiFi" : "";
-}
-
-export function canEditWiFiPassword(encryption: string): boolean {
-  // OpenWrt 的个人认证模式可附带 +ccmp 等加密套件.
-  const mode = encryption.split("+", 1)[0];
-  return encryption === "none" || ["psk", "psk2", "psk-mixed", "sae", "sae-mixed"].includes(mode);
-}
-
-export function wiFiEditError(network: WiFiNetwork, newSSID: string, password: string, config: WiFiConfig): string {
-  if (newSSID !== network.ssid) {
-    const radios = network.secondary ? [network.radio, network.secondary] : [network.radio];
-    const error = ssidError(newSSID) || duplicateError(radios, config, newSSID, network.id);
-    if (error) return error;
-  }
-  if (password === "") return "";
-  return canEditWiFiPassword(network.encryption) ? passwordError(password) : "当前认证方式仅支持修改 WiFi 名称";
-}
-
-function inputError(input: WiFiInput, config?: WiFiConfig): string {
-  if (!validID(input?.radio)) return "请选择无线设备";
-  const radios = input.secondary === undefined ? [input.radio] : [input.radio, input.secondary];
-  if (!validRadios(radios)) return "请选择不同的无线设备";
-  const error = ssidError(input.ssid) || (config && wiFiBandError(radios, config, input.ssid));
-  if (error) return error;
-  const radio = config?.radios.find(row => row.id === input.radio);
-  if (!["psk2", "sae-mixed", "sae"].includes(input.encryption)) return "请选择加密方式";
-  if (radio?.band === "6g" && input.encryption !== "sae") return "6 GHz 频段仅支持 WPA3";
-  const passwordIssue = passwordError(input.password);
-  if (passwordIssue) return passwordIssue;
-  if (input.enabled !== undefined && typeof input.enabled !== "boolean") return "请选择是否启用 WiFi";
-  if (typeof input.internet !== "boolean") return "请选择是否允许访问公网";
-  if (input.lan !== undefined && typeof input.lan !== "boolean") return "请选择是否允许与有线 LAN 互访";
-  if (input.admin !== undefined && typeof input.admin !== "boolean") return "请选择是否允许访问管理页";
-  return "";
-}
-
-export function wiFiError(input: WiFiInput, config: WiFiConfig): string {
-  return inputError(input, config);
-}
 
 async function readWiFi(response: Response, action: "wifi" | "wifiRadio" = "wifi"): Promise<WiFiConfig | null> {
   if (response.status === 401) return null;
@@ -187,7 +113,7 @@ export async function loadWiFi(signal?: AbortSignal): Promise<WiFiConfig | null>
 }
 
 export async function addWiFi(input: WiFiInput): Promise<WiFiConfig | null> {
-  if (inputError(input)) throw new SessionError(400, "wifi");
+  if (wiFiError(input)) throw new SessionError(400, "wifi");
   const { radio, secondary, ssid, encryption, password, enabled, internet, lan = false, admin = false } = input;
   // 单频沿用字符串字段, 双频按选择顺序发送两个无线设备 ID.
   const body = {
@@ -213,17 +139,23 @@ export async function editWiFi(ref: WiFiRef, newSSID: string, password = ""): Pr
   return readWiFi(await request(endpoint, "PATCH", body, AbortSignal.timeout(60_000)));
 }
 
+export async function updateWiFi(network: WiFiNetwork, update: WiFiUpdate): Promise<WiFiConfig | null> {
+  const fields = prepareWiFiUpdate(network, update);
+  if (typeof fields === "string" || !Object.keys(fields).length) throw new SessionError(400, "wifi");
+  const access = fields.access && { ...fields.access, expectedAccess: expectedAccess(network) };
+  const body = { ...reference(network), update: { ...fields, access } };
+  return readWiFi(await request(endpoint, "PATCH", body, AbortSignal.timeout(60_000)));
+}
+
 export async function setWiFiAccess(
   network: WiFiNetwork, internet: boolean, lan: boolean, admin: boolean,
 ): Promise<WiFiConfig | null> {
   const ref = reference(network);
   // 弹窗确认时携带打开时的权限. 连接数和无线状态变化仍允许提交.
-  const expectedAccess = {
-    gateway: network.gateway ?? "", internet: network.internet, lan: network.lan ?? false, admin: network.admin ?? false,
-  };
-  if ([internet, lan, admin, expectedAccess.internet, expectedAccess.lan, expectedAccess.admin].some(v => typeof v !== "boolean")
-    || (expectedAccess.gateway && !validGateway(expectedAccess.gateway))) throw new SessionError(400, "wifi");
-  const body = { ...ref, internet, lan, admin, expectedAccess };
+  const before = expectedAccess(network);
+  if (!validAccess({ internet, lan, admin }) || !validAccess(before)
+    || (before.gateway && !validGateway(before.gateway))) throw new SessionError(400, "wifi");
+  const body = { ...ref, internet, lan, admin, expectedAccess: before };
   return readWiFi(await request(endpoint, "PUT", body, AbortSignal.timeout(60_000)));
 }
 
@@ -250,6 +182,6 @@ export async function setWiFiRadio(radio: WiFiRadio, input: WiFiRadioInput): Pro
 }
 
 export const wifiAPI = {
-  loadWiFi, addWiFi, editWiFi, deleteWiFi, setWiFiAccess, setWiFiEnabled, setWiFiBands, setWiFiRadio,
+  loadWiFi, addWiFi, editWiFi, updateWiFi, deleteWiFi, setWiFiAccess, setWiFiEnabled, setWiFiBands, setWiFiRadio,
 };
 export type WiFiAPI = typeof wifiAPI;

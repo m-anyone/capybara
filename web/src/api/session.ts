@@ -2,7 +2,7 @@ import type { Host } from "./hosts";
 import type { DeviceLimit } from "./limits";
 import type { RebootPlan } from "./reboot";
 import type { UpdateCommand } from "./update";
-import type { WiFiInput, WiFiRadioInput, WiFiRef } from "./wifi";
+import type { WiFiAccess, WiFiInput, WiFiRadioInput, WiFiRef, WiFiUpdate } from "./wifi";
 
 export interface NetworkInterface {
   up: boolean;
@@ -40,10 +40,13 @@ type Endpoint = "/api/session" | "/api/session/hostname" | "/api/session/reboot-
   | "/api/session/traffic-reset"
   | "/api/session/config" | "/api/session/wifi" | "/api/session/device-limits"
   | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update";
-type WiFiAccess = { internet: boolean; lan: boolean; admin: boolean };
+type WiFiUpdateBody = Omit<WiFiUpdate, "access"> & {
+  access?: WiFiAccess & { expectedAccess: WiFiAccess & { gateway: string } };
+};
 type WiFiBody = (Omit<WiFiInput, "radio" | "secondary"> & WiFiAccess & { radio: string | string[] })
   | WiFiRef | (WiFiRef & WiFiAccess) | (WiFiRef & { radios: string[] }) | (WiFiRef & { enabled: boolean })
   | (WiFiRef & { newSSID: string; password?: string })
+  | (WiFiRef & { update: WiFiUpdateBody })
   | (WiFiRadioInput & { id: string; revision: string });
 
 // 操作相关提示优先于通用提示, 所有错误均使用本地文案.
