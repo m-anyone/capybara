@@ -57,6 +57,15 @@ func TestConfigMigration(t *testing.T) {
 	if err := target.RecordShutdown(ctx, "target", now.Add(-2*time.Hour), now); err != nil {
 		t.Fatal(err)
 	}
+	// 两台路由器拥有同一个 MAC 的不同统计基准, JSON 迁移后各自沿用本机值.
+	const mac = "02:11:22:33:44:01"
+	if err := source.SetTrafficReset(ctx, mac, TrafficReset{At: now.Unix(), Upload: 10}); err != nil {
+		t.Fatal(err)
+	}
+	local := TrafficReset{At: now.Unix() - 3600, Download: 100}
+	if err := target.SetTrafficReset(ctx, mac, local); err != nil {
+		t.Fatal(err)
+	}
 	cfg := snapshot(t, source)
 	// 模拟导出接口从 cron 读取计划并填入兼容的备份格式.
 	cfg.RebootPlan = RebootPlan{true, "00:30", []int{1, 2}}
@@ -74,6 +83,9 @@ func TestConfigMigration(t *testing.T) {
 	checkSession(t, target, active, version, true)
 	checkSession(t, target, other, version, true)
 	checkSession(t, target, foreign, version, false)
+	if got, err := target.TrafficReset(ctx, mac); err != nil || got != local {
+		t.Fatalf("local traffic reset changed: %+v, %v", got, err)
+	}
 	if history, err := target.PowerHistory(ctx, ""); err != nil || len(history) != 1 || !history[0].Started.Equal(now.Add(-2*time.Hour)) {
 		t.Fatalf("history: %+v, %v", history, err)
 	}
