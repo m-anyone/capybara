@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -216,7 +217,7 @@ func TestWiFiLifecycle(t *testing.T) {
 			strings.Contains(got.Body.String(), "password") || strings.Contains(got.Body.String(), "example-123") {
 			t.Fatalf("%s: invalid public response, HTTP %d", tc.method, got.Code)
 		}
-		if tc.count != 0 && (config.Networks[0] != r.config.Networks[0] || config.Networks[0].Internet != tc.internet ||
+		if tc.count != 0 && (!reflect.DeepEqual(config.Networks[0], r.config.Networks[0]) || config.Networks[0].Internet != tc.internet ||
 			!config.Networks[0].CanToggle || !strings.Contains(got.Body.String(), `"internet":`)) {
 			t.Fatal("network mismatch")
 		}

@@ -14,6 +14,7 @@ var actions = map[string]string{
 	"system.native_export": "导出 OpenWrt 配置", "system.native_preview": "预览 OpenWrt 配置", "system.native_restore": "恢复 OpenWrt 配置",
 	"system.rollback": "回滚卡皮巴拉配置", "system.settings": "更新服务设置",
 	"devices.list": "读取连接设备", "devices.note": "修改设备备注", "devices.limits": "查询设备限速", "devices.limit": "设置设备限速", "devices.refresh": "同步限速规则",
+	"wifi.ap": "WiFi 热点启动", "wifi.ap_2g": "2.4 GHz WiFi 启动", "wifi.ap_5g": "5 GHz WiFi 启动", "wifi.ap_6g": "6 GHz WiFi 启动",
 	"wifi.radio": "修改无线网卡配置",
 	"wifi.list":  "读取 WiFi", "wifi.add": "添加 WiFi", "wifi.delete": "删除 WiFi", "wifi.edit": "修改 WiFi 名称或密码",
 	"wifi.enable": "启用 WiFi", "wifi.disable": "停用 WiFi", "wifi.bands": "修改 WiFi 频段", "wifi.access": "修改 WiFi 访问权限", "wifi.update": "更新 WiFi",
@@ -29,6 +30,8 @@ var results = map[string]string{
 	"started": "已开始", "success": "成功", "failed": "失败", "retry": "等待重试", "recovered": "已恢复", "rejected": "被拒绝", "slow": "耗时较长", "suppressed": "重复异常已合并",
 }
 var reasons = map[string]string{
+	"setup_failed": "无线网卡启动重试已用尽", "radio_down": "无线网卡未运行", "ap_missing": "找不到热点接口",
+	"ap_disabled": "热点服务已停用", "config_changed": "运行配置与当前设置不一致",
 	"busy":       "系统忙",
 	"no_release": "暂无公开版本", "rate_limit": "GitHub 请求次数过多", "release": "发布文件无效",
 	"verification": "更新文件校验失败", "storage": "写入更新文件失败", "network": "连接 GitHub 失败", "restart": "新版本启动失败",

@@ -72,11 +72,13 @@ func (a *api) serveWiFi(w http.ResponseWriter, r *http.Request, write func(http.
 	}
 
 	// 各方法统一读取仅含公开字段的最新状态, 密码仅用于新增和编辑请求.
+	sample := a.wifiFaults.started.Add(1)
 	config, err := a.router.WiFi(r.Context())
 	if err != nil {
 		failure(w, err)
 		return
 	}
+	a.wifiFaults.record(r.Context(), sample, config)
 	if config.Radios == nil {
 		config.Radios = []openwrt.WiFiRadio{}
 	}

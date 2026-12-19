@@ -29,20 +29,28 @@ type WiFiRadio struct {
 	Disabled bool               `json:"disabled"`
 }
 
+// WiFiBandRuntime 只包含频段对应的网卡和固定状态码, 接口名和无线凭据保留在系统内.
+type WiFiBandRuntime struct {
+	Radio  string `json:"radio"`
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
+}
+
 type WiFiNetwork struct {
-	ID             string `json:"id"`
-	Radio          string `json:"radio"`
-	Secondary      string `json:"secondary,omitempty"`
-	SSID           string `json:"ssid"`
-	Encryption     string `json:"encryption"`
-	Disabled       bool   `json:"disabled"`
-	Internet       bool   `json:"internet"`
-	LAN            bool   `json:"lan"`
-	Admin          bool   `json:"admin"`
-	Gateway        string `json:"gateway,omitempty"`
-	CanToggle      bool   `json:"canToggle"`
-	CanChangeBands bool   `json:"canChangeBands"`
-	Connected      *int   `json:"connected"`
+	ID             string            `json:"id"`
+	Radio          string            `json:"radio"`
+	Secondary      string            `json:"secondary,omitempty"`
+	SSID           string            `json:"ssid"`
+	Encryption     string            `json:"encryption"`
+	Disabled       bool              `json:"disabled"`
+	Internet       bool              `json:"internet"`
+	LAN            bool              `json:"lan"`
+	Admin          bool              `json:"admin"`
+	Gateway        string            `json:"gateway,omitempty"`
+	CanToggle      bool              `json:"canToggle"`
+	CanChangeBands bool              `json:"canChangeBands"`
+	Connected      *int              `json:"connected"`
+	Runtime        []WiFiBandRuntime `json:"runtime,omitempty"`
 }
 
 type WiFiInput struct {

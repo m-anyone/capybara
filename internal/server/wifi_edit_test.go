@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -44,7 +45,7 @@ func TestWiFiEdit(t *testing.T) {
 		network.SSID = tc.ssid
 		var cfg openwrt.WiFiConfig
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &cfg) != nil || len(cfg.Networks) != 1 ||
-			cfg.Networks[0] != network || r.password != tc.wantKey ||
+			!reflect.DeepEqual(cfg.Networks[0], network) || r.password != tc.wantKey ||
 			strings.Contains(w.Body.String(), "password") || strings.Contains(w.Body.String(), "example-") {
 			t.Fatalf("invalid edit or public response: HTTP %d", w.Code)
 		}

@@ -107,8 +107,9 @@ for (let s in interfaces) {
 `
 
 const wifiReadCode = wifiCursor + wifiClientsCode + wifiRadioDetailsCode + `
-let config = {radios, networks, details:radioDetails(null)};
-addConnected(config);
+let wireless = wirelessData();
+let config = {radios, networks, details:radioDetails(null, wireless)};
+addRuntime(config, wireless);
 printf("%J", config);
 `
 

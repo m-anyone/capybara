@@ -58,6 +58,7 @@ type api struct {
 	runtime     Runtime
 	updates     updateTask
 	traffic     traffic.History
+	wifiFaults  wifiFaultLog
 	setup       trafficTask
 	router      router
 	db          *store.Store

@@ -58,6 +58,13 @@ func (c *Client) WiFi(ctx context.Context) (WiFiConfig, error) {
 	if cfg.Radios == nil || cfg.Networks == nil {
 		return WiFiConfig{}, errResponse
 	}
+	// 所有热点共用一次控制口查询的时间预算, 避免接口重载时逐个累加超时.
+	probe, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	for i := range cfg.Networks {
+		n := &cfg.Networks[i]
+		n.setRuntime(probe, cfg.Runtime[n.ID])
+	}
 	return cfg.config(), nil
 }
 

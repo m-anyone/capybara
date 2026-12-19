@@ -2,13 +2,9 @@ package openwrt
 
 // iwinfo 返回的完整信息含网络标识等无关字段. 只取网卡配置、信道限制和实际运行值.
 const wifiRadioDetailsCode = `
-function radioDetails(only) {
-    let details = {}, bus = null, status = {};
+function radioDetails(only, wireless) {
+    let details = {}, bus = wireless.bus, status = wireless.status;
     if (!length(radios)) return details;
-    try {
-        bus = require("ubus").connect(null, 1);
-        if (bus) status = bus.call("network.wireless", "status", {}) || {};
-    } catch (e) {}
     for (let r in radios) {
         if (only && r.id !== only) continue;
         let u = cfg.get_all("wireless", r.id);
@@ -52,9 +48,9 @@ function radioDetails(only) {
 `
 
 // 文件快照只在提交时通过子进程的管道传递. 常规读取返回公开字段.
-const wifiRadioCheckCode = wifiCursor + wifiRadioDetailsCode + `
+const wifiRadioCheckCode = wifiCursor + wifiBusCode + wifiRadioDetailsCode + `
 let id = json(fs.stdin.read("all"));
-printf("%J", {radios, networks, details:radioDetails(id), before:source ? b64enc(source) : ""});
+printf("%J", {radios, networks, details:radioDetails(id, wirelessData()), before:source ? b64enc(source) : ""});
 `
 
 const wifiRadioWriteCode = wifiWritePrelude + `
