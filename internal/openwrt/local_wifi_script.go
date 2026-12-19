@@ -92,6 +92,13 @@ cfg.foreach("firewall", "zone", function(s) {
     if (s.name === "wan") wan = s;
 });
 if (req.probe) {
+    // 发布创建记录前确认所有目标段均为空, 防止把同名的旧配置认成本次写入.
+    if (req.create) {
+        let spec = sections(name, {});
+        for (let pkg, entries in spec)
+            for (let id in keys(entries)) if (cfg.get_all(pkg, id)) conflict();
+        cfg.foreach("wireless", null, function(s) { if (has(s.network, name)) conflict(); });
+    }
     printf("%J", {state:"ready", existing, addresses});
     exit(0);
 }

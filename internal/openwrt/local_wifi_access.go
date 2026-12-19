@@ -9,8 +9,9 @@ import (
 )
 
 type wifiProvision struct {
-	Name string
-	Undo func(context.Context) error
+	Name    string
+	Undo    func(context.Context) error
+	Journal *wifiJournal
 }
 
 type wifiZone struct {
@@ -26,6 +27,7 @@ type zoneChange struct {
 	Before *wifiZone `json:"before"`
 	After  *wifiZone `json:"after"`
 	Probe  bool      `json:"probe,omitempty"`
+	Create bool      `json:"create,omitempty"`
 	Undo   bool      `json:"undo,omitempty"`
 }
 
@@ -62,7 +64,7 @@ func (c *Client) prepareWiFiNetwork(ctx context.Context, current string, interne
 		rand.Read(id[:])
 		name = "cbw" + hex.EncodeToString(id[:])
 	}
-	snapshot, err := c.zoneScript(ctx, zoneChange{Name: name, Probe: true})
+	snapshot, err := c.zoneScript(ctx, zoneChange{Name: name, Probe: true, Create: current == ""})
 	if err != nil {
 		return wifiProvision{}, err
 	}
@@ -96,15 +98,32 @@ func (c *Client) prepareWiFiNetwork(ctx context.Context, current string, interne
 	if admin != nil {
 		next.Admin = *admin
 	}
-	return c.applyWiFiZone(ctx, zoneChange{Name: name, Before: snapshot.Existing, After: &next})
+	change := zoneChange{Name: name, Before: snapshot.Existing, After: &next}
+	if snapshot.Existing != nil {
+		return c.applyWiFiZone(ctx, change)
+	}
+	// 新建独立网段和旧热点迁移都先写恢复记录, 再提交第一个 UCI 包.
+	j := wifiJournal{Action: "add", Name: name, Zone: next}
+	if err := c.beginWiFiJournal(ctx, j); err != nil {
+		return wifiProvision{}, err
+	}
+	setup, err := c.applyWiFiZone(ctx, change)
+	if err != nil {
+		if !errors.Is(err, ErrWiFiRollback) {
+			c.finishWiFiJournal(ctx, &j)
+		}
+		return wifiProvision{}, err
+	}
+	setup.Journal = &j
+	return setup, nil
 }
 
-func (c *Client) removeWiFiNetwork(ctx context.Context, name string) error {
+func (c *Client) removeWiFiNetwork(ctx context.Context, name string, expected wifiZone) error {
 	snapshot, err := c.zoneScript(ctx, zoneChange{Name: name, Probe: true})
 	if err != nil {
 		return err
 	}
-	if snapshot.Existing == nil {
+	if snapshot.Existing == nil || *snapshot.Existing != expected {
 		return ErrWiFiConflict
 	}
 	_, err = c.applyWiFiZone(ctx, zoneChange{Name: name, Before: snapshot.Existing})
@@ -121,6 +140,12 @@ func (c *Client) commitZone(ctx context.Context, change zoneChange) error {
 	}
 	if _, err := c.zoneScript(ctx, change); err != nil {
 		return err
+	}
+	// 确认网段已落盘再让无线接口引用它. 删除失败时同样先持久化恢复的网段.
+	if change.Before == nil || change.After == nil {
+		if err := c.syncWiFiConfig("network", "dhcp", "firewall"); err != nil {
+			return errUnavailable
+		}
 	}
 	if err := c.reloadZone(ctx, change.Before == nil || change.After == nil); err != nil {
 		return err

@@ -158,6 +158,13 @@ function verifyTarget() {
         p.internet !== access.internet || p.lan !== access.lan || p.admin !== access.admin) done("conflict");
 }
 if (req.delete) {
+    // 只为最后一个使用独立网段的热点准备清理记录. 双频接口作为一个整体检查.
+    if (current && referenced(cfg, current, group)) current = "";
+    if (req.check) {
+        printf("%J", {state:"checked", before:b64enc(source), current, zone:current ? owner : null});
+        exit(0);
+    }
+    if (!req.expect || b64dec(req.expect) !== source || (req.current || "") !== current) done("conflict");
     for (let s in group) remove(s);
 } else if (req.edit) {
 ` + wifiEditCode + `

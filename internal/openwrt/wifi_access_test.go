@@ -48,8 +48,8 @@ func (m *testWiFiManager) prepareWiFiNetwork(ctx context.Context, current string
 	}}, nil
 }
 
-func (m *testWiFiManager) removeWiFiNetwork(ctx context.Context, name string) error {
-	if name != testWiFiName {
+func (m *testWiFiManager) removeWiFiNetwork(ctx context.Context, name string, zone wifiZone) error {
+	if name != testWiFiName || zone.Gateway != "192.168.240.1" {
 		m.t.Fatal("wrong network removed")
 	}
 	return m.event("remove")
@@ -83,16 +83,17 @@ func TestWiFiAccess(t *testing.T) {
 		{"network changed", toggle, testWiFiName, "conflict", "check setup write undo", ErrWiFiConflict},
 		{"write failure", add, "", "write", "check setup write undo", errUnavailable},
 		{"reload failure", add, "", "reload", "check setup write reload rollback reload undo", errUnavailable},
-		{"delete independent", remove, testWiFiName, "", "write reload remove", nil},
-		{"delete shared", remove, "", "", "write reload", nil},
-		{"delete failure", remove, testWiFiName, "reload", "write reload rollback reload", errUnavailable},
-		{"cleanup failure", remove, testWiFiName, "remove", "write reload remove rollback reload", errUnavailable},
-		{"invalid cleanup target", remove, "lan", "", "write", errResponse},
+		{"delete independent", remove, testWiFiName, "", "check write reload remove", nil},
+		{"delete shared", remove, "", "", "check write reload", nil},
+		{"delete failure", remove, testWiFiName, "reload", "check write reload rollback reload", errUnavailable},
+		{"cleanup failure", remove, testWiFiName, "remove", "check write reload remove rollback reload", errUnavailable},
+		{"invalid cleanup target", remove, "lan", "", "check", errResponse},
 		{"invalid current", toggle, "lan", "", "check", errResponse},
 		{"add on occupied network", add, testWiFiName, "", "check", errResponse},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := testClient(t)
+			testWiFiFiles(t, c)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			m := &testWiFiManager{t: t, fail: tc.fail, current: tc.current, cancel: cancel, internet: tc.change.Internet, lan: tc.change.LAN, admin: tc.change.Admin}
@@ -119,11 +120,16 @@ func TestWiFiAccess(t *testing.T) {
 					want.Check = true
 					m.event("check")
 					reply.State = "checked"
+					if change.Delete != nil && tc.current != "" {
+						reply.Zone = &wifiZone{Gateway: "192.168.240.1"}
+					}
 				} else {
 					if err := m.event("write"); err != nil {
 						return err
 					}
-					if want.Delete == nil {
+					if want.Delete != nil {
+						want.Expect, want.Current = reply.Before, tc.current
+					} else {
 						want.Expect, want.Current, want.Target = reply.Before, tc.current, testWiFiName
 						if want.Toggle != nil && want.LAN == nil {
 							want.LAN = &reply.LAN

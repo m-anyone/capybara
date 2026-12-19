@@ -1,0 +1,61 @@
+package openwrt
+
+import "context"
+
+// 先核对 AP, 再按逻辑 WiFi 配置一次网段. 双频的两个接口使用同一个目标.
+func (c *Client) prepareWiFiAccess(ctx context.Context, change *wifiChange, manager wifiNetworkManager) (wifiProvision, error) {
+	change.Check = true
+	check, err := c.writeWiFi(ctx, *change)
+	change.Check = false
+	if err != nil {
+		return wifiProvision{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return wifiProvision{}, err
+	}
+	internet, lan, admin := change.Internet, change.LAN, change.Admin
+	if change.Add != nil {
+		internet, lan, admin = change.Add.Internet, &change.Add.LAN, &change.Add.Admin
+	}
+	setup, err := manager.prepareWiFiNetwork(ctx, check.Current, internet, lan, admin, change.expectedAccess)
+	if err != nil {
+		return wifiProvision{}, err
+	}
+	if !wifiManagedName.MatchString(setup.Name) || check.Current != "" && check.Current != setup.Name {
+		if setup.Undo(context.WithoutCancel(ctx)) != nil {
+			return wifiProvision{}, ErrWiFiRollback
+		}
+		c.finishWiFiJournal(ctx, setup.Journal)
+		return wifiProvision{}, ErrWiFiConflict
+	}
+	change.Target, change.Current, change.Expect = setup.Name, check.Current, check.Before
+	if change.Toggle != nil && change.LAN == nil {
+		change.LAN = &check.LAN
+	}
+	if change.Toggle != nil && change.Admin == nil {
+		change.Admin = &check.Admin
+	}
+	return setup, nil
+}
+
+// 持久化网段信息即可从 UCI 判断操作是否完成. 无线原文只参与进程内的并发检查.
+func (c *Client) prepareWiFiDelete(ctx context.Context, change *wifiChange) (*wifiJournal, error) {
+	change.Check = true
+	check, err := c.writeWiFi(ctx, *change)
+	change.Check = false
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	change.Current, change.Expect = check.Current, check.Before
+	if check.Current == "" {
+		return nil, nil
+	}
+	j := wifiJournal{Action: "delete", Name: check.Current, Zone: *check.Zone}
+	if err := c.beginWiFiJournal(ctx, j); err != nil {
+		return nil, err
+	}
+	return &j, nil
+}

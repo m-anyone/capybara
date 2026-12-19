@@ -20,6 +20,7 @@ var actions = map[string]string{
 	"wifi.list":  "读取 WiFi", "wifi.add": "添加 WiFi", "wifi.delete": "删除 WiFi", "wifi.edit": "修改 WiFi 名称或密码",
 	"wifi.enable": "启用 WiFi", "wifi.disable": "停用 WiFi", "wifi.bands": "修改 WiFi 频段", "wifi.access": "修改 WiFi 访问权限", "wifi.update": "更新 WiFi",
 	"wifi.commit": "提交无线配置", "wifi.reload": "重载无线配置", "wifi.rollback": "回滚无线配置", "wifi.network_rollback": "回滚 WiFi 网段",
+	"wifi.journal": "保存 WiFi 操作进度", "wifi.recover": "恢复中断的 WiFi 配置", "wifi.retain": "保留已有 WiFi 网段", "wifi.cleanup": "清理未引用的 WiFi 网段",
 	"hosts.list": "读取自定义 Host", "hosts.save": "保存自定义 Host", "hosts.reload": "重载 DNS", "hosts.rollback": "回滚 Host 配置",
 	"traffic.read": "读取流量统计", "traffic.status": "查询流量服务状态", "traffic.setup": "安装并启用流量服务",
 	"traffic.archive": "读取历史流量", "traffic.reset": "重置设备流量统计",
@@ -32,6 +33,7 @@ var results = map[string]string{
 	"started": "已开始", "success": "成功", "failed": "失败", "retry": "等待重试", "recovered": "已恢复", "rejected": "被拒绝", "slow": "耗时较长", "suppressed": "重复异常已合并",
 }
 var reasons = map[string]string{
+	"wifi_storage": "WiFi 操作记录或配置文件读写失败",
 	"setup_failed": "无线网卡启动重试已用尽", "radio_down": "无线网卡未运行", "ap_missing": "找不到热点接口",
 	"ap_disabled": "热点服务已停用", "config_changed": "运行配置与当前设置不一致",
 	"busy":       "系统忙",

@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -54,9 +56,24 @@ type testZones struct {
 	changes []zoneChange
 }
 
+func testWiFiFiles(t *testing.T, c *Client) {
+	t.Helper()
+	c.wifiRoot = t.TempDir()
+	dir := filepath.Join(c.wifiRoot, "etc/config")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, pkg := range []string{"network", "dhcp", "firewall", "wireless"} {
+		if err := os.WriteFile(filepath.Join(dir, pkg), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func (z *testZones) fake(t *testing.T) *Client {
 	t.Helper()
 	c := testClient(t)
+	testWiFiFiles(t, c)
 	c.run = func(cmd *exec.Cmd) error {
 		var event, output string
 		switch strings.Join(cmd.Args, " ") {
@@ -155,7 +172,7 @@ func TestIndependentWiFiLifecycle(t *testing.T) {
 		}
 	}
 	z.events = nil
-	if err := c.removeWiFiNetwork(t.Context(), setup.Name); err != nil || z.zone != nil ||
+	if err := c.removeWiFiNetwork(t.Context(), setup.Name, *z.zone); err != nil || z.zone != nil ||
 		strings.Join(z.events, " ") != "probe apply check network firewall dnsmasq" {
 		t.Fatalf("cleanup: %v, %+v", err, z)
 	}
@@ -183,7 +200,7 @@ func TestZoneRollback(t *testing.T) {
 		t.Fatal("undo access", err)
 	}
 	z.fail = "network"
-	if err = c.removeWiFiNetwork(t.Context(), name); err == nil || *z.zone != previous {
+	if err = c.removeWiFiNetwork(t.Context(), name, previous); err == nil || *z.zone != previous {
 		t.Fatal("undo delete", err)
 	}
 	z.fail = "shared"

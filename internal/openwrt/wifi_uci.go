@@ -12,7 +12,7 @@ var wifiManagedName = regexp.MustCompile(`^cbw[0-9a-f]{8}$`)
 
 type wifiNetworkManager interface {
 	prepareWiFiNetwork(context.Context, string, bool, *bool, *bool, *WiFiAccessSnapshot) (wifiProvision, error)
-	removeWiFiNetwork(context.Context, string) error
+	removeWiFiNetwork(context.Context, string, wifiZone) error
 }
 
 type wifiPower struct {
@@ -42,12 +42,13 @@ type wifiChange struct {
 }
 
 type wifiResult struct {
-	State   string `json:"state"`
-	Before  string `json:"before"`
-	After   string `json:"after"`
-	Current string `json:"current,omitempty"`
-	LAN     bool   `json:"lan,omitempty"`
-	Admin   bool   `json:"admin,omitempty"`
+	Zone    *wifiZone `json:"zone,omitempty"`
+	State   string    `json:"state"`
+	Before  string    `json:"before"`
+	After   string    `json:"after"`
+	Current string    `json:"current,omitempty"`
+	LAN     bool      `json:"lan,omitempty"`
+	Admin   bool      `json:"admin,omitempty"`
 }
 
 func (c *Client) WiFi(ctx context.Context) (WiFiConfig, error) {
@@ -90,10 +91,16 @@ func (c *Client) writeWiFi(ctx context.Context, change wifiChange) (wifiResult, 
 			return result, nil
 		}
 	case "checked":
+		if change.Delete != nil && (result.Current == "") != (result.Zone == nil) {
+			return wifiResult{}, errResponse
+		}
 		if change.Check && result.Before != "" && (change.Add == nil || result.Current == "") {
 			return result, nil
 		}
 	case "ok":
+		if change.Delete != nil && result.Current != "" && result.Current != change.Current {
+			return wifiResult{}, errResponse
+		}
 		if !change.Check && result.Before != "" && result.After != "" {
 			return result, nil
 		}
@@ -115,53 +122,34 @@ func (c *Client) applyWiFi(ctx context.Context, change wifiChange, manager wifiN
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if change.Radio != nil {
+	var setup wifiProvision
+	switch {
+	case change.Radio != nil:
 		change.Expect, err = c.checkRadio(ctx, *change.Radio)
 		if err != nil || change.Expect == "" {
 			return err
 		}
+	case change.Delete != nil:
+		setup.Journal, err = c.prepareWiFiDelete(ctx, &change)
+	case change.Add != nil || change.Toggle != nil:
+		setup, err = c.prepareWiFiAccess(ctx, &change, manager)
 	}
-	// 先核对 AP, 再按逻辑 WiFi 配置一次网段. 双频的两个接口使用同一个目标.
-	if change.Add != nil || change.Toggle != nil {
-		change.Check = true
-		check, checkErr := c.writeWiFi(ctx, change)
-		if checkErr != nil {
-			return checkErr
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		internet, lan, admin := change.Internet, change.LAN, change.Admin
-		if change.Add != nil {
-			internet, lan, admin = change.Add.Internet, &change.Add.LAN, &change.Add.Admin
-		}
-		setup, setupErr := manager.prepareWiFiNetwork(ctx, check.Current, internet, lan, admin, change.expectedAccess)
-		if setupErr != nil {
-			return setupErr
-		}
-		ctx = context.WithoutCancel(ctx)
-		// 网络重载可能断开当前浏览器, 继续完成无线提交. 失败时按相反顺序恢复配置.
-		defer func() {
-			if err != nil && setup.Undo(ctx) != nil {
-				err = ErrWiFiRollback
-			}
-		}()
-		if !wifiManagedName.MatchString(setup.Name) || check.Current != "" && check.Current != setup.Name {
-			return ErrWiFiConflict
-		}
-		change.Target, change.Current, change.Expect = setup.Name, check.Current, check.Before
-		if change.Toggle != nil && change.LAN == nil {
-			change.LAN = &check.LAN
-		}
-		if change.Toggle != nil && change.Admin == nil {
-			change.Admin = &check.Admin
-		}
-		change.Check = false
+	if err != nil {
+		return err
 	}
-	return c.commitWiFi(context.WithoutCancel(ctx), change, manager)
+	// 提交可能断开浏览器连接. 先持久化无线回滚, 再撤销网段.
+	ctx = context.WithoutCancel(ctx)
+	err = c.commitWiFi(ctx, change, manager, setup.Journal)
+	if err != nil && err != ErrWiFiRollback && setup.Undo != nil && setup.Undo(ctx) != nil {
+		err = ErrWiFiRollback
+	}
+	if err != ErrWiFiRollback {
+		c.finishWiFiJournal(ctx, setup.Journal)
+	}
+	return err
 }
 
-func (c *Client) commitWiFi(ctx context.Context, change wifiChange, manager wifiNetworkManager) error {
+func (c *Client) commitWiFi(ctx context.Context, change wifiChange, manager wifiNetworkManager, journal *wifiJournal) error {
 	start := time.Now()
 	result, err := c.writeWiFi(ctx, change)
 	if result.State == "same" {
@@ -169,16 +157,34 @@ func (c *Client) commitWiFi(ctx context.Context, change wifiChange, manager wifi
 	}
 	logStep(ctx, "wifi.commit", start, err)
 	if err != nil {
+		// 命令可能在 UCI 已提交后中断. 无线文件的真实状态决定恢复方向.
+		if change.Delete != nil && journal != nil && (err == errUnavailable || err == errResponse) {
+			return ErrWiFiRollback
+		}
 		return err
 	}
-	err = c.reloadWiFi(ctx)
+	if journal != nil && c.syncWiFiConfig("wireless") != nil {
+		err = errUnavailable
+	} else {
+		err = c.reloadWiFi(ctx)
+	}
 	if err == nil && change.Delete != nil && result.Current != "" {
-		err = manager.removeWiFiNetwork(ctx, result.Current)
+		if journal == nil || journal.Name != result.Current {
+			return ErrWiFiRollback
+		}
+		err = manager.removeWiFiNetwork(ctx, result.Current, journal.Zone)
+		if err == ErrWiFiRollback {
+			// 网段只恢复了一部分时, 保留无线删除结果, 下次启动继续清理.
+			return err
+		}
 	}
 	if err != nil {
 		// 恢复配置并重新加载都成功后才记为回滚完成.
 		start := time.Now()
 		undoErr := c.runUCIScript(ctx, wifiRollbackCode, result, nil)
+		if undoErr == nil && journal != nil {
+			undoErr = c.syncWiFiConfig("wireless")
+		}
 		if undoErr == nil {
 			undoErr = c.reloadWiFi(ctx)
 		}

@@ -145,9 +145,23 @@ func TestWiFiChanges(t *testing.T) {
 				}
 				switch cmd.Args[2] {
 				case wifiWriteCode:
+					if tc.change.Delete != nil && tc.state == "ok" && writes == 0 {
+						var check wifiChange
+						if json.NewDecoder(cmd.Stdin).Decode(&check) != nil || !check.Check || check.Delete == nil {
+							t.Fatal("missing deletion preflight")
+						}
+						writes++
+						return json.NewEncoder(cmd.Stdout).Encode(wifiResult{State: "checked", Before: response.Before})
+					}
 					writes++
 					change := tc.change
 					change.Check = change.Add != nil || change.Toggle != nil
+					if change.Delete != nil {
+						change.Check = writes == 1
+						if !change.Check {
+							change.Expect = response.Before
+						}
+					}
 					want, _ := json.Marshal(change)
 					got, err := io.ReadAll(cmd.Stdin)
 					if err != nil || string(got) != string(want) {
@@ -183,7 +197,11 @@ func TestWiFiChanges(t *testing.T) {
 			default:
 				err = c.SetWiFiAccess(t.Context(), ref, true, nil, nil, nil)
 			}
-			if err != tc.want || writes != 1 || reloads != tc.reloads || undo != tc.reloads/2 {
+			wantWrites := 1
+			if tc.change.Delete != nil && tc.state == "ok" {
+				wantWrites++
+			}
+			if err != tc.want || writes != wantWrites || reloads != tc.reloads || undo != tc.reloads/2 {
 				t.Fatalf("err=%v writes=%d reloads=%d undo=%d", err, writes, reloads, undo)
 			}
 		})

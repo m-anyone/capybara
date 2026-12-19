@@ -80,6 +80,8 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 	}
 	defer listener.Close()
 	device := openwrt.NewForListener(listener.Addr().String())
+	// 优先处理上次中断的网段, 再核验管理防火墙和当前端口.
+	device.RecoverWiFi(ctx)
 	if err := device.EnsureManagementAccess(ctx); err != nil {
 		return false, err
 	}
