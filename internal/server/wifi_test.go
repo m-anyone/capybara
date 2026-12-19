@@ -45,7 +45,7 @@ func (r *fakeRouter) EditWiFi(context.Context, openwrt.WiFiRef, string, string) 
 	return r.writeErr
 }
 
-func (r *fakeRouter) SetWiFiAccess(context.Context, openwrt.WiFiRef, bool, *bool, *bool) error {
+func (r *fakeRouter) SetWiFiAccess(context.Context, openwrt.WiFiRef, bool, *bool, *bool, *openwrt.WiFiAccessSnapshot) error {
 	r.writes++
 	return r.writeErr
 }
@@ -140,8 +140,12 @@ func (r *wifiRouter) AddWiFi(_ context.Context, in openwrt.WiFiInput) error {
 	return nil
 }
 
-func (r *wifiRouter) SetWiFiAccess(_ context.Context, ref openwrt.WiFiRef, internet bool, lan, admin *bool) error {
+func (r *wifiRouter) SetWiFiAccess(_ context.Context, ref openwrt.WiFiRef, internet bool, lan, admin *bool, expected *openwrt.WiFiAccessSnapshot) error {
 	if ref.ID != "default_radio0" || ref.Radio != "radio0" || ref.SSID != " 书房 🙂 " || len(r.config.Networks) != 1 {
+		return openwrt.ErrWiFiConflict
+	}
+	n := r.config.Networks[0]
+	if expected != nil && *expected != (openwrt.WiFiAccessSnapshot{Gateway: n.Gateway, Internet: n.Internet, LAN: n.LAN, Admin: n.Admin}) {
 		return openwrt.ErrWiFiConflict
 	}
 	r.config.Networks[0].Internet = internet

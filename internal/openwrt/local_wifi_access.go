@@ -55,7 +55,7 @@ func (c *Client) zoneScript(ctx context.Context, change zoneChange) (zoneResult,
 	}
 }
 
-func (c *Client) prepareWiFiNetwork(ctx context.Context, current string, internet bool, lan, admin *bool) (wifiProvision, error) {
+func (c *Client) prepareWiFiNetwork(ctx context.Context, current string, internet bool, lan, admin *bool, expected *WiFiAccessSnapshot) (wifiProvision, error) {
 	name := current
 	if name == "" {
 		var id [4]byte
@@ -68,6 +68,18 @@ func (c *Client) prepareWiFiNetwork(ctx context.Context, current string, interne
 	}
 	if (snapshot.Existing == nil) != (current == "") {
 		return wifiProvision{}, ErrWiFiConflict
+	}
+	// 在 WiFi 写锁内核对弹窗旧值. 后续 UCI 提交还会核对本次读到的原配置, 保护并发外部编辑.
+	if expected != nil {
+		currentZone := snapshot.Existing
+		if currentZone == nil {
+			if expected.Gateway != "" {
+				return wifiProvision{}, ErrWiFiConflict
+			}
+		} else if expected.Gateway != currentZone.Gateway || expected.Internet != currentZone.Internet ||
+			expected.LAN != currentZone.LAN || expected.Admin != currentZone.Admin {
+			return wifiProvision{}, ErrWiFiConflict
+		}
 	}
 	next := wifiZone{Internet: internet, Ports: c.managementPorts}
 	if snapshot.Existing == nil {

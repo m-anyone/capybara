@@ -11,7 +11,7 @@ var wifiWrites = make(chan struct{}, 1)
 var wifiManagedName = regexp.MustCompile(`^cbw[0-9a-f]{8}$`)
 
 type wifiNetworkManager interface {
-	prepareWiFiNetwork(context.Context, string, bool, *bool, *bool) (wifiProvision, error)
+	prepareWiFiNetwork(context.Context, string, bool, *bool, *bool, *WiFiAccessSnapshot) (wifiProvision, error)
 	removeWiFiNetwork(context.Context, string) error
 }
 
@@ -36,6 +36,9 @@ type wifiChange struct {
 	Expect   string          `json:"expect,omitempty"`
 	Current  string          `json:"current,omitempty"`
 	Check    bool            `json:"check"`
+
+	// 仅在持锁准备网段时使用浏览器快照.
+	expectedAccess *WiFiAccessSnapshot
 }
 
 type wifiResult struct {
@@ -125,7 +128,7 @@ func (c *Client) applyWiFi(ctx context.Context, change wifiChange, manager wifiN
 		if change.Add != nil {
 			internet, lan, admin = change.Add.Internet, &change.Add.LAN, &change.Add.Admin
 		}
-		setup, setupErr := manager.prepareWiFiNetwork(ctx, check.Current, internet, lan, admin)
+		setup, setupErr := manager.prepareWiFiNetwork(ctx, check.Current, internet, lan, admin, change.expectedAccess)
 		if setupErr != nil {
 			return setupErr
 		}

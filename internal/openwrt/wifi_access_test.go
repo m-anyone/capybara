@@ -31,7 +31,7 @@ func (m *testWiFiManager) event(step string) error {
 	return nil
 }
 
-func (m *testWiFiManager) prepareWiFiNetwork(ctx context.Context, current string, internet bool, lan, admin *bool) (wifiProvision, error) {
+func (m *testWiFiManager) prepareWiFiNetwork(ctx context.Context, current string, internet bool, lan, admin *bool, expected *WiFiAccessSnapshot) (wifiProvision, error) {
 	if current != m.current || internet != m.internet || !reflect.DeepEqual(lan, m.lan) || !reflect.DeepEqual(admin, m.admin) {
 		m.t.Fatal("wrong network or access policy")
 	}

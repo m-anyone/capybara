@@ -57,6 +57,12 @@ type WiFiInput struct {
 	Admin      bool   `json:"admin"`
 }
 
+// WiFiAccessSnapshot 是打开权限弹窗时看到的网段和权限. 空网关表示仍在共享网段.
+type WiFiAccessSnapshot struct {
+	Gateway              string
+	Internet, LAN, Admin bool
+}
+
 type WiFiRef struct {
 	ID    string `json:"id"`
 	Radio string `json:"radio"`
@@ -134,9 +140,9 @@ func (c *Client) DeleteWiFi(ctx context.Context, ref WiFiRef) error {
 	return c.changeWiFi(ctx, wifiChange{Delete: &ref})
 }
 
-func (c *Client) SetWiFiAccess(ctx context.Context, ref WiFiRef, internet bool, lan, admin *bool) error {
+func (c *Client) SetWiFiAccess(ctx context.Context, ref WiFiRef, internet bool, lan, admin *bool, expected *WiFiAccessSnapshot) error {
 	if !ValidWiFiRef(ref) {
 		return ErrInvalidWiFi
 	}
-	return c.changeWiFi(ctx, wifiChange{Toggle: &ref, Internet: internet, LAN: lan, Admin: admin})
+	return c.changeWiFi(ctx, wifiChange{Toggle: &ref, Internet: internet, LAN: lan, Admin: admin, expectedAccess: expected})
 }

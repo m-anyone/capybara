@@ -51,7 +51,7 @@ func TestWiFiValidation(t *testing.T) {
 		}
 	}
 	for _, ref := range []WiFiRef{{"bad/id", "radio0", "test"}, {"default_radio0", "", "test"}, {"cfg12345", "radio0", " "}} {
-		if ValidWiFiRef(ref) || c.SetWiFiEnabled(t.Context(), ref, false) != ErrInvalidWiFi || c.DeleteWiFi(t.Context(), ref) != ErrInvalidWiFi || c.SetWiFiAccess(t.Context(), ref, true, nil, nil) != ErrInvalidWiFi {
+		if ValidWiFiRef(ref) || c.SetWiFiEnabled(t.Context(), ref, false) != ErrInvalidWiFi || c.DeleteWiFi(t.Context(), ref) != ErrInvalidWiFi || c.SetWiFiAccess(t.Context(), ref, true, nil, nil, nil) != ErrInvalidWiFi {
 			t.Fatal("accepted invalid reference")
 		}
 	}
@@ -181,7 +181,7 @@ func TestWiFiChanges(t *testing.T) {
 			case tc.change.Delete != nil:
 				err = c.DeleteWiFi(t.Context(), ref)
 			default:
-				err = c.SetWiFiAccess(t.Context(), ref, true, nil, nil)
+				err = c.SetWiFiAccess(t.Context(), ref, true, nil, nil, nil)
 			}
 			if err != tc.want || writes != 1 || reloads != tc.reloads || undo != tc.reloads/2 {
 				t.Fatalf("err=%v writes=%d reloads=%d undo=%d", err, writes, reloads, undo)
