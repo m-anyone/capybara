@@ -12,7 +12,22 @@ import (
 var ErrManagementAccess = errors.New("openwrt: management firewall unavailable")
 
 //go:embed access/includes.uc
-var accessIncludeCode string
+var accessIncludes string
+
+var accessIncludeCode = wifiZoneSpec + accessIncludes
+
+type accessRegistration struct {
+	Added    []string `json:"added"`
+	Previous map[string]struct {
+		Ports  string `json:"ports"`
+		Target string `json:"target"`
+	} `json:"previous"`
+}
+
+type accessRequest struct {
+	Ports string              `json:"ports"`
+	Undo  *accessRegistration `json:"undo,omitempty"`
+}
 
 // 在提供 HTTP 服务前完成访问控制. 失败时保持管理程序关闭, 通过有线 SSH 处理冲突.
 func (c *Client) EnsureManagementAccess(ctx context.Context) error {
@@ -27,12 +42,14 @@ func (c *Client) ensureManagementAccess(ctx context.Context, root string) error 
 		assets.undo()
 		return ErrManagementAccess
 	}
-	var reg struct{ Added []string }
-	if c.runUCIScript(ctx, accessIncludeCode, false, &reg) != nil {
+	req := accessRequest{Ports: c.managementPorts}
+	var reg accessRegistration
+	if c.runUCIScript(ctx, accessIncludeCode, req, &reg) != nil {
 		assets.undo()
 		return ErrManagementAccess
 	}
-	changed := len(reg.Added) != 0 || len(assets.added) != 0 || assets.previousInput != ""
+	firewallChanged := len(reg.Added) != 0 || len(reg.Previous) != 0
+	changed := firewallChanged || len(assets.added) != 0 || assets.previousInput != ""
 	// 重复启动时直接复用已生效的防火墙. 首次安装或规则漂移时先预检再应用.
 	if !changed && c.checkManagement(ctx, "", false) == nil {
 		c.accessReady = true
@@ -50,7 +67,8 @@ func (c *Client) ensureManagementAccess(ctx context.Context, root string) error 
 	if changed {
 		undo, stop := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer stop()
-		if len(reg.Added) > 0 && c.runUCIScript(undo, accessIncludeCode, reg.Added, nil) != nil {
+		req.Undo = &reg
+		if firewallChanged && c.runUCIScript(undo, accessIncludeCode, req, nil) != nil {
 			return ErrManagementAccess
 		}
 		assets.undo()

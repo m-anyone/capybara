@@ -1,7 +1,10 @@
 package openwrt
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -47,6 +50,7 @@ func TestAccessLifecycle(t *testing.T) {
 	root := t.TempDir()
 	client := NewForListener(":8080")
 	active, registered, fail := false, false, false
+	wifiPorts := "80 443 8080"
 	reloads := 0
 	client.run = func(cmd *exec.Cmd) error {
 		switch cmd.Path {
@@ -54,12 +58,26 @@ func TestAccessLifecycle(t *testing.T) {
 			if cmd.Args[2] != accessIncludeCode {
 				t.Fatal("unexpected ucode script")
 			}
-			body, _ := io.ReadAll(cmd.Stdin)
-			if string(body) != "false" {
-				registered = false
+			var req accessRequest
+			if json.NewDecoder(cmd.Stdin).Decode(&req) != nil || req.Ports != client.managementPorts {
+				t.Fatal("invalid registration")
+			}
+			if req.Undo != nil {
+				if len(req.Undo.Added) > 0 {
+					registered = false
+				}
+				if old, ok := req.Undo.Previous[testWiFiName]; ok {
+					if wifiPorts != req.Ports || old.Target != "ACCEPT" {
+						t.Fatal("lost previous WiFi policy")
+					}
+					wifiPorts = old.Ports
+				}
 			} else if !registered {
 				registered = true
 				io.WriteString(cmd.Stdout, `{"added":["a","b","c"]}`)
+			} else if wifiPorts != req.Ports {
+				fmt.Fprintf(cmd.Stdout, `{"added":[],"previous":{%q:{"ports":%q,"target":"ACCEPT"}}}`, testWiFiName, wifiPorts)
+				wifiPorts = req.Ports
 			} else {
 				io.WriteString(cmd.Stdout, `{"added":[]}`)
 			}
@@ -108,9 +126,9 @@ drop comment "cb-deny"`)
 		client.checkManagement(t.Context(), "cbw00000000", false) != nil {
 		t.Fatal("stale permission accepted")
 	}
-	client.managementPorts = "80 443 8899"
+	switchPort := func() error { return client.setManagementPort(t.Context(), 8899, root) }
 	fail = true
-	if run() == nil || !registered {
+	if switchPort() == nil || !registered || wifiPorts != "80 443 8080" || client.managementPorts != wifiPorts {
 		t.Fatal("expected port rollback")
 	}
 	data, _ := os.ReadFile(filepath.Join(root, accessInputPath))
@@ -118,12 +136,34 @@ drop comment "cb-deny"`)
 		t.Fatal("lost old port")
 	}
 	fail = false
-	if run() != nil || reloads != 2 {
+	if switchPort() != nil || reloads != 2 || wifiPorts != "80 443 8899" || client.managementPorts != wifiPorts {
 		t.Fatal("failed to update port")
 	}
 	data, _ = os.ReadFile(filepath.Join(root, accessInputPath))
 	if !strings.Contains(string(data), "8899") {
 		t.Fatal("stale management port")
+	}
+	// 模拟旧版 -listen 已更新 nft 入口, 启动时仍需修复独立 WiFi 的旧端口.
+	wifiPorts = "80 443 8080"
+	client = &Client{run: client.run, managementPorts: "80 443 8899"}
+	if run() != nil || run() != nil || reloads != 3 || wifiPorts != client.managementPorts {
+		t.Fatal("startup migration failed")
+	}
+}
+
+func TestSetManagementPortGuard(t *testing.T) {
+	client := NewForListener(":8080")
+	for _, port := range []int{-1, 0, 65536} {
+		if err := client.SetManagementPort(t.Context(), port); err != ErrManagementAccess {
+			t.Fatalf("accepted port %d", port)
+		}
+	}
+	wifiWrites <- struct{}{}
+	defer func() { <-wifiWrites }()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := client.SetManagementPort(ctx, 8899); !errors.Is(err, context.Canceled) || client.managementPorts != "80 443 8080" {
+		t.Fatal("concurrent WiFi change", err)
 	}
 }
 

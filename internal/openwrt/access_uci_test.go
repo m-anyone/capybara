@@ -84,11 +84,12 @@ config interface 'wan'
 		}
 		return string(out)
 	}
-	if out := run(accessIncludeCode, "false"); !strings.Contains(out, "capybara_access_hook") {
+	const req = `{"ports":"80 443 8080"}`
+	if out := run(accessIncludeCode, req); !strings.Contains(out, "capybara_access_hook") {
 		t.Fatal(out)
 	}
 	var result struct{ Added []string }
-	if out := run(accessIncludeCode, "false"); json.Unmarshal([]byte(out), &result) != nil || result.Added == nil || len(result.Added) != 0 {
+	if out := run(accessIncludeCode, req); json.Unmarshal([]byte(out), &result) != nil || result.Added == nil || len(result.Added) != 0 {
 		t.Fatal(out)
 	}
 	batch := run(script, "")
@@ -100,5 +101,67 @@ config interface 'wan'
 	write("firewall", strings.ReplaceAll(fw, "ACCEPT", "REJECT"))
 	if batch := run(script, ""); strings.Contains(batch, "cb-wifi-") {
 		t.Fatal(batch)
+	}
+	testAccessUCIPorts(t, run)
+}
+
+// 用真实独立 WiFi 模板覆盖允许, 拒绝, 用户扩展和回滚期间外部编辑的场景.
+func testAccessUCIPorts(t *testing.T, run func(string, string) string) {
+	t.Helper()
+	const cursor = `let cfg = require("uci").cursor();
+for (let pkg in ["network","firewall"]) if (!cfg.load("/etc/config/" + pkg)) exit(1);
+`
+	run(cursor+wifiZoneSpec+`
+for (let i = 0; i < 4; i++) {
+    let name = sprintf("cbw1234567%d", i);
+    let spec = sections(name, {gateway:"192.168.240.1",admin:i !== 1,ports:i === 1 ? "80 443" : "80 443 8080"});
+    if (i === 2) spec.firewall[name + "_admin"][1].enabled = "0";
+    if (i === 3) spec.network[name][1].device = "br-custom";
+    for (let pkg in ["network","firewall"])
+        for (let id, entry in spec[pkg]) {
+            if (!cfg.set(pkg,id,entry[0])) exit(1);
+            for (let key,value in entry[1]) if (!cfg.set(pkg,id,key,value)) exit(1);
+        }
+}
+if (!cfg.commit("network") || !cfg.commit("firewall")) exit(1);
+`, "")
+	req := accessRequest{Ports: "80 443 9999"}
+	apply := func() accessRegistration {
+		input, err := json.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := run(accessIncludeCode, string(input))
+		var result accessRegistration
+		if err := json.Unmarshal([]byte(out), &result); err != nil {
+			t.Fatal(out, err)
+		}
+		return result
+	}
+	reg := apply()
+	if len(reg.Previous) != 2 || reg.Previous["cbw12345670"].Ports != "80 443 8080" || reg.Previous["cbw12345671"].Ports != "80 443" {
+		t.Fatalf("unexpected changed rules: %+v", reg.Previous)
+	}
+	if next := apply(); len(next.Previous) != 0 || len(next.Added) != 0 {
+		t.Fatal("not idempotent", next)
+	}
+	read := func() string {
+		return run(cursor+`
+for (let i = 0; i < 4; i++) {
+    let s = cfg.get_all("firewall",sprintf("cbw1234567%d_admin",i));
+    printf("%s %s\n",s.target,s.dest_port);
+}`, "")
+	}
+	const custom = "ACCEPT 80 443 8080\nACCEPT 80 443 8080\n"
+	if got := read(); got != "ACCEPT 80 443 9999\nREJECT 80 443 9999\n"+custom {
+		t.Fatal(got)
+	}
+	run(cursor+`
+if (!cfg.set("firewall","cbw12345670_admin","target","REJECT") || !cfg.commit("firewall")) exit(1);
+`, "")
+	req.Undo = &reg
+	apply()
+	if got := read(); got != "REJECT 80 443 9999\nREJECT 80 443\n"+custom {
+		t.Fatal("rollback", got)
 	}
 }
