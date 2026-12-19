@@ -33,11 +33,11 @@ export interface Session {
 
 type Action = "session" | "hostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
   | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup"
-  | "config" | "importConfig" | "openwrt" | "wifi" | "wifiRadio" | "limits" | "logs" | "settings" | "update";
+  | "config" | "importConfig" | "wifi" | "wifiRadio" | "limits" | "logs" | "settings" | "update";
 type Endpoint = "/api/session" | "/api/session/hostname" | "/api/session/reboot-plan"
   | "/api/session/reboot" | "/api/session/timezone" | "/api/session/hosts" | "/api/session/power-history"
   | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup"
-  | "/api/session/config" | "/api/session/openwrt-backup" | "/api/session/wifi" | "/api/session/device-limits"
+  | "/api/session/config" | "/api/session/wifi" | "/api/session/device-limits"
   | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update";
 type WiFiAccess = { internet: boolean; lan: boolean; admin: boolean };
 type WiFiBody = (Omit<WiFiInput, "radio" | "secondary"> & WiFiAccess & { radio: string | string[] })
@@ -138,14 +138,6 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
   },
   config: configErrors,
   importConfig: { ...configErrors, 500: "部分配置回滚失败, 请检查系统配置" },
-  openwrt: {
-    0: "OpenWrt 备份响应格式异常, 请稍后重试",
-    400: "OpenWrt 备份文件无效",
-    409: "备份中的设备型号, 固件版本或文件与当前路由器不兼容",
-    413: "OpenWrt 备份文件过大, 最大支持 16 MiB",
-    500: "恢复 OpenWrt 备份失败, 请检查系统配置",
-    503: "OpenWrt 备份操作失败, 请稍后重试",
-  },
 };
 
 // 只在本地错误文案后附加符合约定的编号. 响应头和异步任务共用这项校验.
@@ -184,11 +176,10 @@ export async function request(
   body?: { password: string } | { hostname: string } | RebootPlan | { zone: string } | { hosts: Host[] }
     | { mac: string; note: string } | DeviceLimit | Blob | WiFiBody | { debug: boolean } | { port: number } | UpdateCommand,
   signal?: AbortSignal,
-  extraHeaders?: HeadersInit,
 ) {
-  const headers = new Headers(extraHeaders);
+  const headers = new Headers();
   if (method !== "GET") headers.set("X-Capybara-Request", "1");
-  if (body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  if (body) headers.set("Content-Type", "application/json");
   return fetch(path, {
     method, headers, mode: "same-origin", referrerPolicy: "same-origin", cache: "no-store", redirect: "error",
     // 配置文件按原始字节发送, 保留重复键和编码信息供服务端校验.

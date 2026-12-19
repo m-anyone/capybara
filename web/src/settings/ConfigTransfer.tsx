@@ -1,31 +1,25 @@
 import { Button, Card, Spinner } from "@heroui/react";
 import { useRef, useState } from "react";
-import { exportConfig, exportOpenWrt, previewConfig, previewOpenWrt } from "../api/config";
+import { exportConfig, previewConfig } from "../api/config";
 import { message } from "../api/session";
 import { Icon } from "../components/Icon";
 import { ImportDialog, type Selection } from "./ImportDialog";
 
-interface Props {
-  onChange: (session: null) => void;
-  native: boolean;
-}
-
-function saveFile(data: Blob, native: boolean) {
+function saveFile(data: Blob) {
   const link = document.createElement("a");
   const date = new Date().toLocaleDateString("sv-SE");
-  link.download = native ? `openwrt-${date}.tar.gz` : `capybara-${date}.json`;
+  link.download = `capybara-${date}.json`;
   link.href = URL.createObjectURL(data);
   link.click();
   // 浏览器在下一轮事件循环中开始读取下载内容.
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-export function ConfigTransfer({ native, onChange }: Props) {
+export function ConfigTransfer({ onChange }: { onChange: (session: null) => void }) {
   const picker = useRef<HTMLInputElement>(null);
   const [selection, setSelection] = useState<Selection>();
   const [busy, setBusy] = useState<"download" | "preview">();
   const [error, setError] = useState("");
-  const title = native ? "OpenWrt 配置" : "卡皮巴拉配置";
 
   async function transfer(file?: File) {
     if (busy) return;
@@ -33,13 +27,13 @@ export function ConfigTransfer({ native, onChange }: Props) {
     setBusy(file ? "preview" : "download");
     try {
       if (file) {
-        const summary = await (native ? previewOpenWrt(file) : previewConfig(file));
+        const summary = await previewConfig(file);
         if (!summary) return onChange(null);
         setSelection({ file, summary });
       } else {
-        const blob = await (native ? exportOpenWrt() : exportConfig());
+        const blob = await exportConfig();
         if (!blob) return onChange(null);
-        saveFile(blob, native);
+        saveFile(blob);
       }
     } catch (cause) {
       setError(message(cause));
@@ -50,12 +44,10 @@ export function ConfigTransfer({ native, onChange }: Props) {
 
   return (
     <Card className="config-transfer">
-      <Card.Title><Icon name="archive" />{title}</Card.Title>
+      <Card.Title><Icon name="archive" />卡皮巴拉配置</Card.Title>
       <div className="transfer-row">
         <div>
-          <p className="text-muted">{native
-            ? "网络, WiFi, 账号和 SSH 密钥等. 仅限同机型和兼容固件."
-            : "运行端口, 设备名, 时区, 自定义 host, 设备备注, 重启计划和会话设置. 支持跨机型迁移."}</p>
+          <p className="text-muted">运行端口, 设备名, 时区, 自定义 host, 设备备注, 重启计划和会话设置. 支持跨机型迁移.</p>
           {error && <p className="text-danger">{error}</p>}
         </div>
         <div className="transfer-actions">
@@ -67,7 +59,7 @@ export function ConfigTransfer({ native, onChange }: Props) {
             onPress={() => picker.current?.click()}>
             {busy === "preview" ? <Spinner size="sm" color="current" /> : <Icon name="upload" />}导入
           </Button>
-          <input type="file" hidden ref={picker} accept={native ? ".tar.gz,.tgz,application/gzip" : ".json,application/json"}
+          <input type="file" hidden ref={picker} accept=".json,application/json"
             onChange={event => {
               const file = event.target.files?.[0];
               event.target.value = "";

@@ -20,7 +20,7 @@ test("同源导出保留配置版本及原始字节, 校验响应类型和空文
     assert.equal(init.cache, "no-store");
     assert.equal(init.redirect, "error");
     assert.equal(init.body, undefined);
-    assert.equal(new Headers(init.headers).has("X-Capybara-Confirm"), false);
+    assert.deepEqual([...new Headers(init.headers)], []);
     return new Response(json, { headers });
   });
   const exported = await exportConfig();
@@ -30,6 +30,16 @@ test("同源导出保留配置版本及原始字节, 校验响应类型和空文
   await assert.rejects(exportConfig(), SessionError);
   api.mock.mockImplementation(() => new Response("", { headers }));
   await assert.rejects(exportConfig(), SessionError);
+});
+
+test("卡皮巴拉配置导出只接受 4 MiB 以内的 JSON 文件", async t => {
+  const limit = new Blob([new Uint8Array(4 * 1024 * 1024)], { type: "application/json" });
+  const api = t.mock.method(globalThis, "fetch", async () => new Response(limit));
+  assert.equal((await exportConfig())?.size, limit.size);
+  api.mock.mockImplementation(() => new Response(new Blob([limit, " "], { type: "application/json" })));
+  await assert.rejects(exportConfig(), err => err instanceof SessionError && err.status === 413);
+  api.mock.mockImplementation(() => new Response(new Blob([json], { type: "application/octet-stream" })));
+  await assert.rejects(exportConfig(), err => err instanceof SessionError && err.status === 0);
 });
 
 test("预检和导入提交同一个原始文件, 导入使用 120 秒超时, 仅 204 确认完成", async t => {
@@ -44,7 +54,6 @@ test("预检和导入提交同一个原始文件, 导入使用 120 秒超时, �
     assert.equal(init.body, file);
     const headers = new Headers(init.headers);
     assert.equal(headers.get("X-Capybara-Request"), "1");
-    assert.equal(headers.has("X-Capybara-Confirm"), false);
     assert.equal(headers.get("Content-Type"), "application/json");
     if (init.method === "POST") return Response.json(preview);
     assert.equal(init.method, "PUT");

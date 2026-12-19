@@ -2,7 +2,7 @@ import { Button, Card, Spinner } from "@heroui/react";
 import { loadSettings } from "../api/settings";
 import { Icon } from "../components/Icon";
 import { useSetting } from "../hooks/useSetting";
-import { ConfigTransfer } from "../system/ConfigTransfer";
+import { ConfigTransfer } from "./ConfigTransfer";
 import { PortEditor } from "./PortEditor";
 import { UpdateRow } from "./UpdateRow";
 
@@ -28,7 +28,7 @@ export function SettingsPage({ onChange }: { onChange: (session: null) => void }
         </div>
         <UpdateRow onChange={onChange} />
       </Card>
-      <ConfigTransfer native={false} onChange={onChange} />
+      <ConfigTransfer onChange={onChange} />
     </div>
   );
 }
