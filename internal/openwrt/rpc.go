@@ -30,6 +30,7 @@ type Client struct {
 	accessReady     bool
 	limitsCleared   bool
 	limitRoot       string
+	wifiRoot        string
 	http            *http.Client
 	shadowPath      string
 	run             func(*exec.Cmd) error
