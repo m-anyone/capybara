@@ -18,6 +18,11 @@ const hostsReadCode = hostsCursor + `
 printf("%J", hosts);
 `
 
+const hostsImportReadCode = hostsCursor + `
+if (length(uci.cursor().changes("dhcp"))) exit(1);
+printf("%J", hosts);
+`
+
 const hostsWriteCode = hostsCursor + `
 let update = json(require("fs").stdin.read("all"));
 if (length(uci.cursor().changes("dhcp"))) exit(1);

@@ -60,6 +60,11 @@ func (p RebootPlan) Valid() bool {
 	return err == nil && len(p.Time) == 5 && p.dayMask() != 0
 }
 
+// cron 会将星期排序, 同一组生效日期可以来自不同顺序的备份.
+func (p RebootPlan) Equal(other RebootPlan) bool {
+	return p.Enabled == other.Enabled && p.Time == other.Time && p.dayMask() == other.dayMask()
+}
+
 // LegacyRebootPlan 只读取旧版待迁移记录. cron 写入失败时保留原值供下次启动重试.
 func (s *Store) LegacyRebootPlan(ctx context.Context) (*RebootPlan, error) {
 	var p RebootPlan

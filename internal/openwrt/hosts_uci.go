@@ -18,10 +18,14 @@ type hostsUpdate struct {
 }
 
 func (c *Client) Hosts(ctx context.Context) ([]Host, error) {
+	return c.readHosts(ctx, hostsReadCode)
+}
+
+func (c *Client) readHosts(ctx context.Context, script string) ([]Host, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	var data statusBuffer
-	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", hostsReadCode)
+	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", script)
 	cmd.Stdout = &data
 	if c.runUCICommand(ctx, cmd) != nil {
 		return nil, errUnavailable
@@ -37,6 +41,18 @@ func (c *Client) Hosts(ctx context.Context) ([]Host, error) {
 }
 
 func (c *Client) SetHosts(ctx context.Context, hosts []Host) error {
+	return c.setHosts(ctx, nil, hosts)
+}
+
+// 自定义 Host 整组替换. 在同一把写锁内核对导入快照, UCI 提交时再核对一次.
+func (c *Client) ReplaceImportHosts(ctx context.Context, expected, next []Host) error {
+	if err := c.setHosts(ctx, &expected, next); err != nil {
+		return err
+	}
+	return syncUCIConfig("/etc/config", "dhcp")
+}
+
+func (c *Client) setHosts(ctx context.Context, expected *[]Host, hosts []Host) error {
 	next, err := NormalizeHosts(hosts)
 	if err != nil {
 		return err
@@ -48,9 +64,23 @@ func (c *Client) SetHosts(ctx context.Context, hosts []Host) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	previous, err := c.Hosts(ctx)
-	if err != nil || slices.Equal(previous, next) {
+	script := hostsReadCode
+	if expected != nil {
+		script = hostsImportReadCode
+	}
+	previous, err := c.readHosts(ctx, script)
+	if err != nil {
 		return err
+	}
+	if slices.Equal(previous, next) {
+		// 恢复进程可能在写回 UCI 之后, 重载 dnsmasq 之前退出.
+		if expected != nil {
+			return c.reloadHosts(ctx, next)
+		}
+		return nil
+	}
+	if expected != nil && !slices.Equal(previous, *expected) {
+		return ErrImportConflict
 	}
 	if err := ctx.Err(); err != nil {
 		return err

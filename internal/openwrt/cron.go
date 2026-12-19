@@ -3,6 +3,7 @@ package openwrt
 import (
 	"context"
 	"errors"
+	"path/filepath"
 
 	"capybara/internal/store"
 )
@@ -27,6 +28,15 @@ func (c *Client) RebootPlan(ctx context.Context) (store.RebootPlan, error) {
 
 func (c *Client) SetRebootPlan(ctx context.Context, p store.RebootPlan) error {
 	return (cronManager{c, RootCrontabPath}).save(ctx, p, false)
+}
+
+func (c *Client) ReplaceImportRebootPlan(ctx context.Context, expected, next store.RebootPlan, rollback bool) error {
+	opts := cronWriteOptions{expected: &expected, rollback: rollback}
+	if err := (cronManager{c, RootCrontabPath}).savePlan(ctx, next, opts); err != nil {
+		return err
+	}
+	// 临时文件已同步, 确认原子替换的目录项落盘后才能推进导入进度.
+	return syncConfigDir(filepath.Dir(RootCrontabPath))
 }
 
 // MigrateRebootPlan 优先升级旧 cron 命令, 缺少受管段时使用待交接的 SQLite 计划.
@@ -83,6 +93,16 @@ func (m cronManager) read(ctx context.Context) (store.RebootPlan, error) {
 }
 
 func (m cronManager) save(ctx context.Context, p store.RebootPlan, migrate bool) error {
+	return m.savePlan(ctx, p, cronWriteOptions{migrate: migrate})
+}
+
+type cronWriteOptions struct {
+	migrate  bool
+	expected *store.RebootPlan
+	rollback bool
+}
+
+func (m cronManager) savePlan(ctx context.Context, p store.RebootPlan, opts cronWriteOptions) error {
 	if !p.Valid() {
 		return ErrCronConflict
 	}
@@ -91,11 +111,36 @@ func (m cronManager) save(ctx context.Context, p store.RebootPlan, migrate bool)
 		return err
 	}
 	defer unlock()
+	expected := opts.expected
 	old, section, err := m.load()
 	if err != nil {
+		if expected != nil && errors.Is(err, ErrCronConflict) {
+			// 受管段已被外部改写. 原子替换阶段发现的并发编辑则留待重新读取.
+			return ErrImportConflict
+		}
 		return err
 	}
-	upgrading := migrate && section.present()
+	// 只比较卡皮巴拉管理的计划, 保留管理员对其它任务的修改.
+	if expected != nil {
+		if section.plan.Equal(p) {
+			// 进程可能在原子替换任务表之后, 通知运行中的 cron 之前退出.
+			if expected.Enabled || p.Enabled {
+				state, err := m.state(ctx)
+				if errors.Is(err, ErrCronMissing) {
+					return nil
+				}
+				if err != nil || !state.running {
+					return err
+				}
+				return m.start(ctx, "reload")
+			}
+			return nil
+		}
+		if !section.plan.Equal(*expected) {
+			return ErrImportConflict
+		}
+	}
+	upgrading := opts.migrate && section.present()
 	next := cronFile{exists: true}
 	if upgrading {
 		if !section.legacy {
@@ -117,15 +162,15 @@ func (m cronManager) save(ctx context.Context, p store.RebootPlan, migrate bool)
 		return replaceCronFile(m.path, old, next)
 	}
 	var dependencies []string
-	if p.Enabled {
+	if p.Enabled && !opts.rollback {
 		dependencies = rebootDependencies
 	}
 	state, err := m.state(ctx, dependencies...)
-	if err != nil && (p.Enabled || !errors.Is(err, ErrCronMissing)) {
+	if err != nil && (!errors.Is(err, ErrCronMissing) || p.Enabled && !opts.rollback) {
 		return err
 	}
-	// 升级已有命令时仅重载运行中的服务, 保留管理员设置的开机启动和停用状态.
-	return m.commit(ctx, old, next, state, p.Enabled && !upgrading)
+	// 还原计划和升级已有命令时仅重载运行中的服务, 保留管理员设置的自启和停用状态.
+	return m.commit(ctx, old, next, state, p.Enabled && !upgrading && !opts.rollback)
 }
 
 // 受管任务共用同一把写锁. 从替换任务表到服务核验和回滚全程持锁.
