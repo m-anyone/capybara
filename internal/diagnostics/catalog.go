@@ -36,6 +36,7 @@ var actions = map[string]string{
 	"traffic.backlog": "检查流量归档进度", "traffic.space": "检查流量存储空间",
 	"traffic.install": "安装 nlbwmon", "traffic.update": "更新软件包索引", "traffic.configure": "配置 nlbwmon", "traffic.enable": "设置 nlbwmon 自启", "traffic.start": "启动 nlbwmon",
 	"reboot.manual": "请求立即重启", "reboot.save": "保存重启计划", "reboot.read": "读取重启计划", "reboot.history": "读取开关机记录", "reboot.scheduled": "定时重启", "reboot.check": "检查重启计划",
+	"reboot.guard": "更新定时重启保护",
 	"http.request": "处理接口请求", "http.panic": "处理异常请求", "speed.test": "局域网测速",
 }
 var results = map[string]string{
@@ -44,6 +45,7 @@ var results = map[string]string{
 }
 var reasons = map[string]string{
 	"hostname_unconfirmed": "设备名保存结果待确认",
+	"reboot_pending":       "路由器正在重启",
 	"timezone_pending":     "时区和定时任务服务待恢复",
 	"timezone_conflict":    "时区已被外部修改",
 	"cron_restart":         "定时任务服务重启失败, 已恢复原设置",

@@ -1,12 +1,31 @@
 package openwrt
 
-import "capybara/internal/rebootlock"
+import (
+	"strconv"
 
-// cron 只执行固定的单行命令. 独立进程在重启命令返回前持有锁, 锁冲突时立即跳过.
-// 使用 logd 的进程标签和卡皮巴拉日志格式, 供服务恢复运行后读取.
-const scheduledCommand = `/usr/bin/ucode -e '` +
+	"capybara/internal/rebootlock"
+)
+
+// 旧版受管段仅用于启动时精确识别并替换命令.
+const previousScheduledCommand = `/usr/bin/ucode -e '` +
 	`let fs=require("fs"), f=fs.open("` + rebootlock.Path + `","a",0600); ` +
-	`if (f && f.lock("xn")) exit(system("/sbin/reboot")); ` +
-	`let log=fs.popen("/usr/bin/logger -p user.info -t \"capybara[$$]\"","w"); ` +
+	`if (f && f.lock("xn")) exit(system("/sbin/reboot")); ` + previousSkipLog
+
+// cron 独立执行单行命令. 持锁后以运行秒数检查和写入标记, 重启失败时立即清空.
+// writefile 原地改写同一个 inode, 保留当前进程的独占锁.
+var scheduledCommand = `/usr/bin/ucode -e '` +
+	`let fs=require("fs"),p="` + rebootlock.Path + `",f=fs.open(p,"a",0600),reason=f?"busy":"unavailable"; ` +
+	`if(f && f.lock("xn")){ ` +
+	`let s=fs.readfile(p),t=int(s),u=fs.readfile("/proc/uptime"),v=u && split(u,".")[0],n=int(v); ` +
+	`if(s==null || !u || !(n>=0)) reason="unavailable"; ` +
+	`else if(s=="" || !(t>=0 && t<=n && n-t<` + strconv.Itoa(rebootlock.PendingSeconds) + `)){ ` +
+	`if(fs.writefile(p,v)==length(v)){ let rc=system("/sbin/reboot"); if(rc!==0) fs.writefile(p,""); exit(rc); } ` +
+	`reason="unavailable"; }} ` +
+	cronLog + `reason:reason}); log.close();'`
+
+const previousSkipLog = cronLog + `reason:f?"busy":"unavailable"}); log.close();'`
+
+// logd 使用与服务相同的进程标签和日志格式.
+const cronLog = `let log=fs.popen("/usr/bin/logger -p user.info -t \"capybara[$$]\"","w"); ` +
 	`log.write({time:trim(fs.popen("/bin/date -u -Iseconds","r").read("all")),level:"WARN",` +
-	`module:"reboot",action:"reboot.scheduled",result:"skipped",reason:f?"busy":"unavailable"}); log.close();'`
+	`module:"reboot",action:"reboot.scheduled",result:"skipped",`

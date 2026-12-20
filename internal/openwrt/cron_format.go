@@ -18,9 +18,9 @@ const (
 // 解析时间字段后逐字核对带有重启保护的命令. 停用时用注释保留时间和星期.
 var cronEntry = regexp.MustCompile(`^(# )?([0-9]{1,2})[ \t]+([0-9]{1,2})[ \t]+\*[ \t]+\*[ \t]+(\*|[0-6](,[0-6]){0,6})[ \t]+`)
 
-func parseCronEntry(line string) (store.RebootPlan, error) {
+func parseCronEntry(line, command string) (store.RebootPlan, error) {
 	m := cronEntry.FindStringSubmatch(line)
-	if m == nil || line[len(m[0]):] != scheduledCommand {
+	if m == nil || line[len(m[0]):] != command {
 		return store.RebootPlan{}, ErrCronConflict
 	}
 	minute, _ := strconv.Atoi(m[2])
@@ -70,8 +70,12 @@ type cronSection struct {
 
 func (s cronSection) present() bool { return s.end > 0 }
 
-// 记录原文件的字节范围, 只替换完整且唯一的受管段. 边界损坏或段内出现其它任务时保留现场.
 func parseCron(body string) (cronSection, error) {
+	return parseCronCommand(body, scheduledCommand)
+}
+
+// 记录原文件的字节范围, 只替换完整且唯一的受管段. 升级旧命令也核对整个计划.
+func parseCronCommand(body, command string) (cronSection, error) {
 	s := cronSection{plan: store.DefaultRebootPlan()}
 	offset, step := 0, 0
 	for raw := range strings.SplitAfterSeq(body, "\n") {
@@ -79,7 +83,7 @@ func parseCron(body string) (cronSection, error) {
 		switch {
 		case step == 1:
 			var err error
-			s.plan, err = parseCronEntry(line)
+			s.plan, err = parseCronEntry(line, command)
 			if err != nil {
 				return cronSection{}, err
 			}

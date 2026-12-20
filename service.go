@@ -113,6 +113,14 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 	}
 	handler := server.NewWithRuntime(device, web, db, rt)
 	svc.http.Handler = svc.guard(handler)
+	// 在恢复导入之前更新受管 cron 命令, 全程由启动阶段的共享锁保护.
+	if err := device.UpgradeRebootGuard(ctx); err != nil {
+		reason := "config"
+		if errors.Is(err, openwrt.ErrCronConflict) {
+			reason = "conflict"
+		}
+		diagnostics.Warn(ctx, "reboot.guard", "failed", diagnostics.Reason(reason))
+	}
 	// 交接旧配置所需的写操作在迁移提交之后执行.
 	handler.AdoptSystemConfig(ctx)
 	s.guard.End()
