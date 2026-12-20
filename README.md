@@ -236,6 +236,10 @@ Go 服务使用 `log/slog` 输出单行 JSON, 通过 procd 接入 OpenWrt 的 lo
 
 保存成功后通过页面给出的新地址访问. 通过 UTM 端口转发或反向代理访问时, 请同步修改转发目标. 显式指定 `-listen` 时以启动参数为准, 页面显示实际监听端口. 通过有线 SSH 执行 `capybara config -port 8080` 和 `/etc/init.d/capybara restart` 可以恢复默认端口.
 
+### 运行用户
+
+"设置" 页显示卡皮巴拉服务进程的用户名和有效 UID, 例如 `root UID 0`. 系统查不到用户名时只显示 UID. 排查在线更新时, 可对照 `ls -ln /usr/bin/capybara` 输出中的文件属主 UID.
+
 ### 版本更新
 
 在 "设置" 页点击 "检查更新", 路由器从 [mebtte/capybara 的最新正式版](https://github.com/mebtte/capybara/releases/latest) 获取版本和发布文件信息. 正式版按三段数字比较版本, 开发版可以手动切换到正式版. 在线安装适用于部署在 `/usr/bin/capybara` 的 Linux ARM64 程序. 需要路由器能通过 HTTPS 访问 GitHub, 并为新版程序和数据库快照留出空间.

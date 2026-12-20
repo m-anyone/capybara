@@ -17,6 +17,8 @@ export interface NetworkInterface {
 
 export interface Session {
   user: "root";
+  // 卡皮巴拉服务进程的有效 UID 和对应的系统用户名.
+  runtimeUser?: { uid: number; name?: string };
   system: {
     hostname: string;
     model: string;

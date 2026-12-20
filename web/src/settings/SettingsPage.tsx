@@ -1,4 +1,5 @@
 import { Button, Card, Spinner } from "@heroui/react";
+import type { Session } from "../api/session";
 import { loadSettings } from "../api/settings";
 import { Icon } from "../components/Icon";
 import { useSetting } from "../hooks/useSetting";
@@ -6,7 +7,18 @@ import { PortEditor } from "./PortEditor";
 import { RecoveryPanel } from "./RecoveryPanel";
 import { UpdateRow } from "./UpdateRow";
 
-export function SettingsPage({ onChange }: { onChange: (session: null) => void }) {
+interface Props {
+  runtimeUser: Session["runtimeUser"];
+  onChange: (session: null) => void;
+}
+
+function RuntimeUser({ user }: { user: Session["runtimeUser"] }) {
+  if (!user || !Number.isSafeInteger(user.uid) || user.uid < 0) return "暂不可用";
+  if (typeof user.name !== "string" || !user.name) return `UID ${user.uid}`;
+  return <>{user.name} <span className="text-muted">UID {user.uid}</span></>;
+}
+
+export function SettingsPage({ runtimeUser, onChange }: Props) {
   const { saved, error, retry, clear } = useSetting(loadSettings, onChange);
 
   return (
@@ -26,6 +38,10 @@ export function SettingsPage({ onChange }: { onChange: (session: null) => void }
               <Button variant="secondary" size="sm" onPress={retry}>重新加载</Button>
             </>
           ) : <Spinner size="sm" />}
+        </div>
+        <div className="system-row">
+          <Card.Title><Icon name="user" />运行用户</Card.Title>
+          <p><RuntimeUser user={runtimeUser} /></p>
         </div>
         <UpdateRow onChange={onChange} />
       </Card>
