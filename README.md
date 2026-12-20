@@ -208,7 +208,9 @@ Go 服务使用 `log/slog` 输出单行 JSON, 通过 procd 接入 OpenWrt 的 lo
 
 进入左侧的 "重启计划", 设置重启时间和重复日期, 打开启用开关后点击 "保存". 支持每天或每周任选一天至七天, 使用 OpenWrt 本地时间, 精确到分钟. 页面显示路由器时间和已保存计划的下次执行时间. 关闭开关后点击 "保存" 可以暂停计划并保留时间和日期.
 
-保存计划时, 服务端为写入和核验预留 45 秒, 页面最多等待 60 秒. 超时或连接中断后, 页面自动回读一次, 核对启用状态, 重启时间, 重复日期和 cron 状态. 读取失败时保留草稿, 点击 "重新核对" 只读取系统计划. 如果实际计划与草稿不同, 请核对后再决定是否保存.
+保存前, 卡皮巴拉会在 cron 写锁内核对原计划的启用状态, 时间和重复日期. 如果另一端已经修改了计划, 页面会显示最新计划并保留草稿. 点击 "还原" 使用最新计划, 或核对草稿后点击 "确认保存". 两端提交的计划相同时直接确认成功, 重复日期按选中的星期比较.
+
+保存计划时, 服务端为写入和核验预留 45 秒, 页面最多等待 60 秒. 超时或连接中断后, 页面自动回读一次, 核对启用状态, 重启时间, 重复日期和 cron 状态. 读取失败时保留草稿, 点击 "重新核对" 只读取系统计划.
 
 初始计划为每天 04:00, 默认关闭. 保存时只更新 `/etc/crontabs/root` 中由 `# BEGIN capybara-reboot-v2` 和 `# END capybara-reboot-v2` 标记的任务. 启用时启动 OpenWrt cron 并设置开机自启. 停用时将该任务注释, 保留日期, 时间和其它任务. 页面直接读取系统任务表, 在 cron 停止或自启关闭时提供修复操作. 服务启动时自动升级旧版 v1 任务, 保留原来的时间, 星期和启停状态.
 
@@ -294,6 +296,7 @@ capybara config -session-ttl 72h -max-sessions 64
 
 - `web/src` 管理登录, 会话恢复, 共用布局, 状态, 连接设备, 系统, 设置, 重启计划和自定义 host 页面. `web/public` 存放本地 SVG 插图.
 - `internal/server` 处理 `/api/session`. 用 POST 登录, GET 查询状态, DELETE 登出. 通过 `GET` 和 `PUT` 访问 `/api/session/hostname`, `/api/session/timezone`, `/api/session/hosts` 和 `/api/session/reboot-plan`. 通过 `GET /api/session/power-history` 查询开关机记录, 通过 `POST /api/session/reboot` 请求立即重启. 写请求需要 `X-Capybara-Request: 1`. Cookie 使用 HttpOnly 和 SameSite=Strict, 有效期与 SQLite 中的会话一致.
+- `PUT /api/session/reboot-plan` 提交目标计划的 `enabled`, `time` 和 `days`, 并在 `expected` 对象中提供读取时的这三个字段. 收到 HTTP 412 后重新读取计划, 核对后再提交. HTTP 409 表示 cron 任务表存在冲突.
 - `GET /api/session/hostname` 返回运行名称 `hostname` 和已保存名称 `configured`. PUT 提交新名称 `hostname`, 并将读取的原值分别填入 `expectedHostname` 和 `expectedConfigured`. 409 表示结果待确认, 412 表示设备名已变化, 423 表示 OpenWrt 有待应用的系统配置.
 - `internal/openwrt` 先确认本机 root 已设置密码, 再由 `http://127.0.0.1:80/ubus` 上的 rpcd 校验. 登录时仅借助 rpcd 校验密码. 后续请求通过卡皮巴拉的持久会话校验后, 用本机 ucode 和 ubus 查询设备状态.
 - `GET /api/session/devices` 读取设备并合并备注, `PUT` 按 MAC 保存备注. `GET /api/session/device-traffic?mac=...` 读取流量汇总, `states` 分别标记五档数据的状态, `resetAt` 表示设备重置时间. `POST /api/session/traffic-reset` 提交单个 MAC, 需要确认头 `X-Capybara-Confirm: reset-device-traffic`. 204 表示完成, 202 表示等待有效采样. `POST /api/session/traffic-setup` 启动可选安装或启用任务, `GET` 查询进度.
