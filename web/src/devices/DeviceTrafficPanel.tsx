@@ -6,6 +6,7 @@ import { loadSetup, setupError, startSetup } from "../api/trafficSetup";
 import { Icon } from "../components/Icon";
 import { ServiceSetup } from "../components/ServiceSetup";
 import { TrafficResetDialog } from "./TrafficResetDialog";
+import { TrafficStorageWarning } from "./TrafficStorageWarning";
 import { periods, trafficCaption } from "./trafficPeriods";
 import type { SessionExpired } from "./useDeviceList";
 import { useTraffic } from "./useTraffic";
@@ -78,6 +79,7 @@ export function DeviceTrafficPanel({ device, onChange }: { device: Device; onCha
           {reset}
         </div>
       </div>
+      {data.storage && <TrafficStorageWarning {...data.storage} />}
     </div>
   );
 }

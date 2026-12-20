@@ -68,6 +68,28 @@ test("当天速率持续采样, 历史各档独立加载和恢复, 旧版响应�
   assert.deepEqual((await loadTraffic(mac))?.totals, totals);
 });
 
+test("流量存储告警独立校验, 零可用空间也提示, 保留统计和速率", async t => {
+  const api = t.mock.method(globalThis, "fetch", async () => Response.json(sample));
+  const limit = 4 * 1024 ** 2;
+  for (const storage of [{ overdueDays: 1 }, { lowSpaceBytes: limit - 1 }, { overdueDays: 4, lowSpaceBytes: 0 }]) {
+    api.mock.mockImplementation(() => Response.json({ ...sample, storage }));
+    const data = await loadTraffic(mac);
+    assert.deepEqual(data, { ...sample, storage });
+    assert.deepEqual(transferRate(sample, data, 2000), { upload: 0, download: 0 });
+  }
+  for (const storage of [null, [], "low", {}, { overdueDays: 0, lowSpaceBytes: limit },
+    { overdueDays: -1, lowSpaceBytes: -1 }, { overdueDays: 1.2, lowSpaceBytes: 1.1 },
+    { overdueDays: 2 ** 53, lowSpaceBytes: limit + 1 }]) {
+    api.mock.mockImplementation(() => Response.json({ ...sample, storage }));
+    assert.deepEqual(await loadTraffic(mac), sample);
+  }
+  for (const storage of [{ overdueDays: 2, lowSpaceBytes: "0" }, { overdueDays: "2", lowSpaceBytes: 0 }]) {
+    api.mock.mockImplementation(() => Response.json({ ...sample, storage }));
+    assert.deepEqual((await loadTraffic(mac))?.storage, typeof storage.overdueDays === "number"
+      ? { overdueDays: 2 } : { lowSpaceBytes: 0 });
+  }
+});
+
 test("历史项缺失时保留当天速率和有效周期, 缺失的尾部标为数据不完整", async t => {
   const api = t.mock.method(globalThis, "fetch", async () => Response.json(sample));
   for (const length of [4, 3, 1]) {

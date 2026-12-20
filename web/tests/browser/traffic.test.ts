@@ -20,6 +20,42 @@ async function traffic(t: TestContext, width: number) {
   return { page, button, expand };
 }
 
+for (const width of [320, 1280]) {
+  test(`${width}px 流量存储提醒与统计和重置共存, 恢复后自动清除`, async t => {
+    const { page, button, expand } = await traffic(t, width);
+    let recovered = false;
+    const storage = { overdueDays: 3, lowSpaceBytes: width === 320 ? 0 : 4 * 1024 ** 2 - 1 };
+    await page.route("**/api/session/device-traffic?*", route => route.fulfill({ json: {
+      mac: "02:12:34:56:78:9a", start: "2026-12-20T08:00:00+08:00",
+      totals: [1, 3, 7, 30, 90].map(days => ({ download: days * 2048, upload: days * 1024 })),
+      storage: recovered ? undefined : storage,
+    } }));
+    await expand();
+    const warning = page.getByRole("status").filter({ hasText: "流量存储提醒" });
+    await warning.waitFor();
+    assert.match(await warning.innerText(), /3 天.*待归档.*日志.*cron/);
+    assert.match(await warning.innerText(), width === 320 ? /仅剩 0 B.*释放空间/ : /仅剩 3\.99 MiB.*释放空间/);
+    assert.ok(await page.locator(".device-details").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    assert.ok(await warning.evaluate(el => {
+      const title = el.querySelector(".alert__title")!;
+      const icon = el.querySelector("svg")!.getBoundingClientRect();
+      const line = title.getBoundingClientRect().top + parseFloat(getComputedStyle(title).lineHeight) / 2;
+      return Math.abs(icon.top + icon.height / 2 - line) <= 1;
+    }));
+
+    await button("七天").tap();
+    await page.getByText("21 KB", { exact: true }).waitFor();
+    await button("重置流量统计").tap();
+    await page.getByRole("dialog").getByText("取消", { exact: true }).tap();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    recovered = true;
+    await warning.waitFor({ state: "detached" });
+    await page.getByText("0 B/s").first().waitFor();
+    assert.equal(await button("七天").getAttribute("aria-pressed"), "true");
+    assert.ok(await button("重置流量统计").isEnabled());
+  });
+}
+
 test("运行配置不一致时单独暂停流量, 确认修复后可重试并自动重新采样", async t => {
   const { page, button, expand } = await traffic(t, 320);
   let reads = 0, starts = 0, polls = 0;

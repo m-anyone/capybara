@@ -1,4 +1,3 @@
-@import "@heroui/styles/components/alert.css" layer(components);
 @import "@heroui/styles/components/select.css" layer(components);
 @import "./radio.css";
 

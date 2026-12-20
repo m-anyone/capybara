@@ -5,10 +5,16 @@ import { validRouterTime } from "./time.ts";
 export type Bytes = { upload: number; download: number };
 type TrafficState = "ready" | "loading" | "incomplete";
 
+export interface TrafficStorage {
+  overdueDays?: number;
+  lowSpaceBytes?: number;
+}
+
 export interface DeviceTraffic {
   mac: string;
   start: string;
   resetAt?: string;
+  storage?: TrafficStorage;
   // 依次为本期, 近 3 天, 近 7 天, 近 30 天和累计字节数.
   totals: [Bytes, ...(Bytes | null)[]];
   states: TrafficState[];
@@ -49,6 +55,14 @@ export async function loadTraffic(mac: string, signal?: AbortSignal): Promise<De
   }
   const result: DeviceTraffic = { mac: address, start: data.start, totals, states };
   if (data.resetAt !== undefined && validRouterTime(data.resetAt)) result.resetAt = data.resetAt;
+  // 两项告警独立校验. 分区可用空间为 0 时仍需提醒, 统计和速率照常更新.
+  const { overdueDays, lowSpaceBytes } = data.storage ?? {};
+  if (overdueDays !== undefined && Number.isSafeInteger(overdueDays) && overdueDays > 0) {
+    result.storage = { overdueDays };
+  }
+  if (lowSpaceBytes !== undefined && Number.isSafeInteger(lowSpaceBytes) && lowSpaceBytes >= 0 && lowSpaceBytes < 4 * 1024 ** 2) {
+    result.storage = { ...result.storage, lowSpaceBytes };
+  }
   return result;
 }
 

@@ -1,3 +1,4 @@
+import { capacity } from "../format.ts";
 import { readJSON, request, responseError, SessionError, validRequestId, withRequestId } from "./session.ts";
 
 const endpoint = "/api/session/update";
@@ -34,13 +35,6 @@ export interface UpdateStatus {
   reason?: keyof typeof reasons;
   space?: UpdateSpace;
   requestId?: string;
-}
-
-// 所需空间向上取整, 可用空间向下取整, 让差额很小的两个值仍能区分.
-function capacity(bytes: number, round: (n: number) => number) {
-  if (bytes < 1024) return `${bytes} B`;
-  const unit = bytes < 1024 ** 2 ? 1024 : 1024 ** 2;
-  return `${round(bytes / unit * 100) / 100} ${unit === 1024 ? "KiB" : "MiB"}`;
 }
 
 export function updateError({ reason, requestId, space }: UpdateStatus) {
