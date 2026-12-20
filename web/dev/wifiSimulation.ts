@@ -3,6 +3,7 @@ import {
   prepareWiFiUpdate, wiFiBandError, wiFiEditError, wiFiError,
   type WiFiAPI, type WiFiConfig, type WiFiNetwork, type WiFiRef, type WiFiUpdate,
 } from "../src/api/wifi.ts";
+import { activeLimit } from "../src/api/wifiValidation.ts";
 import { bandIDs } from "../src/wifi/bands.ts";
 import { editRadio, mt6000Radios, radioSnapshot, type FiveGHzState } from "./radioSimulation.ts";
 
@@ -85,6 +86,7 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
       next.gateway ??= nextGateway(config, "wifiEdit");
       delete next.adminInherited;
       Object.assign(next, fields.access);
+      if (fields.access.limit && !activeLimit(fields.access.limit)) delete next.limit;
     }
     if (fields.radios) {
       if (!item.canToggle || !item.canChangeBands) throw new SessionError(409, "wifiEdit");
@@ -123,9 +125,10 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
       if (enabled) enableRadios(bandIDs(input));
       let id: string;
       do { id = "ap" + ++counter; } while (config.networks.some(row => row.id === id));
+      const limit = activeLimit(input.limit);
       config.networks.push({
         ...defaults, id, ssid, radio, secondary, encryption, disabled: !enabled,
-        internet, lan, admin, connected: 0, gateway,
+        internet, lan, admin, connected: 0, gateway, ...(limit && { limit }),
       });
       return snapshot();
     },

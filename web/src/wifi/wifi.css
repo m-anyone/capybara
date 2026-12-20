@@ -74,7 +74,8 @@
 .wifi-switches .switch, .wifi-switches .switch__content { width: 100%; }
 .wifi-switches .switch__content { justify-content: space-between; }
 .wifi-dialog .wifi-name { color: var(--foreground); }
-.wifi-dialog .input-group__suffix { padding-inline: 0 2px; border: 0; }
+.wifi-dialog .input-group__suffix:has(.button) { padding-inline: 0 2px; border: 0; }
+.wifi-limit-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 12px; }
 .wifi-picker { display: grid; gap: 8px; }
 .wifi-band-options { display: flex; flex-wrap: wrap; gap: 10px; }
 .wifi-band-options .toggle-button {

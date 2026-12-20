@@ -153,8 +153,10 @@ for (const width of [320, 1280]) {
     assert.ok(await shared.evaluate(el => el.scrollWidth <= el.clientWidth));
     await button("书房 编辑 WiFi").tap();
     await dialog.getByText(/管理页访问沿用 OpenWrt 防火墙规则/).waitFor();
+    assert.equal(await dialog.getByLabel("下载限速").count(), 0);
     assert.ok(await button("保存").isDisabled());
     await dialog.getByText("启用独立网段", { exact: true }).tap();
+    await dialog.getByLabel("下载限速").waitFor();
     await dialog.getByText(/设备需重新获取 IP 地址/).waitFor();
     await dialog.getByText(/如需继续通过此 WiFi/).waitFor();
     await dialog.getByText("管理页访问将受影响").waitFor();
@@ -170,6 +172,49 @@ for (const width of [320, 1280]) {
     assert.equal(writes.length, 1);
   });
 }
+
+test("手机添加双频 WiFi 时设置总限速, 电脑读取并单独取消限速", async t => {
+  const api = simulateWiFi();
+  const phone = await wifi(t, 320, api);
+  await phone.button("添加 WiFi").tap();
+  await phone.name.fill("访客");
+  await phone.dialog.getByPlaceholder("8 到 63 个 ASCII 字符").fill("example-123");
+  const download = phone.dialog.getByLabel("下载限速");
+  await download.fill("10000.001");
+  await phone.dialog.getByText(/限速范围/).waitFor();
+  assert.ok(await phone.button("保存并应用").isDisabled());
+  await download.fill("12.345");
+  await phone.dialog.getByLabel("上传限速").fill("0.001");
+  assert.ok(await phone.dialog.locator(".wifi-limit-fields").evaluate(el => el.scrollWidth <= el.clientWidth));
+  await phone.button("保存并应用").tap();
+  const guest = phone.rows.filter({ hasText: "访客" });
+  await guest.getByText("下载限速 12.345 Mbps").waitFor();
+  await guest.getByText("上传限速 0.001 Mbps").waitFor();
+  assert.ok(await guest.evaluate(el => el.scrollWidth <= el.clientWidth));
+  const access = { internet: true, lan: false, admin: false };
+  assert.deepEqual(phone.writes, [{ method: "POST", body: {
+    radio: ["radio0", "radio1"], ssid: "访客", encryption: "sae-mixed", password: "example-123",
+    enabled: true, ...access, limit: { download: 12345, upload: 1 },
+  } }]);
+
+  const desktop = await wifi(t, 1280, api);
+  await desktop.button("访客 编辑 WiFi").tap();
+  const down = desktop.dialog.getByLabel("下载限速");
+  const up = desktop.dialog.getByLabel("上传限速");
+  assert.equal(await down.inputValue(), "12.345");
+  assert.equal(await up.inputValue(), "0.001");
+  assert.ok(await desktop.button("保存").isDisabled());
+  await down.fill("");
+  await up.fill("0");
+  await desktop.button("保存").tap();
+  await desktop.dialog.waitFor({ state: "hidden" });
+  assert.equal(await desktop.rows.getByText(/限速/).count(), 0);
+  assert.deepEqual(desktop.writes, [{ method: "PATCH", body: {
+    ...ref, id: "ap1", ssid: "访客", update: { access: {
+      ...access, limit: { download: 0, upload: 0 }, expectedAccess: { ...access, gateway: "192.168.242.1" },
+    } },
+  } }]);
+});
 
 test("桌面编辑支持选择加密方式, 取消删除保留草稿, 确认删除使用原名称和频段", async t => {
   const { rows, page, dialog, name, button, writes } = await wifi(t, 1280);

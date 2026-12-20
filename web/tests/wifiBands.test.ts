@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { editChanges, editDraft } from "../src/wifi/actions.ts";
+import { addInput, editChanges, editDraft } from "../src/wifi/actions.ts";
 import { permissions } from "../src/wifi/access.ts";
 import { initialInput, toggleBand, bandIDs } from "../src/wifi/bands.ts";
 import { bandName, radioName } from "../src/wifi/labels.ts";
@@ -41,6 +41,32 @@ test("双频展示与单次开关仅修改目标权限, 迁移时关闭管理页
     access: { internet: true, lan: false, admin: false },
   });
   assert.deepEqual(editChanges(shared, { ...isolated, isolate: false }, config), {});
+});
+
+test("新增和编辑 WiFi 按 Mbps 换算限速, 迁移开关关闭后忽略隐藏的输入", async () => {
+  const config = (await simulateWiFi().loadWiFi())!;
+  const input = { ...initialInput(config.radios), ssid: "访客", encryption: "none" as const };
+  const limit = { download: 10001, upload: 1250 };
+  const rates = { download: "10.001", upload: "1.25" };
+  assert.deepEqual(addInput({ ...input, ...rates, isolate: true }, config), { ...input, limit });
+  assert.deepEqual(addInput({ ...input, download: "0" }, config), input);
+  assert.match(String(addInput({ ...input, upload: "10000.001" }, config)), /限速/);
+
+  const network = { ...config.networks[0], limit };
+  const draft = editDraft(network, config);
+  assert.deepEqual([draft.download, draft.upload], [rates.download, rates.upload]);
+  assert.deepEqual(editChanges(network, { ...draft, upload: "1.250" }, config), {});
+  assert.match(String(editChanges(network, { ...draft, download: "1.0001" }, config)), /限速/);
+  assert.deepEqual(editChanges(network, { ...draft, download: "", upload: "0" }, config), {
+    access: { internet: true, lan: true, admin: true, limit: { download: 0, upload: 0 } },
+  });
+  const shared = { ...config.networks[0], gateway: undefined };
+  const migrate = { ...editDraft(shared, config), ...rates, isolate: true };
+  assert.deepEqual(editChanges(shared, migrate, config), {
+    access: { internet: true, lan: false, admin: false, limit },
+  });
+  assert.deepEqual(editChanges(shared, { ...migrate, isolate: false, download: "-" }, config), {});
+  assert.deepEqual(editChanges({ ...shared, canToggle: false }, migrate, config), {});
 });
 
 test("同一草稿合并频段, 加密, 名称和启停变更, 保留原凭据", async () => {

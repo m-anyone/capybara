@@ -1,4 +1,5 @@
 import { Button, Chip } from "@heroui/react";
+import { formatMbps } from "../api/limits";
 import type { WiFiNetwork, WiFiRadio } from "../api/wifi";
 import { Icon } from "../components/Icon";
 import { permissions } from "./access";
@@ -67,6 +68,12 @@ export function WiFiRow({ network, radios, onEdit }: Props) {
       <Button size="sm" variant="secondary" className="wifi-edit" aria-label={network.ssid + " 编辑 WiFi"} onPress={onEdit}>
         <Icon name="edit" />编辑
       </Button>
+      {network.limit && (
+        <div className="col-span-full flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted tabular-nums">
+          {network.limit.download > 0 && <span>下载限速 {formatMbps(network.limit.download)} Mbps</span>}
+          {network.limit.upload > 0 && <span>上传限速 {formatMbps(network.limit.upload)} Mbps</span>}
+        </div>
+      )}
       {(partial || details.length > 0) && (
         <div className="wifi-runtime-detail">
           {partial && <Chip size="sm" color="warning" variant="soft">部分异常</Chip>}

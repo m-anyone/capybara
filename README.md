@@ -114,7 +114,7 @@
 
 如需移除网络, 在编辑弹窗底部点击 "删除 WiFi", 核对名称和频段后点击 "确认删除".
 
-保存或删除时, 卡皮巴拉会核对打开弹窗时的名称和全部网卡. 如果另一端已改名, 增减频段或更换网卡, 本次操作会取消. 关闭弹窗后列表自动刷新, 请根据最新配置重新确认. 仅连接数或运行状态变化时仍可正常保存.
+保存或删除时, 卡皮巴拉会核对打开弹窗时的整个热点版本. 如果另一端已改名, 增减频段, 更换网卡或调整限速, 本次操作会取消. 关闭弹窗后列表自动刷新, 请根据最新配置重新确认. 仅连接数或运行状态变化时仍可正常保存.
 
 卡皮巴拉通过 netifd 和 hostapd 逐个检查热点. 一个频段正常而另一个启动失败时, 列表会标注 "部分异常" 和失败原因. 读取不到某个频段的状态时, 该频段显示 "状态未知". 读取列表或保存配置后发现启动失败时, 服务会记录频段和原因, 同一热点同一频段的连续相同故障只记录一次.
 
@@ -127,6 +127,16 @@
 | 公网 | 开 | 允许通过 WAN 访问公网 |
 | 有线 LAN | 关 | 允许此 WiFi 与有线 LAN 双向访问 |
 | 管理页 | 关 | 允许通过路由器的 IPv4 地址访问卡皮巴拉 (默认 8080) 和 LuCI (80, 443), 仍需登录 |
+
+### WiFi 限速
+
+在 "添加 WiFi" 或 "编辑 WiFi" 中分别填写下载和上传限速. 每个方向最高 10000 Mbps, 支持三位小数. 留空或填 0 表示该方向不限速. 共享 LAN 的热点先打开 "启用独立网段", 再设置限速.
+
+同一 WiFi 的所有设备和频段共用总额度. 例如, 双频热点的下载限速设为 20 Mbps 时, 2.4 GHz 和 5 GHz 的设备合计可用 20 Mbps. 设备的 MAC 限速同时生效. 停用和改名保留限速, 删除热点时一并清理.
+
+限速保存在 `/etc/config/firewall` 的 `capybara_wifi_limit` 配置段. OpenWrt 在启动, 防火墙重载及接口变化时执行 `/etc/hotplug.d/iface/94-capybara-access`, 根据独立网桥生成上下行规则. 卡皮巴拉停止后规则仍生效. 使用 `nft -n list table inet capybara_wire` 查看 `wifi_upload` 和 `wifi_download` 链及丢包计数.
+
+规则按经过独立网桥的 IPv4 和 IPv6 路由流量合并计量, 包括访问路由器的流量. 令牌桶允许短时突发, 超额的数据包会被丢弃. 同网段直连和流量分载可能绕过限速.
 
 ### WiFi 操作中断恢复
 
@@ -341,6 +351,7 @@ capybara config -session-ttl 72h
 - `/api/session/device-limits` 通过 GET 查询限速列表及生效状态. PUT 提交 `mac`, `upload`, `download` 和 `expected` 对象. `expected` 包含读取时该设备的 `upload` 和 `download`, 原来无限速时两项均填 0. 速率使用整数 Kbps. HTTP 412 表示原值已变化, 请重新读取并确认. HTTP 409 表示限速生效状态待确认, 由系统自动重试.
 - `/api/session/wifi` 通过 GET 读取, POST 新增, PATCH 编辑, PUT 更新访问权限, DELETE 删除.
   - 新增开放热点时指定 `"encryption":"none"`, `password` 可省略或传空字符串. WPA2, WPA2+3 和 WPA3 都需要密码.
+  - POST 的 `limit` 和 PATCH 的 `update.access.limit` 使用相同格式, 例如 `{"upload":2000,"download":10000}`. 两个方向都要填写整数 Kbps. 编辑时省略 `limit` 沿用原值, 两项均为 0 取消限速. 热点的 `revision` 包含限速配置.
   - PATCH, PUT 和 DELETE 均需在顶层提交原始 `id`, `radio`, `ssid`, `revision` 和 `expectedRadios`. 数组 `expectedRadios` 包含打开弹窗时的全部网卡 ID, 可以按任意顺序提供. 缺失或格式无效时返回 400, 与当前分组或热点版本冲突时返回 409.
   - 综合编辑用 `update` 携带变更字段, 其中 `access` 包含原权限快照. 例如从单频扩为双频时, `expectedRadios` 为 `["radio0"]`, `update.radios` 为 `["radio0","radio1"]`. 无线密码通过标准输入传给配置脚本.
 - `PUT /api/session/wifi-radio` 修改共享无线网卡. 热点和网卡写入返回 HTTP 424 时, 服务将自动重试待恢复的编辑. HTTP 409 带有 `X-Capybara-WiFi-Recovered: 1` 表示上次编辑已恢复, 本次操作需重新读取配置并确认后提交.

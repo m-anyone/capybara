@@ -1,8 +1,9 @@
 import { readJSON, request, responseError, SessionError } from "./session.ts";
+import { validRateLimit, type RateLimit } from "./limits.ts";
 import { readRuntime, type WiFiBandRuntime } from "./wifiRuntime.ts";
 import { readRadioSettings, wiFiRadioDfs, wiFiRadioError, type WiFiRadioInput, type WiFiRadioSettings } from "./radio.ts";
 import {
-  expectedAccess, expectedRadios, passwordError, prepareWiFiUpdate, ssidError, validAccess,
+  activeLimit, expectedAccess, expectedRadios, passwordError, prepareWiFiUpdate, ssidError, validAccess,
   validGateway, validID, validRadios, validRef, wiFiError,
 } from "./wifiValidation.ts";
 
@@ -42,6 +43,7 @@ export interface WiFiNetwork extends WiFiRef {
   canChangeBands: boolean;
   connected?: number | null;
   runtime?: WiFiBandRuntime[];
+  limit?: RateLimit;
 }
 
 export interface WiFiInput {
@@ -54,6 +56,7 @@ export interface WiFiInput {
   internet: boolean;
   lan?: boolean;
   admin?: boolean;
+  limit?: RateLimit;
 }
 
 export type WiFiAccess = { internet: boolean; lan: boolean; admin: boolean };
@@ -64,7 +67,7 @@ export interface WiFiUpdate {
   encryption?: Exclude<WiFiInput["encryption"], "none">;
   enabled?: boolean;
   radios?: string[];
-  access?: WiFiAccess;
+  access?: WiFiAccess & { limit?: RateLimit };
 }
 
 const endpoint = "/api/session/wifi";
@@ -94,6 +97,7 @@ async function readWiFi(response: Response, action: "wifi" | "wifiRadio" = "wifi
       || (row.admin !== undefined && typeof row.admin !== "boolean")
       || (row.adminInherited !== undefined && typeof row.adminInherited !== "boolean")
       || (row.gateway !== undefined && !validGateway(row.gateway))
+      || (row.limit !== undefined && !validRateLimit(row.limit))
       || typeof row.internet !== "boolean" || typeof row.canToggle !== "boolean") {
       throw responseError(response, action, 0);
     }
@@ -107,6 +111,8 @@ async function readWiFi(response: Response, action: "wifi" | "wifiRadio" = "wifi
     if (row.admin !== undefined) network.admin = row.admin;
     if (row.adminInherited !== undefined) network.adminInherited = row.adminInherited;
     if (row.gateway !== undefined) network.gateway = row.gateway;
+    const limit = activeLimit(row.limit);
+    if (limit) network.limit = limit;
     return network;
   });
   return { radios, networks };
@@ -123,6 +129,7 @@ export async function addWiFi(input: WiFiInput): Promise<WiFiConfig | null> {
   const body = {
     radio: secondary === undefined ? radio : [radio, secondary], ssid, encryption,
     password: encryption === "none" ? undefined : password, enabled, internet, lan, admin,
+    limit: activeLimit(input.limit),
   };
   return readChange(await request(endpoint, "POST", body, AbortSignal.timeout(60_000)), "wifi");
 }

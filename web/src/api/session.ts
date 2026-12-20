@@ -57,7 +57,7 @@ type Endpoint = "/api/session" | keyof SystemSettings
   | "/api/session/recovery" | "/api/session/wifi" | "/api/session/device-limits"
   | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update";
 type WiFiUpdateBody = Omit<WiFiUpdate, "access"> & {
-  access?: WiFiAccess & { expectedAccess: WiFiAccess & { gateway: string } };
+  access?: WiFiUpdate["access"] & { expectedAccess: WiFiAccess & { gateway: string } };
 };
 type WiFiTarget = Omit<WiFiRef, "secondary"> & { expectedRadios: string[] };
 type WiFiBody = (Omit<WiFiInput, "radio" | "secondary"> & WiFiAccess & { radio: string | string[] })
