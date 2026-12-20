@@ -34,6 +34,8 @@ func (a *api) rebootPlan(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		plan.Enabled = *enabled
+		// 首次启用计划需要启动 cron 并核对自启和运行状态, 为完整操作预留响应时间.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(45 * time.Second))
 	}
 
 	// 写入前先取得设备本地时间, 浏览器根据路由器的时区展示计划.
