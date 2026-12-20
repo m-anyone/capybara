@@ -88,5 +88,6 @@ export async function loadHosts(signal?: AbortSignal): Promise<HostList | null> 
 export async function saveHosts({ hosts, revision }: HostList): Promise<HostList | null> {
   if (!validRevision(revision)) throw new SessionError(400, "saveHosts");
   const body = { hosts: checkedHosts(hosts), revision };
-  return readHosts(await request(endpoint, "PUT", body), "saveHosts");
+  // 为服务端 30 秒的写入和重载流程留出响应传输时间.
+  return readHosts(await request(endpoint, "PUT", body, AbortSignal.timeout(35_000)), "saveHosts");
 }

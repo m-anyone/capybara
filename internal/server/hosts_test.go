@@ -125,6 +125,7 @@ func TestHostsFailures(t *testing.T) {
 		{"PUT", &r.writeErr, openwrt.ErrInvalidHosts, 400},
 		{"PUT", &r.writeErr, fmt.Errorf("wrapped: %w", openwrt.ErrHostConflict), 409},
 		{"PUT", &r.writeErr, fmt.Errorf("wrapped: %w", openwrt.ErrHostsChanged), 412},
+		{"PUT", &r.writeErr, fmt.Errorf("wrapped: %w", openwrt.ErrHostsPending), 423},
 		{"PUT", &r.writeErr, errors.New("write failed"), 503},
 		{"GET", &r.failure, errors.New("read failed"), 503},
 	} {

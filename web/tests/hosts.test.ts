@@ -75,6 +75,18 @@ test("同源读取支持取消, PUT 携带读取时的版本和规范化记录, 
   assert.deepEqual(await saveHosts({ hosts: [], revision: saved.revision }), initial);
 });
 
+test("保存 Host 为 DNS 重载预留时间, 读取沿用默认期限", async t => {
+  const timeout = t.mock.method(AbortSignal, "timeout");
+  const api = t.mock.method(globalThis, "fetch", async (_: string, _init: RequestInit) =>
+    Response.json({ hosts: expected, revision }));
+  await saveHosts({ hosts: expected, revision });
+  await loadHosts();
+  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [35_000, 15_000]);
+  for (const [i, call] of api.mock.calls.entries()) {
+    assert.equal(call.arguments[1].signal, timeout.mock.calls[i].result);
+  }
+});
+
 test("缺失或无效版本会阻止保存, 读取及保存响应都需要返回有效版本", async t => {
   const api = t.mock.method(globalThis, "fetch", async () => Response.json({ hosts: [] }));
   for (const invalid of [undefined, null, "", "x".repeat(32), "a".repeat(31), revision + "0", [revision]]) {
@@ -91,7 +103,7 @@ test("处理主机记录读取和保存时的过期会话, 冲突, 服务异常�
   const api = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 401 }));
   assert.equal(await loadHosts(), null);
   assert.equal(await saveHosts({ hosts: [v4], revision }), null);
-  for (const [status, reason] of [[400, /无效/], [409, /冲突/], [412, /重新加载/], [503, /保存失败/]] as const) {
+  for (const [status, reason] of [[400, /无效/], [409, /冲突/], [412, /重新加载/], [423, /待应用的 DHCP/], [503, /保存失败/]] as const) {
     api.mock.mockImplementation(() => new Response("internal detail", { status }));
     await assert.rejects(saveHosts({ hosts: [v4], revision }), error => reason.test(message(error)) && !message(error).includes("detail"));
   }

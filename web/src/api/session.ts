@@ -116,6 +116,7 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
   saveHosts: {
     ...hostErrors,
     412: "域名映射已发生变化, 请重新加载后再确认",
+    423: "OpenWrt 有待应用的 DHCP 配置, 请先处理这些更改后重试",
     503: "主机记录保存失败, 请稍后重试",
   },
   devices: { 503: "连接设备加载失败, 请稍后重试" },

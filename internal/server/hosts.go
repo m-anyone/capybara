@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
+	"time"
 
 	"capybara/internal/openwrt"
 )
@@ -37,6 +39,7 @@ func (a *api) hosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	var target []openwrt.Host
 	if r.Method == http.MethodPut {
 		var input hostRecords
 		var revision string
@@ -47,9 +50,12 @@ func (a *api) hosts(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		records, err := openwrt.NormalizeHosts(input)
+		var err error
+		target, err = openwrt.NormalizeHosts(input)
 		if err == nil {
-			err = a.router.SetHosts(ctx, revision, records)
+			// 为 UCI 超时后的回读, DNS 重载和必要的回滚预留响应时间.
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
+			err = a.router.SetHosts(ctx, revision, target)
 		}
 		if err != nil {
 			switch {
@@ -59,6 +65,8 @@ func (a *api) hosts(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusConflict)
 			case errors.Is(err, openwrt.ErrHostsChanged):
 				w.WriteHeader(http.StatusPreconditionFailed)
+			case errors.Is(err, openwrt.ErrHostsPending):
+				w.WriteHeader(http.StatusLocked)
 			default:
 				failure(w, err)
 			}
@@ -68,6 +76,11 @@ func (a *api) hosts(w http.ResponseWriter, r *http.Request) {
 	records, err := a.router.Hosts(ctx)
 	if err != nil {
 		failure(w, err)
+		return
+	}
+	// 写锁释放后列表仍可能变化, 成功响应只确认本次提交的目标.
+	if r.Method == http.MethodPut && !slices.Equal(records, target) {
+		w.WriteHeader(http.StatusPreconditionFailed)
 		return
 	}
 	if records == nil {
