@@ -171,7 +171,8 @@ func TestTrafficSetupFailures(t *testing.T) {
 			reason string
 		}{
 			{openwrt.ErrPackageInstall, "install"}, {openwrt.ErrNLBWMissing, "install"},
-			{openwrt.ErrTrafficConfig, "config"}, {openwrt.ErrTrafficStart, "start"}, {openwrt.ErrNLBWStopped, "start"},
+			{openwrt.ErrTrafficConfig, "config"}, {openwrt.ErrNLBWMismatch, "config"},
+			{openwrt.ErrTrafficStart, "start"}, {openwrt.ErrNLBWStopped, "start"},
 			{errors.New("details"), "unknown"}, {context.DeadlineExceeded, "timeout"},
 		} {
 			failure = tc.err

@@ -192,8 +192,11 @@ func TestTrafficResetDamagedSample(t *testing.T) {
 	h.migration.Lock()
 	query(nil, 507, 0)
 	h.migration.Unlock()
+	// 采样通过后, 运行配置仍可能在落盘前发生变化. 保留待确认的重置.
+	r.commitErr = openwrt.ErrNLBWMismatch
+	query(nil, 412, 1)
 	r.commitErr = errors.New("storage busy")
-	query(nil, 507, 1)
+	query(nil, 507, 2)
 	if pending, err := h.db.TrafficReset(t.Context(), trafficMAC); err != nil || !pending.Pending {
 		t.Fatal(pending, err)
 	}
@@ -217,7 +220,7 @@ func TestTrafficResetDamagedSample(t *testing.T) {
 	check(93, 130, 3, 10)
 	check(1, 140, 0, 20)
 	check(91, 160, 90, 40)
-	if row, err := h.db.TrafficReset(t.Context(), trafficMAC); err != nil || row.Pending || row.Upload != 1 || row.Download != 120 || r.commits != 2 {
+	if row, err := h.db.TrafficReset(t.Context(), trafficMAC); err != nil || row.Pending || row.Upload != 1 || row.Download != 120 || r.commits != 3 {
 		t.Fatal(row, err)
 	}
 }
@@ -249,6 +252,8 @@ func TestTrafficResetRetry(t *testing.T) {
 	r.zone = "monthly"
 	check(409, "daily")
 	r.zone = ""
+	r.failure = openwrt.ErrNLBWMismatch
+	check(412, "traffic_mismatch")
 	r.failure = openwrt.ErrNLBWMissing
 	check(424, "not_installed")
 	r.failure = openwrt.ErrNLBWStopped
@@ -257,6 +262,8 @@ func TestTrafficResetRetry(t *testing.T) {
 	r.liveErr = errors.New("private sample error")
 	check(503, "unavailable")
 	r.liveErr = nil
+	r.commitErr = openwrt.ErrNLBWMismatch
+	check(412, "traffic_mismatch")
 	r.commitErr = errors.New("private checkpoint error")
 	check(507, "traffic_checkpoint")
 	r.commitErr = nil

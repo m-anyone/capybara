@@ -49,6 +49,7 @@ var reasons = map[string]string{
 	"archive_list": "归档列表或重置记录暂时无法读取", "archive_day": "部分日期的归档暂时无法读取",
 	"archive_cleanup":    "流量已归档, 明细清理待重试",
 	"traffic_checkpoint": "设备流量重置基准尚未确认落盘",
+	"traffic_mismatch":   "nlbwmon 运行中的统计周期或数据目录与已保存的配置不一致",
 	"timeout":            "操作超时", "canceled": "操作已取消", "command": "系统命令执行失败", "invalid": "参数无效", "conflict": "配置冲突", "response": "系统响应异常", "unavailable": "服务暂时不可用", "rollback": "回滚失败",
 	"unauthorized": "身份验证失败", "forbidden": "请求来源或权限校验失败", "limited": "请求过于频繁", "large": "数据超出限制", "method": "请求方法无效", "missing": "接口不存在",
 	"install": "安装失败", "config": "配置失败", "start": "启动失败", "unknown": "未知错误", "database": "数据库操作失败", "listener": "监听失败", "clock": "读取系统时间失败", "incompatible": "配置不兼容", "shared": "WiFi 与有线 LAN 共用网段",

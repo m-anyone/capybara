@@ -61,6 +61,8 @@ func (a *api) trafficReset(w http.ResponseWriter, r *http.Request) {
 
 func trafficErrorStatus(err error) int {
 	switch {
+	case errors.Is(err, openwrt.ErrNLBWMismatch):
+		return http.StatusPreconditionFailed
 	case errors.Is(err, traffic.ErrResetCheckpoint):
 		return http.StatusInsufficientStorage
 	case errors.Is(err, traffic.ErrResetStorage):

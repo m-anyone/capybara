@@ -26,7 +26,7 @@ func (g *repeats) record(action string, status int, now time.Time, id string) (s
 		delete(g.byAction, action)
 		// 参数校验和身份校验属于单次请求, 后续成功只表示这次输入有效.
 		if prev.status >= 500 || prev.status == http.StatusFailedDependency || prev.status == http.StatusTooManyRequests ||
-			(prev.status == http.StatusConflict && action == "traffic.read") {
+			(action == "traffic.read" && (prev.status == http.StatusConflict || prev.status == http.StatusPreconditionFailed)) {
 			return "", prev.total
 		}
 		return "", 0

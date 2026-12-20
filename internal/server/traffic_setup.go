@@ -136,7 +136,7 @@ func setupReason(err error) string {
 		return "timeout"
 	case errors.Is(err, openwrt.ErrPackageInstall), errors.Is(err, openwrt.ErrNLBWMissing):
 		return "install"
-	case errors.Is(err, openwrt.ErrTrafficConfig):
+	case errors.Is(err, openwrt.ErrTrafficConfig), errors.Is(err, openwrt.ErrNLBWMismatch):
 		return "config"
 	case errors.Is(err, openwrt.ErrTrafficStart), errors.Is(err, openwrt.ErrNLBWStopped):
 		return "start"

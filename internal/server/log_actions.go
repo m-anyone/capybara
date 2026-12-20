@@ -57,6 +57,9 @@ func failureReason(action string, status int) string {
 		}
 		return "conflict"
 	case 412:
+		if traffic {
+			return "traffic_mismatch"
+		}
 		return "conflict"
 	case 413:
 		return "large"
