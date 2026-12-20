@@ -16,6 +16,15 @@
 
 虚拟机的初始密码以明文保存在 `~/Library/Application Support/Capybara/OpenWrt/root-password.txt`, 权限为 `0600`. 同一目录保存这台虚拟机的 SSH 密钥和已核对的 `known_hosts`. SSH 采用密钥认证. 初始密码文件用于首次登录, 后续可按需移入密码管理器.
 
+## 多端同时编辑
+
+手机和电脑可以同时打开管理页. 保存时, 卡皮巴拉会核对打开编辑器时读到的原值或版本. 如果配置已变化, 请按提示加载最新值, 核对后再次确认. 升级后请先刷新已打开的页面, 让表单使用新版接口.
+
+- 设备备注, 限速和流量重置按 MAC 地址分别核对. 日常流量增长或其他设备的配置变动后, 当前编辑仍然有效.
+- 双频 WiFi 的两个频段共用一个热点版本, 包括密码和访问权限. 连接设备数量变化时版本保持有效. 卡皮巴拉服务重启后请重新打开 WiFi 编辑弹窗.
+- 配置导入会核对预览的文件和本次将替换的配置. 任何一项变化都需要重新预览. 旧备份沿用目标机端口时, 单独修改端口仍可继续导入.
+- 安装, 启动或修复流量统计服务前会再次核对服务状态. 需要的操作发生变化时, 页面会刷新按钮, 由用户重新确认.
+
 ## 状态页
 
 登录后默认进入 "状态". 在宽屏上, 点击标题左边的按钮可展开或收起侧栏. 在 980px 及以下的屏幕上, 点击左上角的菜单按钮打开导航抽屉, 选择页面后自动收起. 菜单底部可退出登录.
@@ -310,14 +319,19 @@ capybara config -session-ttl 72h -max-sessions 64
 - `PUT /api/session/reboot-plan` 提交目标计划的 `enabled`, `time` 和 `days`, 并在 `expected` 对象中提供读取时的这三个字段. 收到 HTTP 412 后重新读取计划, 核对后再提交. HTTP 409 表示 cron 任务表存在冲突.
 - `GET /api/session/hostname` 返回运行名称 `hostname` 和已保存名称 `configured`. PUT 提交新名称 `hostname`, 并将读取的原值分别填入 `expectedHostname` 和 `expectedConfigured`. 409 表示结果待确认, 412 表示设备名已变化, 423 表示 OpenWrt 有待应用的系统配置.
 - `internal/openwrt` 先确认本机 root 已设置密码, 再由 `http://127.0.0.1:80/ubus` 上的 rpcd 校验. 登录时仅借助 rpcd 校验密码. 后续请求通过卡皮巴拉的持久会话校验后, 用本机 ucode 和 ubus 查询设备状态.
-- `GET /api/session/devices` 读取设备并合并备注, `PUT` 按 MAC 保存备注. `GET /api/session/device-traffic?mac=...` 读取流量汇总, `states` 分别标记五档数据的状态, `resetAt` 表示设备重置时间. `POST /api/session/traffic-reset` 提交单个 MAC, 需要确认头 `X-Capybara-Confirm: reset-device-traffic`. 204 表示完成, 202 表示等待有效采样. `POST /api/session/traffic-setup` 启动可选安装或启用任务, `GET` 查询进度.
+- `GET /api/session/timezone` 返回时区名称和规则对应的 `revision`. PUT 提交 `zone` 和原 `revision`. HTTP 412 表示时区配置已变化.
+- `GET /api/session/devices` 读取设备并合并备注. PUT 提交 `mac`, `note` 和原备注 `expectedNote`, 空备注用空字符串表示. HTTP 412 返回该设备的最新备注.
+- `GET /api/session/device-traffic?mac=...` 读取流量汇总, `states` 分别标记五档数据的状态, `resetAt` 表示设备重置时间.
+- `GET /api/session/traffic-reset?mac=...` 读取重置基准的 `revision`. POST 提交 `mac` 和 `revision`, 需要确认头 `X-Capybara-Confirm: reset-device-traffic`. 204 表示完成, 202 表示等待有效采样, 412 带 `X-Capybara-Reset-Changed: 1` 表示重置基准已变化.
+- `POST /api/session/traffic-setup` 提交操作前看到的状态 `expected`, 取值为 `missing`, `stopped`, `monthly` 或 `mismatch`. GET 查询进度, 收到 `changed` 后刷新服务状态并等待用户重新确认.
 - `/api/session/device-limits` 通过 GET 查询限速列表及生效状态. PUT 提交 `mac`, `upload`, `download` 和 `expected` 对象. `expected` 包含读取时该设备的 `upload` 和 `download`, 原来无限速时两项均填 0. 速率使用整数 Kbps. HTTP 412 表示原值已变化, 请重新读取并确认. HTTP 409 表示限速生效状态待确认, 由系统自动重试.
 - `/api/session/wifi` 通过 GET 读取, POST 新增, PATCH 编辑, PUT 更新访问权限, DELETE 删除.
-  - PATCH, PUT 和 DELETE 均需在顶层提交原始 `id`, `radio`, `ssid` 和 `expectedRadios`. 数组 `expectedRadios` 包含打开弹窗时的全部网卡 ID, 可以按任意顺序提供. 缺失或格式无效时返回 400, 与当前分组冲突时返回 409.
+  - PATCH, PUT 和 DELETE 均需在顶层提交原始 `id`, `radio`, `ssid`, `revision` 和 `expectedRadios`. 数组 `expectedRadios` 包含打开弹窗时的全部网卡 ID, 可以按任意顺序提供. 缺失或格式无效时返回 400, 与当前分组或热点版本冲突时返回 409.
   - 综合编辑用 `update` 携带变更字段, 其中 `access` 包含原权限快照. 例如从单频扩为双频时, `expectedRadios` 为 `["radio0"]`, `update.radios` 为 `["radio0","radio1"]`. 无线密码通过标准输入传给配置脚本.
 - `PUT /api/session/wifi-radio` 修改共享无线网卡. 热点和网卡写入返回 HTTP 424 时, 服务将自动重试待恢复的编辑. HTTP 409 带有 `X-Capybara-WiFi-Recovered: 1` 表示上次编辑已恢复, 本次操作需重新读取配置并确认后提交.
-- `/api/session/settings` 使用 GET 查询实际端口和启动参数覆盖状态, PUT 修改端口. `/api/session/update` 使用 GET 读取本机更新状态, POST 按顺序执行 `check`, `download` 和 `restart`. 下载和重启需携带已检查的版本号.
-- `/api/session/config` 使用 GET 下载卡皮巴拉 JSON 配置, POST 预览, PUT 导入. 预览和导入使用相同的文件格式和大小限制.
+- `/api/session/settings` 使用 GET 查询实际端口和启动参数覆盖状态, PUT 提交 `port` 和原端口 `expectedPort`. `/api/session/logs` 使用 PUT 提交 `debug` 和 `expectedDebugUntil`, 后者取自 GET 返回的 `debugUntil` (关闭时为 `null`). 两个接口均用 HTTP 412 提示配置已变化.
+- `/api/session/update` 使用 GET 读取本机更新状态, POST 按顺序执行 `check`, `download` 和 `restart`. 下载和重启需携带已检查的版本号.
+- `/api/session/config` 使用 GET 下载卡皮巴拉 JSON 配置, POST 预览, PUT 导入. PUT 提交相同文件, 将预览返回的 `revision` 填入请求头 `X-Capybara-Preview`. HTTP 412 表示需要重新预览.
 - `internal/openwrt` 通过系统的 cron 管理定时重启, 立即重启使用 `ubus call system reboot`. 设备限速由 fw4 和接口事件应用.
 - `deploy/capybara.init` 让 procd 以 root 运行 `/usr/bin/capybara`, 日志接入 logread. `deploy/install.sh` 的目标固定为本机 UTM 的 SSH 端口.
 
