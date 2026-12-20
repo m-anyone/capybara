@@ -66,6 +66,32 @@ for (const manual of [false, true]) {
   });
 }
 
+test("导入恢复失败后保留停用草稿, 用户再次保存后更新计划", async t => {
+  const { page, button, saved } = await openPlan(t, 320);
+  const writes: PlanUpdate[] = [];
+  const paused = { ...initial, enabled: false };
+  await page.route(endpoint, route => {
+    const req = route.request();
+    assert.equal(req.method(), "PUT");
+    writes.push(req.postDataJSON());
+    if (writes.length === 1) return route.fulfill({
+      status: 503, headers: { "X-Capybara-Import-Pending": "1", "X-Request-ID": "0123456789abcdef" },
+    });
+    return route.fulfill({ json: { ...paused, routerTime } });
+  });
+  await page.locator(".plan-form .switch__control").tap();
+  await button("保存").tap();
+  await page.getByText(/仍待恢复, 请稍后重试.*0123456789abcdef/).waitFor();
+  assert.equal(await page.locator(".plan-form .switch input").isChecked(), false);
+  assert.equal(await page.locator(".next-time").innerText(), initial.time);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(writes, [{ ...paused, expected: initial }]);
+  await button("保存").tap();
+  await saved.waitFor();
+  await page.locator(".plan-summary").getByText("已关闭").waitFor();
+  assert.deepEqual(writes, Array(2).fill({ ...paused, expected: initial }));
+});
+
 test("断连后计划不一致时更新路由器预览并保留用户编辑", async t => {
   const { page, time, button, saved } = await openPlan(t, 320);
   await time.fill("06:35");
