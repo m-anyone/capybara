@@ -63,7 +63,7 @@ export function WiFiPage({ onChange, api = wifiAPI }: Props) {
         )}
       </Card>
       {action && (action.kind === "radio" ? (
-        <RadioDialog api={api} radio={action.radio} networks={networks} onClose={() => setAction(undefined)} onSave={apply} />
+        <RadioDialog api={api} radio={action.radio} networks={networks} onClose={closeDialog} onSave={apply} />
       ) : (
         <WiFiDialog api={api} action={action} config={saved} onClose={closeDialog} onSave={apply} />
       ))}

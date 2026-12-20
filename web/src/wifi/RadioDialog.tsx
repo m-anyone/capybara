@@ -10,7 +10,7 @@ interface Props {
   api: WiFiAPI;
   radio: EditableRadio;
   networks: WiFiNetwork[];
-  onClose: () => void;
+  onClose: (stale: boolean) => void;
   onSave: (config: WiFiConfig | null) => void;
 }
 
@@ -72,10 +72,10 @@ export function RadioDialog({ api, radio, networks, onClose, onSave }: Props) {
     setError("");
     try {
       onSave(await api.setWiFiRadio(radio, draft));
-      onClose();
+      onClose(false);
     } catch (cause) {
-      // 冲突时关闭弹窗后重新加载网卡及关联热点, 让用户按最新影响范围再次确认.
-      setStale(cause instanceof SessionError && cause.status === 409);
+      // 关联热点仍在恢复或配置已变化时, 重新加载网卡和热点后再确认.
+      setStale(cause instanceof SessionError && (cause.status === 409 || cause.status === 424));
       setError(message(cause));
       setBusy(false);
     }
@@ -83,7 +83,7 @@ export function RadioDialog({ api, radio, networks, onClose, onSave }: Props) {
 
   return (
     <Modal.Backdrop isOpen isDismissable={!busy} isKeyboardDismissDisabled={busy}
-      onOpenChange={open => { if (!open && !busy) onClose(); }}>
+      onOpenChange={open => { if (!open && !busy) onClose(stale); }}>
       <Modal.Container placement="center" size="md" scroll="inside">
         <Modal.Dialog className="wifi-dialog">
           <Form onSubmit={submit}>
@@ -112,13 +112,13 @@ export function RadioDialog({ api, radio, networks, onClose, onSave }: Props) {
                   </>
                 ) : <p>当前网卡尚未关联 WiFi.</p>}
               </div>
-              {(invalid || error) && <p className="text-sm text-danger">{invalid || error}</p>}
+              {(invalid || error) && <p role="alert" className="text-sm text-danger">{invalid || error}</p>}
             </Modal.Body>
             <Modal.Footer>
               {!stale && !radio.disabled && ssids.length > 0 && <ConnectionWarning risk="reconnect" />}
-              {stale ? <Button type="button" onPress={onClose}>重新加载</Button> : (
+              {stale ? <Button type="button" onPress={() => onClose(true)}>重新加载</Button> : (
                 <>
-                  <Button type="button" variant="secondary" isDisabled={busy} onPress={onClose}>取消</Button>
+                  <Button type="button" variant="secondary" isDisabled={busy} onPress={() => onClose(false)}>取消</Button>
                   <Button type="submit" isDisabled={!!invalid || unchanged} isPending={busy}>
                     {busy && <Spinner size="sm" color="current" />}确认保存
                   </Button>

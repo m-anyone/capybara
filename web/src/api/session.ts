@@ -37,7 +37,7 @@ export interface Session {
 
 type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
   | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup" | "trafficReset"
-  | "config" | "importConfig" | "recoverConfig" | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio"
+  | "config" | "importConfig" | "recoverConfig" | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered"
   | "limits" | "logs" | "settings" | "update";
 type SystemSettings = {
   "/api/session/hostname": HostnameUpdate;
@@ -148,12 +148,13 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     400: "WiFi 配置无效, 请检查后重试",
     409: "WiFi 配置冲突, 请检查同名网络, 无线设备状态或局域网配置",
     422: "有 WiFi 仍与有线 LAN 共用网段, 请先为这些 WiFi 启用独立网段",
-    424: "WiFi 编辑等待恢复, 系统将自动重试. 请稍后刷新并查看 WiFi 日志",
+    424: "WiFi 编辑等待恢复, 系统将自动重试. 请稍后刷新再试",
     500: "WiFi 配置回滚失败, 请通过有线 LAN 在 LuCI 中核对无线和防火墙设置",
     503: "WiFi 操作暂时失败, 请稍后重试",
   },
   wifiEdit: { 409: "WiFi 配置冲突, 本次修改已取消" },
   wifiDelete: { 409: "WiFi 配置冲突, 已取消删除" },
+  wifiRecovered: { 409: "上次 WiFi 编辑已恢复, 请刷新后重新确认本次操作" },
   wifiRadio: {
     0: "无线网卡响应格式异常, 请刷新后重试",
     400: "无线网卡设置无效, 请检查后重试",
@@ -208,11 +209,13 @@ export function withRequestId(text: string, id: unknown) {
 
 export class SessionError extends Error {
   readonly status: number;
+  readonly action: Action;
 
   constructor(status: number, action: Action = "session", id?: string | null) {
     const text = errors[action][status] ?? errors.session[status] ?? "连接失败, 请检查网络并重试";
     super(withRequestId(text, id));
     this.status = status;
+    this.action = action;
   }
 }
 

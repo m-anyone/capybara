@@ -118,7 +118,7 @@ export async function addWiFi(input: WiFiInput): Promise<WiFiConfig | null> {
   const body = {
     radio: secondary === undefined ? radio : [radio, secondary], ssid, encryption, password, enabled, internet, lan, admin,
   };
-  return readWiFi(await request(endpoint, "POST", body, AbortSignal.timeout(60_000)));
+  return readChange(await request(endpoint, "POST", body, AbortSignal.timeout(60_000)), "wifi");
 }
 
 // 以弹窗打开时的全部网卡核对操作范围, 与用户选择的目标频段分开提交.
@@ -127,9 +127,14 @@ function reference(ref: WiFiRef) {
   return { id: ref.id, radio: ref.radio, ssid: ref.ssid, expectedRadios: expectedRadios(ref) };
 }
 
-function readChange(response: Response, action: "wifiEdit" | "wifiDelete" = "wifiEdit") {
-  if (response.status === 409) throw responseError(response, action);
-  return readWiFi(response);
+function readChange(response: Response, action: "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" = "wifiEdit") {
+  // 热点和共享网卡都可能触发上次编辑的恢复. 用专用响应头区分恢复完成与普通配置冲突.
+  if (response.status === 409) {
+    const recovered = response.headers.get("X-Capybara-WiFi-Recovered") === "1";
+    throw responseError(response, recovered ? "wifiRecovered" : action);
+  }
+  if (response.status === 424) throw responseError(response, "wifi");
+  return readWiFi(response, action === "wifiRadio" ? "wifiRadio" : "wifi");
 }
 
 export async function deleteWiFi(ref: WiFiRef): Promise<WiFiConfig | null> {
@@ -182,7 +187,7 @@ export async function setWiFiRadio(radio: WiFiRadio, input: WiFiRadioInput): Pro
   // 版本号对应用户确认的配置和影响范围. 只提交网卡标识及可编辑字段.
   const { channel, htmode, txpower } = input;
   const body = { id: radio.id, revision: radio.settings.revision, channel, htmode, txpower };
-  return readWiFi(await request("/api/session/wifi-radio", "PUT", body, AbortSignal.timeout(60_000)), "wifiRadio");
+  return readChange(await request("/api/session/wifi-radio", "PUT", body, AbortSignal.timeout(60_000)), "wifiRadio");
 }
 
 export const wifiAPI = {

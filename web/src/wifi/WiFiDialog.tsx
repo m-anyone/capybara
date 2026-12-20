@@ -22,8 +22,9 @@ export function WiFiDialog({ api, action, config, onClose, onSave }: Props) {
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [conflict, setConflict] = useState(false);
-  const locked = busy || conflict;
+  const [reloadReason, setReloadReason] = useState<"recovery" | "conflict">();
+  const stale = !!reloadReason;
+  const locked = busy || stale;
   const changes = network ? editChanges(network, draft, config) : {};
   const update = typeof changes === "string" ? {} : changes;
   const invalid = !network ? wiFiError(draft, config) : typeof changes === "string" ? changes : "";
@@ -53,16 +54,19 @@ export function WiFiDialog({ api, action, config, onClose, onSave }: Props) {
       onSave(result);
       onClose(false);
     } catch (cause) {
-      // 等待恢复时, 弹窗中的原权限和热点标识也可能已经过期.
-      setConflict(!!network && cause instanceof SessionError && (cause.status === 409 || cause.status === 424));
-      setError(message(cause));
+      // 恢复会改变关联热点和网卡, 新增弹窗也要重载. 普通新增冲突允许直接调整草稿.
+      const recovery = cause instanceof SessionError && (cause.status === 424 || cause.action === "wifiRecovered");
+      const conflict = !!network && !recovery && cause instanceof SessionError && cause.status === 409;
+      setReloadReason(recovery ? "recovery" : conflict ? "conflict" : undefined);
+      const hint = deleting ? ". 请关闭弹窗并重新确认名称和频段." : ". 请关闭弹窗, 核对最新频段和设置后重新确认.";
+      setError(message(cause) + (conflict ? hint : ""));
       setBusy(false);
     }
   }
 
   return (
     <Modal.Backdrop isOpen isDismissable={!busy} isKeyboardDismissDisabled={busy}
-      onOpenChange={open => { if (!open && !busy) onClose(conflict); }}>
+      onOpenChange={open => { if (!open && !busy) onClose(stale); }}>
       <Modal.Container placement="center" size="md" scroll="inside">
         <Modal.Dialog className="wifi-dialog">
           <Form key={deleting ? "delete" : "fields"} onSubmit={event => {
@@ -88,21 +92,19 @@ export function WiFiDialog({ api, action, config, onClose, onSave }: Props) {
               )}
             </Modal.Body>
             <Modal.Footer>
-              <ConnectionWarning risk={risk} />
+              {!stale && <ConnectionWarning risk={risk} />}
               {!deleting && showError && invalid && <p className="w-full text-sm text-danger">{invalid}</p>}
-              {error && (
-                <p role="alert" className="w-full text-sm text-danger">
-                  {error}{conflict && (deleting ? ". 请关闭弹窗并重新确认名称和频段." : ". 请关闭弹窗, 核对最新频段和设置后重新确认.")}
-                </p>
-              )}
+              {error && <p role="alert" className="w-full text-sm text-danger">{error}</p>}
               <Button type="button" variant="secondary" isDisabled={busy}
-                onPress={() => deleting && !conflict ? confirmDelete(false) : onClose(conflict)}>取消</Button>
+                onPress={() => deleting && !stale ? confirmDelete(false) : onClose(stale)}>
+                {reloadReason === "recovery" ? "重新加载" : "取消"}
+              </Button>
               {deleting ? (
-                <Button type="button" variant="danger" isDisabled={conflict} isPending={busy} onPress={save}>
+                <Button type="button" variant="danger" isDisabled={stale} isPending={busy} onPress={save}>
                   {busy && <Spinner size="sm" color="current" />}确认删除
                 </Button>
               ) : (
-                <Button type="submit" isDisabled={!!invalid || unchanged || conflict} isPending={busy}>
+                <Button type="submit" isDisabled={!!invalid || unchanged || stale} isPending={busy}>
                   {busy && <Spinner size="sm" color="current" />}{network || draft.enabled === false ? "保存" : "保存并应用"}
                 </Button>
               )}
