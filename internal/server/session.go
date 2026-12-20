@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
+	"os/user"
+	"strconv"
 
 	"capybara/internal/openwrt"
 	"capybara/internal/store"
@@ -19,12 +22,27 @@ func cookie(w http.ResponseWriter, r *http.Request, id string, age int) {
 		MaxAge: age, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil})
 }
 
+type runtimeUser struct {
+	UID  int    `json:"uid"`
+	Name string `json:"name,omitempty"`
+}
+
+// 登录账号和服务进程的有效用户分别展示. 系统账号查询失败时保留有效 UID.
+func currentRuntimeUser(lookup func(string) (*user.User, error)) runtimeUser {
+	current := runtimeUser{UID: os.Geteuid()}
+	if account, err := lookup(strconv.Itoa(current.UID)); err == nil {
+		current.Name = account.Username
+	}
+	return current
+}
+
 func respond(w http.ResponseWriter, info openwrt.System) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(struct {
-		User   string         `json:"user"`
-		System openwrt.System `json:"system"`
-	}{"root", info})
+		User        string         `json:"user"`
+		RuntimeUser runtimeUser    `json:"runtimeUser"`
+		System      openwrt.System `json:"system"`
+	}{"root", currentRuntimeUser(user.LookupId), info})
 }
 
 func failure(w http.ResponseWriter, err error) {

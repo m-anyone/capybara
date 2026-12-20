@@ -19,6 +19,9 @@ var accessHookV1 string
 //go:embed testdata/access-v2.sh
 var accessHookV2 string
 
+//go:embed testdata/access-v3.sh
+var accessHookV3 string
+
 type accessUpgradeFixture struct {
 	*Client
 	root, hook        string
@@ -32,6 +35,8 @@ func newAccessUpgrade(t *testing.T, hook string) *accessUpgradeFixture {
 	f := &accessUpgradeFixture{Client: NewForListener(":8080"), root: t.TempDir(), rules: `drop comment "cb-deny"`}
 	if hook == accessHookV2 {
 		f.rules = `drop comment "cb-deny-v2"`
+	} else if hook == accessHookV3 {
+		f.rules = `drop comment "cb-deny-v3"`
 	}
 	f.hook = filepath.Join(f.root, accessHookPath)
 	files := accessFiles(f.managementPorts)
@@ -82,6 +87,9 @@ func newAccessUpgrade(t *testing.T, hook string) *accessUpgradeFixture {
 			}
 		case "/usr/sbin/nft":
 			if cmd.Args[len(cmd.Args)-1] == "input" {
+				if f.rules == accessDeny {
+					io.WriteString(cmd.Stdout, sshEntry+"\n")
+				}
 				io.WriteString(cmd.Stdout, accessInput(f.managementPorts))
 			} else {
 				io.WriteString(cmd.Stdout, "accept comment \"cb-wired\"\n"+f.rules)
@@ -103,7 +111,7 @@ func (f *accessUpgradeFixture) expectHook(t *testing.T, expected string) {
 
 func testLegacyHooks(t *testing.T, check func(*testing.T, string)) {
 	t.Helper()
-	for version, hook := range map[string]string{"v1": accessHookV1, "v2": accessHookV2} {
+	for version, hook := range map[string]string{"v1": accessHookV1, "v2": accessHookV2, "v3": accessHookV3} {
 		t.Run(version, func(t *testing.T) { check(t, hook) })
 	}
 }

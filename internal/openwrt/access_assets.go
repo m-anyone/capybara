@@ -21,7 +21,12 @@ const (
 var AccessAssetPaths = []string{AccessTablePath, accessInputPath, accessHookPath, AccessKeepPath}
 
 //go:embed access/rules.uc
-var accessRuleCode string
+var managementRuleCode string
+
+//go:embed access/ssh.uc
+var sshRuleCode string
+
+var accessRuleCode = managementRuleCode + wifiZoneSpec + sshRuleCode
 
 //go:embed access/apply.uc
 var accessApplyCode string
@@ -36,7 +41,7 @@ if (!lock || !lock.lock("x")) exit(1);
 ` + wifiPolicyCode + accessRuleCode + accessApplyCode
 
 var accessHook = `#!/bin/sh
-# capybara-access-v3
+# capybara-access-v4
 (
     /usr/bin/ucode - <<'CAPYBARA_ACCESS'
 let checkOnly = false;
@@ -67,6 +72,8 @@ func legacyAccessDeny(content []byte) string {
 		return `drop comment "cb-deny"`
 	case "7afd96a8221b9f6c585a47c1e011b66a89a35cc2c00de627536a83bd2f74c1eb":
 		return `drop comment "cb-deny-v2"`
+	case "2e95e4bb0905768be71cec7f6550e4cba13f839dfaed37cc352a2f214a89315a":
+		return `drop comment "cb-deny-v3"`
 	}
 	return ""
 }

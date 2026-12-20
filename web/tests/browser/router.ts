@@ -7,6 +7,7 @@ const ipv6 = "2001:db8:1234:5678:abcd:abcd:abcd:abcd";
 const link = { up: true, device: "br-lan", address: "192.168.1.1", protocol: "static", uptime: 12345 };
 export const session = {
   user: "root",
+  runtimeUser: { uid: 0, name: "root" },
   system: {
     hostname: "OpenWrt", model: "GL.iNet GL-MT6000", version: "24.10.2", kernel: "6.6.93",
     target: "mediatek/filogic", uptime: 1234567, cpuUsage: 12.5, cpuCores: 2,

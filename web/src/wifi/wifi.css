@@ -20,7 +20,7 @@
 .wifi-empty svg { width: 36px; height: 36px; stroke-width: 1.4; }
 .wifi-row {
   display: grid;
-  grid-template-columns: minmax(128px, 1.5fr) minmax(132px, 1.1fr) 68px minmax(68px, .7fr) 208px 180px;
+  grid-template-columns: minmax(128px, 1.5fr) minmax(132px, 1.1fr) 68px minmax(68px, .7fr) 240px 180px;
   @apply items-center gap-3 px-3 py-4 wrap-anywhere;
 }
 .wifi-columns { @apply rounded-xl bg-background py-3 text-sm text-muted; }
@@ -42,7 +42,7 @@
 .wifi-actions { grid-area: 1 / 6; @apply flex items-center justify-center gap-2; }
 
 /* 窄屏改为每个网络一张信息卡, 状态与频段保持配对. */
-@container (max-width: 876px) {
+@container (max-width: 900px) {
   .wifi-columns { display: none; }
   .wifi-network {
     grid-template-columns: minmax(0, 1fr) auto;

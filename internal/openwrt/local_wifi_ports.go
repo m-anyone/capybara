@@ -6,8 +6,8 @@ import (
 	"strconv"
 )
 
-// 管理页开关只放行 LuCI 的标准端口和卡皮巴拉实际配置的 TCP 端口.
-// 从本地启动参数取值, 避免根据浏览器传入的 Host 生成防火墙规则.
+// 全局 HTTP 入口来自 LuCI 标准端口和卡皮巴拉实际监听地址.
+// SSH 端口由接口脚本从 Dropbear 配置读取, 仅用于受管的独立 WiFi.
 func NewForListener(address string) *Client {
 	client := New()
 	_, raw, _ := net.SplitHostPort(address)

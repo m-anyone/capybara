@@ -106,7 +106,7 @@ func waitUpdate(t *testing.T, h *api) {
 
 func TestUpdateAuthorization(t *testing.T) {
 	u := &fakeUpdater{}
-	h, call := testUpdate(t, u, "")
+	h, call := testUpdate(t, u, "1.9.4")
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 	for _, body := range []string{"", checkBody, downloadBody, restartBody} {
 		if updateRequest(h, nil, body, nil).Code != 401 ||
@@ -125,8 +125,23 @@ func TestUpdateAuthorization(t *testing.T) {
 	}
 	call(downloadBody, 409)
 	call(restartBody, 409)
-	if got := call("", 200); got.State != "idle" || got.Current != "" || !got.Supported || u.checks+u.downloads+u.restarts != 0 {
+	if got := call("", 200); got.State != "idle" || got.Current != "1.9.4" || !got.Supported || u.checks+u.downloads+u.restarts != 0 {
 		t.Fatalf("unexpected work: %+v", got)
+	}
+}
+
+func TestUpdateDevelopmentBuild(t *testing.T) {
+	// 模拟安装路径和平台均支持更新的开发板, 包括旧页面直接提交的下载和重启请求.
+	u := &fakeUpdater{}
+	_, call := testUpdate(t, u, "")
+	for _, body := range []string{checkBody, downloadBody, restartBody} {
+		call(body, http.StatusUnprocessableEntity)
+	}
+	if got := call("", 200); got != (updateStatus{State: "idle"}) {
+		t.Fatalf("development update status: %+v", got)
+	}
+	if u.checks+u.downloads+u.restarts != 0 {
+		t.Fatalf("updater invoked: %+v", u)
 	}
 }
 
@@ -173,7 +188,7 @@ func TestUpdateLifecycle(t *testing.T) {
 
 func TestUpdateRecovery(t *testing.T) {
 	u := &fakeUpdater{checkErr: update.ErrRateLimit, downloadErr: update.ErrVerification, restartErr: errors.New("failure")}
-	h, call := testUpdate(t, u, "")
+	h, call := testUpdate(t, u, "1.9.4")
 	run := func(body, state, reason string) {
 		t.Helper()
 		call(body, 202)
@@ -208,7 +223,7 @@ func TestUpdatePlatformAndVersion(t *testing.T) {
 		state    string
 		code     int
 	}{
-		{"1.10.1", false, "latest", 409}, {"2.5.2", false, "latest", 409}, {"", true, "available", 422},
+		{"1.10.1", false, "latest", 409}, {"2.5.2", false, "latest", 409}, {"1.9.4", true, "available", 422},
 	} {
 		u := &fakeUpdater{disabled: tc.disabled}
 		h, call := testUpdate(t, u, tc.version)
@@ -226,7 +241,7 @@ func TestUpdatePlatformAndVersion(t *testing.T) {
 
 func TestUpdateStop(t *testing.T) {
 	u := &fakeUpdater{start: make(chan struct{})}
-	h, call := testUpdate(t, u, "")
+	h, call := testUpdate(t, u, "1.9.4")
 	call(checkBody, 202)
 	waitUpdate(t, h)
 	call(downloadBody, 202)

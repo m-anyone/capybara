@@ -114,7 +114,26 @@ func accessEntryMatches(input, ports string) bool {
 	return false
 }
 
-const accessDeny = `drop comment "cb-deny-v3"`
+const (
+	accessDeny = `drop comment "cb-deny-v4"`
+	sshEntry   = `iifname "br-cbw*" jump capybara_ssh comment "capybara-ssh-v1"`
+)
+
+// SSH 只在独立 WiFi 的入口检查. 确认开关在已建立的连接放行前生效.
+func sshEntryMatches(input string) bool {
+	if strings.Count(input, "jump capybara_ssh ") != 1 {
+		return false
+	}
+	for line := range strings.Lines(input) {
+		if strings.Contains(line, "ct state") {
+			return false
+		}
+		if strings.TrimSpace(line) == sshEntry {
+			return true
+		}
+	}
+	return false
+}
 
 // 入口必须位于 established 之前. 核对端口集合, 有线入口和当前脚本版本.
 func (c *Client) managementRules(ctx context.Context, deny string) (string, error) {
@@ -122,7 +141,7 @@ func (c *Client) managementRules(ctx context.Context, deny string) (string, erro
 		return c.localCommand(ctx, "/usr/sbin/nft", "-n", "list", "chain", "inet", "fw4", chain)
 	}
 	input, err := read("input")
-	if err != nil || !accessEntryMatches(input, c.managementPorts) {
+	if err != nil || !accessEntryMatches(input, c.managementPorts) || deny == accessDeny && !sshEntryMatches(input) {
 		return "", ErrManagementAccess
 	}
 	// 脚本已写入但 fw4 重载前中断时, 上版运行标记会触发重新加载.

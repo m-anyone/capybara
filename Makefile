@@ -1,9 +1,13 @@
 .PHONY: build web test dev dev-wifi deploy-dev ssh logs copy-password
 
+# 开发部署始终构建开发版, 包括带发布标签的提交和与 build 一起执行的情况.
+ifneq ($(filter deploy-dev,$(MAKECMDGOALS)),)
+override VITE_CAPYBARA_VERSION :=
+else ifndef VITE_CAPYBARA_VERSION
 # 发布流程传入触发构建的标签. 本地构建选取当前提交上最高的 x.y.z 标签.
-ifndef VITE_CAPYBARA_VERSION
-export VITE_CAPYBARA_VERSION := $(shell git tag --points-at HEAD --sort=-version:refname 2>/dev/null | grep -E '^[0-9]+[.][0-9]+[.][0-9]+$$' | head -n 1)
+VITE_CAPYBARA_VERSION := $(shell git tag --points-at HEAD --sort=-version:refname 2>/dev/null | grep -E '^[0-9]+[.][0-9]+[.][0-9]+$$' | head -n 1)
 endif
+export VITE_CAPYBARA_VERSION
 
 platform := linux-arm64
 bin := build/$(platform)/capybara
@@ -14,7 +18,9 @@ guest := ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgen
 # 平台写在压缩包名中. 切换到程序目录打包, 解压后直接得到 capybara.
 build: web
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=$$VITE_CAPYBARA_VERSION" -o $(bin) .
-	COPYFILE_DISABLE=1 tar -czf $(archive) -C $(dir $(bin)) capybara
+	# OpenWrt 以 root 解压时会恢复归档属主. 同时固定名称和数字 ID, 与 procd 服务账号一致.
+	chmod 0755 $(bin)
+	COPYFILE_DISABLE=1 tar --owner=root:0 --group=root:0 -czf $(archive) -C $(dir $(bin)) capybara
 	test "$$(tar -tzf $(archive))" = capybara
 	CAPYBARA_BUILD_DIR="$(CURDIR)/build" go test ./internal/update -run '^TestBuildPackage$$' -count=1
 

@@ -58,6 +58,17 @@ cat > "$HOME/stdin"
 """)
     ssh.chmod(0o755)
     env = dict(os.environ, HOME=str(root), PATH=f"{root}:{os.environ['PATH']}")
+
+    # 用脚本记录 Make 命令, 核对前后端构建收到的版本标签.
+    recorder = root / "record-version"
+    recorder.write_text('#!/bin/sh\necho "<${VITE_CAPYBARA_VERSION-missing}> $2"\n')
+    recorder.chmod(0o755)
+    for goals, version in [(["build"], "1.2.3"), (["deploy-dev"], ""), (["build", "deploy-dev"], "")]:
+        result = subprocess.run(["make", "-s", f"SHELL={recorder}", "VITE_CAPYBARA_VERSION=1.2.3", *goals],
+                                cwd="..", env=env, capture_output=True, text=True, check=True)
+        for command in ("npm --prefix web run build", "go build"):
+            assert any(line.startswith(f"<{version}> ") and command in line for line in result.stdout.splitlines())
+
     install = ["sh", "install.sh", str(binary)]
     assert subprocess.run(install + ["other"], env=env, capture_output=True).returncode
     subprocess.run(install, env=env, check=True)

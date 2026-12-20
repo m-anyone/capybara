@@ -82,5 +82,5 @@ function accessRules(lan, ports, wifi, management, bridgeMAC, inheritLAN, limits
             result += sprintf(" chain wifi_%s {\n  type filter hook %s; policy accept;\n%s }\n",
                 dir, up ? "prerouting priority -310" : "postrouting priority 110", body);
     }
-    return result + "}\n" + rules + "add rule " + chain + ' drop comment "cb-deny-v3"\n';
+    return result + "}\n" + rules + "add rule " + chain + ' drop comment "cb-deny-v4"\n';
 }

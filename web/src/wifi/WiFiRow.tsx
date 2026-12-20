@@ -26,11 +26,11 @@ function AccessSummary({ network }: { network: WiFiNetwork }) {
         <Chip key={key} size="sm" variant="soft" color={network[key] ? "success" : "default"}
           className={network[key] ? undefined : "text-muted"}>
           <Icon name={network[key] ? "check" : "close"} />
-          {label}<span className="sr-only">{network[key] ? "已开启" : "已关闭"}</span>
+          {label}<span className="sr-only"> {network[key] ? "已开启" : "已关闭"}</span>
         </Chip>
       ))}
       {!network.gateway && network.adminInherited && (
-        <Chip size="sm" variant="soft">管理页沿用系统规则</Chip>
+        <Chip size="sm" variant="soft">管理页和 SSH 沿用系统规则</Chip>
       )}
     </div>
   );

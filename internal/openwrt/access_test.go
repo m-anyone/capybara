@@ -95,7 +95,7 @@ func TestAccessLifecycle(t *testing.T) {
 			}
 			switch cmd.Args[len(cmd.Args)-1] {
 			case "input":
-				io.WriteString(cmd.Stdout, accessInput(client.managementPorts)+"ct state established accept")
+				io.WriteString(cmd.Stdout, sshEntry+"\n"+accessInput(client.managementPorts)+"ct state established accept")
 			case "capybara_access":
 				io.WriteString(cmd.Stdout, `accept comment "cb-wired"
 accept comment "cb-wifi-br-cbw12345678"`+"\n"+accessDeny)

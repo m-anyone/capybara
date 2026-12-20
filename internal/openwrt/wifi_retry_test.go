@@ -105,7 +105,7 @@ func TestWiFiRetryFirewallBeforeRadio(t *testing.T) {
 	c.run = func(cmd *exec.Cmd) error {
 		switch strings.Join(cmd.Args, " ") {
 		case "/usr/sbin/nft -n list chain inet fw4 input":
-			_, err := io.WriteString(cmd.Stdout, accessInput(c.managementPorts))
+			_, err := io.WriteString(cmd.Stdout, sshEntry+"\n"+accessInput(c.managementPorts))
 			return err
 		case "/usr/sbin/nft -n list chain inet fw4 capybara_access":
 			rules := `accept comment "cb-wired"` + "\n" + accessDeny

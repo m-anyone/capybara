@@ -102,7 +102,7 @@
 
 ### WiFi 列表
 
-列表按网络展示名称, 网段, 连接设备数, 加密方式和访问权限. 独立网段的公网, 有线 LAN 和管理页权限用绿色对勾表示开启, 灰色叉表示关闭. 共享 LAN 的热点显示 "管理页沿用系统规则" 时, 访问权限由 OpenWrt 的 LAN 防火墙决定. 名称旁的标签表示保存的启用设置, 各频段旁的标签表示实际运行状态. 列表每 10 秒刷新, 打开弹窗期间暂停刷新.
+列表按网络展示名称, 网段, 连接设备数, 加密方式和访问权限. 独立网段的 "公网", "有线 LAN" 和 "管理页和 SSH" 三项权限用绿色对勾表示开启, 灰色叉表示关闭. 共享 LAN 的热点显示 "管理页和 SSH 沿用系统规则" 时, 访问权限由 OpenWrt 的 LAN 防火墙决定. 名称旁的标签表示保存的启用设置, 各频段旁的标签表示实际运行状态. 列表每 10 秒刷新, 打开弹窗期间暂停刷新.
 
 点击 "添加 WiFi", 填写 1 到 32 个 UTF-8 字节的名称, 选择单频或双频合一. 新增 WiFi 默认启用, 关闭 "启用 WiFi" 可先保存设置. 双频合一共用名称, 加密方式和网段, 终端自行选择连接频段.
 
@@ -110,7 +110,7 @@
 
 点击 "编辑" 可以调整名称, 密码, 频段, 加密方式, 启用状态和访问权限. 新密码留空时沿用原密码. 开放网络设置密码时默认使用 WPA2, 6 GHz 使用 WPA3. 自定义认证由 LuCI 管理. 点击 "保存" 一次提交本次修改, 双频 WiFi 的设置同时应用于两个频段. 修改名称或密码后, 请使用新信息重新连接.
 
-停用会断开已连接的设备, 停用期间调整的频段在下次启用时生效. 若正通过此 WiFi 管理路由器, 请在停用, 删除, 迁移网段或关闭管理页权限前先切换到有线 LAN 或其他可访问管理页的 WiFi.
+停用会断开已连接的设备, 停用期间调整的频段在下次启用时生效. 若正通过此 WiFi 管理路由器, 请在停用, 删除, 迁移网段或关闭管理权限前先切换到有线 LAN 或其他有管理权限的 WiFi.
 
 如需移除网络, 在编辑弹窗底部点击 "删除 WiFi", 核对名称和频段后点击 "确认删除".
 
@@ -126,7 +126,7 @@
 | --- | --- | --- |
 | 公网 | 开 | 允许通过 WAN 访问公网 |
 | 有线 LAN | 关 | 允许此 WiFi 与有线 LAN 双向访问 |
-| 管理页 | 关 | 允许通过路由器的 IPv4 地址访问卡皮巴拉 (默认 8080) 和 LuCI (80, 443), 仍需登录 |
+| 管理页和 SSH | 关 | 允许通过路由器的 IPv4 地址访问卡皮巴拉 (默认 8080), LuCI (80, 443) 和 Dropbear SSH (默认 22), 各服务仍需登录 |
 
 ### WiFi 健康检查
 
@@ -164,7 +164,7 @@
 
 单独编辑名称, 密码, 频段, 启用状态或网卡参数时, 卡皮巴拉先记录涉及的热点和网卡, 再提交无线配置. 如果写入中断或回滚后重载失败, 恢复时以 OpenWrt 当前已提交的配置为准, 核对网卡和各频段的运行状态. 确认仍在使用旧配置时才重载无线网络, 再次核验通过后结束恢复.
 
-同时修改访问权限时, 先收紧公网, 有线 LAN 和管理页权限, 只保留新旧策略都允许的访问. 放宽权限前会逐个核对 netifd 和 hostapd 报告的接口, 网段, 认证配置和运行状态. 停用或移除的频段也要确认已离线.
+同时修改访问权限时, 先收紧公网, 有线 LAN 和管理权限, 只保留新旧策略都允许的访问. 放宽权限前会逐个核对 netifd 和 hostapd 报告的接口, 网段, 认证配置和运行状态. 停用或移除的频段也要确认已离线.
 
 操作记录位于 `/etc/capybara/wifi-pending/`. 编辑记录保存网段, 原权限, 目标权限和无线配置摘要. 无线密码由 OpenWrt 的 UCI 管理. 遇到频段启动或 DFS 检测仍在进行, 运行信息暂时缺失或系统重载失败时, 服务保留恢复记录并自动重试. 恢复中再次断电, 下次启动继续核对.
 
@@ -172,29 +172,31 @@
 
 LuCI 中的暂存修改会暂停相关操作. 如果管理员通过 LuCI 或 SSH 将热点或权限改成第三种配置, 服务保留现场并在 "日志" 页的 WiFi 分类记录冲突. 新增和删除遇到额外引用时保留操作记录, 处理冲突后可在设置页点击 "重新检查". 无线配置已生效时, 同一服务进程只重试未完成的记录清理, 避免重复重载无线网络.
 
-### 管理页访问
+### 管理页和 SSH 访问
 
 通过 HTTP 访问卡皮巴拉, 默认端口为 8080. 首次启动会配置 OpenWrt fw4, 并在提供 HTTP 服务前核对管理入口. 建议先接有线 LAN, 保留 SSH 管理通道. HTTP 明文传输 root 密码和会话, 仅在可信网络开启管理权限.
 
-| 访问来源 | 卡皮巴拉和 LuCI (TCP 80, 443 及卡皮巴拉监听端口) |
-| --- | --- |
-| 路由器本机 | 保留回环访问, 用于本机登录校验 |
-| 有线 LAN | 允许 |
-| 独立 WiFi | 默认关闭, 每个 WiFi 单独设置 IPv4 管理页访问 |
-| 与 LAN 共用网桥的 WiFi | 沿用 OpenWrt 原有的 LAN 访问规则 |
-| WAN, WAN6 及其它未授权接口 | 禁止 |
+**升级后, 已开启管理页访问的独立 WiFi 会同时放行 SSH.** 请先核对允许管理的热点, 包括开放网络. 新建热点的 "允许访问管理页和 SSH" 默认关闭.
 
-首次安装和从旧版升级时, 与有线 LAN 共桥的热点继续按 OpenWrt 原有规则访问 LuCI 和卡皮巴拉. 原先拒绝管理端口的规则仍然有效. 在 LuCI 手动把热点加入相同 LAN 时也会沿用这套规则. 卡皮巴拉新建的 WiFi 使用独立网段, 默认关闭管理页访问. 已有独立 WiFi 保留各自的开关.
+| 访问来源 | 卡皮巴拉和 LuCI | SSH |
+| --- | --- | --- |
+| 路由器本机 | 保留回环访问 | 沿用系统规则 |
+| 有线 LAN | 允许 | 沿用系统规则 |
+| 独立 WiFi | 按热点的管理开关放行 IPv4 | 共用同一开关, 仅 IPv4 |
+| 与 LAN 共用网桥的 WiFi | 沿用 LAN 规则 | 沿用 LAN 规则 |
+| WAN, WAN6 及其它未授权接口 | 禁止 | 沿用系统规则 |
+
+独立 WiFi 使用 OpenWrt [Dropbear 配置](https://github.com/openwrt/openwrt/blob/main/package/network/services/dropbear/files/dropbear.init) 中已启用实例的 TCP 端口. SSH 服务的启停, 监听范围和认证方式由 OpenWrt 管理. 按地址监听时请使用 LAN 或本热点的对应 IPv4 地址, 直接绑定网卡时仅对应热点可用. 在 LuCI 修改 SSH 监听设置后, 重载防火墙即可同步规则.
 
 升级时只替换内容与旧版完全一致的受管访问脚本. 脚本经过手动修改时, 请通过 SSH 核对 `/etc/hotplug.d/iface/94-capybara-access` 和 `logread -e capybara`. 可以在电脑上用 `ssh -N -L 127.0.0.1:18080:127.0.0.1:8080 root@192.168.1.1` 建立临时管理通道, 将 IP 换成路由器的实际地址, 再打开 [卡皮巴拉](http://127.0.0.1:18080/).
 
 防火墙在放行已建立的连接前检查本地管理请求. 开关即时作用于既有管理连接. 公网和 LAN 互访仍是独立权限. 修改权限时若其他会话已修改同一热点, 刷新后再次确认. 使用自定义 `-listen` 端口时应用启动会更新管理入口. LuCI 使用标准端口 80 和 443.
 
-在 OpenWrt 的 `network.lan.device` 指向网桥时, 从静态以太网成员 (如 MT6000 的 lan1, lan2 或 UTM 的 eth0) 识别有线入口, 只对发往管理端口的 TCP 包使用保留标记位 `0x40000000`, 在转发路径清理该位. 自定义策略路由或流量控制应留出此位. 使用自定义网桥, VLAN 或第三方防火墙时, 请先通过有线 SSH 检查端口映射和现有规则. 已有共享网络仍沿用原有地址和二层互访关系, 建议逐个迁移以获得独立网段隔离.
+在 OpenWrt 的 `network.lan.device` 指向网桥时, 从静态以太网成员 (如 MT6000 的 lan1, lan2 或 UTM 的 eth0) 识别有线入口, 只对发往管理页端口的 TCP 包使用保留标记位 `0x40000000`, 在转发路径清理该位. 自定义策略路由或流量控制应留出此位. 使用自定义网桥, VLAN 或第三方防火墙时, 请先通过有线 SSH 检查端口映射和现有规则. 已有共享网络仍沿用原有地址和二层互访关系, 建议逐个迁移以获得独立网段隔离.
 
-访问控制由 `/etc/config/firewall` 中的三个 `capybara_access_*` include 注册. 启动, 防火墙重载及接口变化时由 OpenWrt 执行 `/etc/hotplug.d/iface/94-capybara-access`, 卡皮巴拉停运后仍生效. 使用 `nft -n list chain inet fw4 capybara_access` 核对有线和获准 WiFi, `nft -n list table inet capybara_wire` 核对有线入口, `logread -e capybara-access` 检查系统脚本报错.
+访问控制由 `/etc/config/firewall` 中的三个 `capybara_access_*` include 注册. 启动, 防火墙重载及接口变化时由 OpenWrt 执行 `/etc/hotplug.d/iface/94-capybara-access`, 卡皮巴拉停运后仍生效. 使用 `nft -n list chain inet fw4 capybara_access` 核对有线和获准 WiFi, `nft -n list chain inet fw4 capybara_ssh` 核对 SSH 端口及网桥, `nft -n list table inet capybara_wire` 核对有线入口, `logread -e capybara-access` 检查系统脚本报错.
 
-要单独控制共享热点的管理权限, 在编辑弹窗中打开 "启用独立网段", 确认 "允许访问管理页" 的选择后保存. 迁移沿用原公网权限, 有线 LAN 和管理页默认关闭, 设备需要重新获取 IP. 先迁移仍桥接 LAN 的 WiFi, 再开启有线 LAN 互访. 自定义网络对管理端口默认关闭. 实际无线广播和互访需要在有无线硬件的设备验证.
+要单独控制共享热点的管理权限, 在编辑弹窗中打开 "启用独立网段", 确认 "允许访问管理页和 SSH" 的选择后保存. 迁移沿用原公网权限, 有线 LAN 和管理权限默认关闭, 设备需要重新获取 IP. 先迁移仍桥接 LAN 的 WiFi, 再开启有线 LAN 互访. 自定义网络对管理页端口默认关闭. 实际无线广播和互访需要在有无线硬件的设备验证.
 
 ## 测速
 
@@ -236,9 +238,26 @@ Go 服务使用 `log/slog` 输出单行 JSON, 通过 procd 接入 OpenWrt 的 lo
 
 保存成功后通过页面给出的新地址访问. 通过 UTM 端口转发或反向代理访问时, 请同步修改转发目标. 显式指定 `-listen` 时以启动参数为准, 页面显示实际监听端口. 通过有线 SSH 执行 `capybara config -port 8080` 和 `/etc/init.d/capybara restart` 可以恢复默认端口.
 
+### 运行用户
+
+"设置" 页显示卡皮巴拉服务进程的用户名和有效 UID, 例如 `root UID 0`. 系统查不到用户名时只显示 UID. 排查在线更新时, 可对照 `ls -ln /usr/bin/capybara` 输出中的文件属主 UID.
+
+手动解压 0.0.1 或 0.0.2 发布包时, OpenWrt 可能保留构建账号的 UID 和 GID `1001:1001`. 默认服务以 root 运行, 在线更新要求程序属主与运行用户一致. 确认 `/usr/bin/capybara` 是对应正式版的原始程序且属主为 1001 后, 用 root 登录 SSH, 执行以下命令修复一次.
+
+```sh
+bin=/usr/bin/capybara
+[ -f "$bin" ] && [ ! -L "$bin" ] &&
+  chown 0:0 "$bin" && chmod 0755 "$bin" &&
+  /etc/init.d/capybara restart
+```
+
+服务重启后会重新获取更新锁并检查恢复记录. 回到 "设置" 页点击 "检查更新", 有新版时即可点击 "下载更新".
+
 ### 版本更新
 
-在 "设置" 页点击 "检查更新", 路由器从 [mebtte/capybara 的最新正式版](https://github.com/mebtte/capybara/releases/latest) 获取版本和发布文件信息. 正式版按三段数字比较版本, 开发版可以手动切换到正式版. 在线安装适用于部署在 `/usr/bin/capybara` 的 Linux ARM64 程序. 需要路由器能通过 HTTPS 访问 GitHub, 并为新版程序和数据库快照留出空间.
+在线更新仅适用于正式版. 开发版在 "设置" 页显示版本信息, 本机 UTM 开发环境通过 `make deploy-dev` 更新.
+
+正式版在 "设置" 页点击 "检查更新" 后, 路由器从 [mebtte/capybara 的最新正式版](https://github.com/mebtte/capybara/releases/latest) 获取发布信息, 按三段数字比较版本. 在线安装适用于部署在 `/usr/bin/capybara` 的 Linux ARM64 程序. 需要路由器能通过 HTTPS 访问 GitHub, 并为新版程序和数据库快照留出空间.
 
 1. 点击 "下载更新", 查看下载进度. 服务按 [GitHub Release 提供的大小和 SHA-256 摘要](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) 校验压缩包, 从包中提取 `capybara`. 离开设置页后下载继续, 返回时可查看进度.
 2. 点击 "重启更新" 并确认. 服务重新校验程序内容和构建版本, 等待当前请求结束, 保存 SQLite 快照, 再以原有参数启动新版本. 仅重启卡皮巴拉服务, 页面在重新连接并确认版本后自动刷新.
@@ -250,7 +269,7 @@ Go 服务使用 `log/slog` 输出单行 JSON, 通过 procd 接入 OpenWrt 的 lo
 
 在线更新中途断电时, 下次开机由 OpenWrt 的 procd 启动卡皮巴拉. 服务根据数据库目录中的 `.owner` 记录, 带有 `.pending` 后缀的数据库快照和对应候选文件识别更新进度. 程序尚未切换时, 原版本通过 [SQLite 事务恢复](https://www.sqlite.org/atomiccommit.html#_rolling_back_incomplete_changes) 继续使用原库. 程序已经切换时, 新版本自动完成启动检查并清理更新记录. 恢复过程中再次断电, 下次启动会继续检查.
 
-服务在开始写入下载文件和数据库快照前登记原文件, 写入完成后保存内容摘要. 启动候选程序, 切换版本和清理临时文件前都会复核文件. 发现文件被修改或同名替换时保留相关文件, 请核对后在 "设置" 页重新检查. 旧开发版首次切换到使用 `.owner` 记录的版本时, 请通过 SSH 手动安装一次.
+服务在开始写入下载文件和数据库快照前登记原文件, 写入完成后保存内容摘要. 启动候选程序, 切换版本和清理临时文件前都会复核文件. 发现文件被修改或同名替换时保留相关文件, 请核对后在 "设置" 页重新检查.
 
 服务启动成功后清理本次快照和下载临时文件. 清理失败时仅重试剩余文件. "设置" 页显示当前版本, 更新中断并恢复原版本后可重新检查更新. 在 "日志" 页查看恢复结果, 也可以通过 SSH 执行 `logread -e capybara`.
 
@@ -311,9 +330,9 @@ Vite 会在终端显示开发地址, 默认是 [127.0.0.1:5173](http://127.0.0.1
 
 ### 发布版本
 
-在 `mebtte/capybara` 仓库为包含源码和[发布工作流](.github/workflows/release.yml)的提交新建 `x.y.z` 格式的标签, 例如 `1.2.3`. 三段均为十进制数字. GitHub Actions 先审计前端锁文件中的生产和开发依赖. 出现 `critical` 级别的告警或审计失败时, 发布流程会停止. 审计通过后执行 `make test build`, 成功后创建同名 GitHub Release, 自动生成发布说明并附上 `capybara-linux-arm64.tar.gz`. 压缩包名标明平台, 解压后的可执行文件统一为根目录下的 `capybara`. 构建时会核对文件名和解包后的程序内容.
+在 `mebtte/capybara` 仓库为包含源码和[发布工作流](.github/workflows/release.yml)的提交新建 `x.y.z` 格式的标签, 例如 `1.2.3`. 三段均为十进制数字. GitHub Actions 先审计前端锁文件中的生产和开发依赖. 出现 `critical` 级别的告警或审计失败时, 发布流程会停止. 审计通过后执行 `make test build`, 成功后创建同名 GitHub Release, 自动生成发布说明并附上 `capybara-linux-arm64.tar.gz`. 压缩包根目录只包含 `capybara`, 属主和组为 `root:root` (UID 和 GID 均为 0), 权限为 `0755`. 构建时会核对这些属性和解包后的程序内容.
 
-侧边栏展开时, "卡皮巴拉" 下方显示发布标签. 本地执行 Make 命令时使用当前提交上最高的 `x.y.z` 标签, 缺少匹配标签时显示 "开发版".
+侧边栏展开时, "卡皮巴拉" 下方显示发布标签. 本地执行 `make build` 时默认使用当前提交上最高的 `x.y.z` 标签, 缺少匹配标签时显示 "开发版". 执行 `make deploy-dev` 时始终构建并部署开发版, 包括当前提交带有发布标签的情况.
 
 ### 本地调试 WiFi
 
@@ -366,7 +385,7 @@ capybara config -session-ttl 72h
   - 综合编辑用 `update` 携带变更字段, 其中 `access` 包含原权限快照. 例如从单频扩为双频时, `expectedRadios` 为 `["radio0"]`, `update.radios` 为 `["radio0","radio1"]`. 无线密码通过标准输入传给配置脚本.
 - `PUT /api/session/wifi-radio` 修改共享无线网卡. 热点和网卡写入返回 HTTP 424 时, 服务将自动重试待恢复的编辑. HTTP 409 带有 `X-Capybara-WiFi-Recovered: 1` 表示上次编辑已恢复, 本次操作需重新读取配置并确认后提交.
 - `/api/session/settings` 使用 GET 查询实际端口和启动参数覆盖状态, PUT 提交 `port` 和原端口 `expectedPort`. `/api/session/logs` 使用 PUT 提交 `debug` 和 `expectedDebugUntil`, 后者取自 GET 返回的 `debugUntil` (关闭时为 `null`). 两个接口均用 HTTP 412 提示配置已变化.
-- `/api/session/update` 使用 GET 读取本机更新状态, POST 按顺序执行 `check`, `download` 和 `restart`. 下载和重启需携带已检查的版本号.
+- `/api/session/update` 使用 GET 读取本机更新状态. 开发版返回空的 `current` 和 `supported: false`, 三种更新操作均返回 HTTP 422. 正式版通过 POST 按顺序执行 `check`, `download` 和 `restart`. 下载和重启需携带已检查的版本号.
 - `internal/openwrt` 通过系统的 cron 管理定时重启, 立即重启使用 `ubus call system reboot`. 设备限速由 fw4 和接口事件应用.
 - `deploy/capybara.init` 让 procd 以 root 运行 `/usr/bin/capybara`, 日志接入 logread. `deploy/install.sh` 的目标固定为本机 UTM 的 SSH 端口.
 
