@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 )
 
 const pendingSuffix = ".pending"
@@ -14,23 +13,13 @@ const pendingSuffix = ".pending"
 // CreateTemp 生成十进制后缀. 同时识别上一版交接给新版的候选文件.
 var candidateName = regexp.MustCompile("^" + regexp.QuoteMeta(stagingPrefix) + "(v1-)?[0-9]{1,10}$").MatchString
 
-func ownedFile(path string, mode os.FileMode) bool {
-	info, err := os.Lstat(path)
-	if err != nil || info.Mode() != mode {
-		return false
-	}
-	stat := info.Sys().(*syscall.Stat_t)
-	return stat.Nlink == 1 && stat.Uid == uint32(os.Geteuid())
-}
-
 func absent(path string) bool {
 	_, err := os.Lstat(path)
 	return os.IsNotExist(err)
 }
 
 type Recovery struct {
-	pending           []*Trial
-	downloads         []string
+	pending           []cleanupPair
 	Resumed, Reverted bool
 }
 
@@ -64,23 +53,21 @@ func recoverAt(database, target string) (*Recovery, error) {
 			continue
 		}
 		paired[name] = true
-		t := trial(filepath.Join(filepath.Dir(target), name), target, database)
-		if pending {
-			t.snapshot += pendingSuffix
-		}
-		if !ownedFile(t.snapshot, 0600) {
+		marker := trackFile(filepath.Join(filepath.Dir(database), entry.Name()), 0600)
+		if marker.info == nil {
 			continue
 		}
+		path := filepath.Join(filepath.Dir(target), name)
+		candidate := trackFile(path, 0755)
 		switch {
-		case ownedFile(t.executable, 0755):
+		case candidate.info != nil:
 			r.Reverted = true
-		case pending && absent(t.executable):
+		case pending && absent(path):
 			r.Resumed = true
-			t.executable = ""
 		default:
 			continue
 		}
-		r.pending = append(r.pending, t)
+		r.pending = append(r.pending, cleanupPair{marker: marker, candidate: candidate})
 	}
 	// 下载或生成快照时也可能断电. 仅回收新版预留名称、权限和属主匹配的临时文件.
 	entries, err = os.ReadDir(filepath.Dir(target))
@@ -90,27 +77,13 @@ func recoverAt(database, target string) (*Recovery, error) {
 	for _, entry := range entries {
 		name := entry.Name()
 		if !paired[name] && strings.HasPrefix(name, downloadPrefix) && candidateName(name) {
-			r.downloads = append(r.downloads, filepath.Join(filepath.Dir(target), name))
+			file := trackFile(filepath.Join(filepath.Dir(target), name), 0600, 0755)
+			if file.info != nil {
+				r.pending = append(r.pending, cleanupPair{candidate: file})
+			}
 		}
 	}
 	return r, nil
-}
-
-// 先移除进度标记并同步目录, 再删除未启用的候选程序. 中途再次断电仍能区分新旧版本.
-func (t *Trial) cleanup() error {
-	if !ownedFile(t.snapshot, 0600) && !absent(t.snapshot) {
-		return errInstall
-	}
-	if err := discard(t.snapshot); err != nil {
-		return err
-	}
-	if err := syncParent(t.snapshot); err != nil {
-		return err
-	}
-	if t.executable != "" {
-		return discardDownload(t.executable)
-	}
-	return nil
 }
 
 func discard(path string) error {
@@ -120,14 +93,7 @@ func discard(path string) error {
 	return nil
 }
 
-func discardDownload(path string) error {
-	if ownedFile(path, 0755) || ownedFile(path, 0600) {
-		return discard(path)
-	}
-	return nil
-}
-
-// 仅在持有实例锁且当前程序提交数据库成功后清理, 清理异常保留到下次启动重试.
+// 持有实例锁并提交数据库后串行调用. 每轮只保留失败项, 临时故障优先于人工冲突.
 func (r *Recovery) Finish(t *Trial) error {
 	if t != nil {
 		return t.cleanup()
@@ -135,15 +101,17 @@ func (r *Recovery) Finish(t *Trial) error {
 	if r == nil {
 		return nil
 	}
-	var err error
-	for _, tx := range r.pending {
-		err = errors.Join(err, tx.cleanup())
+	var result error
+	left := r.pending[:0]
+	for _, item := range r.pending {
+		if err := item.cleanup(); err != nil {
+			left = append(left, item)
+			if result == nil || errors.Is(result, ErrCleanupConflict) {
+				result = err
+			}
+		}
 	}
-	if err != nil {
-		return err
-	}
-	for _, path := range r.downloads {
-		err = errors.Join(err, discardDownload(path))
-	}
-	return err
+	clear(r.pending[len(left):])
+	r.pending = left
+	return result
 }

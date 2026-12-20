@@ -17,6 +17,7 @@ type Trial struct {
 	executable string
 	target     string
 	snapshot   string
+	cleanupPair
 }
 
 func trial(staged, target, database string) *Trial {
@@ -89,13 +90,16 @@ func (t *Trial) mark() error {
 		return err
 	}
 	pending := t.snapshot + pendingSuffix
-	if !ownedFile(t.snapshot, 0600) || !absent(pending) {
+	marker := trackFile(t.snapshot, 0600)
+	if marker.info == nil || !absent(pending) {
 		return errInstall
 	}
 	if err := os.Rename(t.snapshot, pending); err != nil {
 		return err
 	}
 	t.snapshot = pending
+	marker.path = pending
+	t.cleanupPair = cleanupPair{marker: marker, candidate: trackFile(t.executable, 0755)}
 	return syncParent(t.snapshot)
 }
 
@@ -109,6 +113,7 @@ func (t *Trial) Activate() error {
 		return err
 	}
 	t.executable = ""
+	t.candidate = cleanupFile{}
 	return syncParent(t.target)
 }
 
