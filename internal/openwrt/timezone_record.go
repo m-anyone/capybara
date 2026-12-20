@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 )
 
@@ -32,23 +31,19 @@ func (c *Client) saveTimezoneRecord(r timezoneRecord) error {
 }
 
 func (c *Client) timezoneRecord() (*timezoneRecord, error) {
-	f, err := openConfigFile(c.timezoneRecoveryPath, true)
+	var r timezoneRecord
+	_, err := readManagedFile(c.timezoneRecoveryPath, recoverPrivateRecord, maxTimezoneRecord, func(raw []byte) bool {
+		if json.Unmarshal(raw, &r) != nil || r.Change == nil && !r.Running {
+			return false
+		}
+		want, err := json.Marshal(r)
+		return err == nil && bytes.Equal(raw, want)
+	})
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
-	}
-	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, maxTimezoneRecord+1))
-	var r timezoneRecord
-	if err != nil || len(raw) > maxTimezoneRecord || json.Unmarshal(raw, &r) != nil {
-		return nil, errResponse
-	}
-	// 严格检查字段、格式和权限后才允许恢复操作.
-	want, err := json.Marshal(r)
-	if err != nil || !bytes.Equal(raw, want) || (r.Change == nil && !r.Running) {
-		return nil, errResponse
 	}
 	return &r, nil
 }

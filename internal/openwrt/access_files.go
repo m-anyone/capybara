@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"syscall"
 )
 
 type accessChanges struct {
@@ -16,19 +15,13 @@ type accessChanges struct {
 
 func (a accessChanges) read(name string) (string, error) {
 	path := filepath.Join(a.root, name)
-	fi, err := os.Lstat(path)
-	if err != nil {
-		return "", err
-	}
-	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0022 != 0 || fi.Size() > 128<<10 ||
-		fi.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) || fi.Sys().(*syscall.Stat_t).Nlink != 1 {
+	buf, err := readManagedFile(path, recoverAsset, 128<<10, func(data []byte) bool {
+		return ValidAccessAsset(name, data)
+	})
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", ErrManagementAccess
 	}
-	buf, err := os.ReadFile(path)
-	if err != nil || !ValidAccessAsset(name, buf) {
-		return "", ErrManagementAccess
-	}
-	return string(buf), nil
+	return string(buf), err
 }
 
 // 用户更换监听端口时, 只替换格式完整且仍是旧版本的端口文件.

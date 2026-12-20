@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -122,27 +121,21 @@ func (c *Client) saveWiFiJournal(j wifiJournal) error {
 	} else if !reflect.DeepEqual(saved, j) {
 		return ErrWiFiConflict
 	}
-	return syncConfigDir(dir)
+	return nil
 }
 
 func readWiFiJournal(path string) (wifiJournal, error) {
 	var j wifiJournal
-	f, err := openConfigFile(path, true)
+	_, err := readManagedFile(path, recoverPrivateRecord, 1024, func(data []byte) bool {
+		if json.Unmarshal(data, &j) != nil || !j.valid() || filepath.Base(path) != j.Name+".json" {
+			return false
+		}
+		// 逐字节核对本程序生成的格式, 识别缺失字段、重复键和外部编辑.
+		want, err := j.encode()
+		return err == nil && bytes.Equal(data, want)
+	})
 	if err != nil {
-		return j, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 1024))
-	if err != nil {
-		return j, err
-	}
-	if json.Unmarshal(data, &j) != nil || !j.valid() || filepath.Base(path) != j.Name+".json" {
-		return wifiJournal{}, os.ErrInvalid
-	}
-	// 逐字节核对本程序生成的格式, 识别缺失字段、重复键和外部编辑.
-	want, err := j.encode()
-	if err != nil || !bytes.Equal(data, want) {
-		return wifiJournal{}, os.ErrInvalid
+		return wifiJournal{}, err
 	}
 	return j, nil
 }

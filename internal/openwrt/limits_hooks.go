@@ -42,7 +42,7 @@ func (c *Client) setLimitRegistration(ctx context.Context, enable bool) error {
 func (c *Client) clearLimitAssets(names []string) error {
 	for _, name := range names {
 		path := filepath.Join(c.limitRoot, name)
-		if !trustedLimitFile(path, name) {
+		if err := checkLimitAsset(path, name, recoverAsset); err != nil {
 			if _, err := os.Lstat(path); err != nil && !os.IsNotExist(err) {
 				return ErrLimitPending
 			}
@@ -73,12 +73,15 @@ func (c *Client) ensureLimitHooks(ctx context.Context) (func() error, error) {
 	}
 	for _, asset := range []struct{ name, content string }{{LimitKeepPath, limitKeep}, {LimitHookPath, limitHook}} {
 		path := filepath.Join(c.limitRoot, asset.name)
-		if err := installManagedFile(path, asset.content); err == nil {
+		err := installManagedFile(path, asset.content)
+		switch {
+		case err == nil:
 			added = append(added, asset.name)
-		} else if !errors.Is(err, os.ErrExist) || !trustedLimitFile(path, asset.name) {
+		case errors.Is(err, errManagedSync):
+			return fail(ErrLimitPending)
+		case !errors.Is(err, os.ErrExist) || checkLimitAsset(path, asset.name, recoverAsset) != nil:
 			return fail(ErrLimitUnavailable)
-		}
-		if syncConfigDir(filepath.Dir(path)) != nil {
+		case syncConfigDir(filepath.Dir(path)) != nil:
 			return fail(ErrLimitPending)
 		}
 	}

@@ -74,13 +74,12 @@ func (c *Client) lockLimitEvents(ctx context.Context) (*os.File, error) {
 }
 
 func trustedLimitFile(path, name string) bool {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0022 != 0 ||
-		info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) || info.Size() > maxResponse {
-		return false
-	}
-	data, err := os.ReadFile(path)
-	return err == nil && ValidLimitAsset(name, data)
+	return checkLimitAsset(path, name, inspectAsset) == nil
+}
+
+func checkLimitAsset(path, name string, mode managedRead) error {
+	_, err := readManagedFile(path, mode, maxResponse, func(data []byte) bool { return ValidLimitAsset(name, data) })
+	return err
 }
 
 func (c *Client) hasLimitHooks() bool {

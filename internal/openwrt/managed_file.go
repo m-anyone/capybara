@@ -4,7 +4,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"capybara/internal/atomicfile"
 )
+
+var errManagedSync = errors.New("openwrt: managed file published, directory sync pending")
 
 func installManagedFile(path, content string) error {
 	dir := filepath.Dir(path)
@@ -20,15 +24,27 @@ func installManagedFile(path, content string) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
 	if _, err = f.WriteString(content); err == nil {
 		err = f.Sync()
 	}
-	if closeErr := f.Close(); err != nil {
-		return err
-	} else if closeErr != nil {
-		return closeErr
+	info, statErr := f.Stat()
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
 	}
-	// 以同目录硬链接原子发布, 保留并发创建的同名文件.
-	return os.Link(f.Name(), path)
+	// 发布或清理前确认临时路径仍指向刚写入的私有文件.
+	if statErr != nil || info.Mode() != 0600 || !sameManagedFile(f.Name(), info, 1) {
+		return os.ErrPermission
+	}
+	// 独占改名在一次操作中切换临时名和正式名. 中断前后文件都只有一个链接.
+	if err == nil {
+		err = atomicfile.RenameNew(f.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+		return err
+	}
+	if err := syncConfigDir(dir); err != nil {
+		return errors.Join(errManagedSync, err)
+	}
+	return nil
 }
