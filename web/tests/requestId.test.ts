@@ -19,7 +19,7 @@ test("同一错误保留业务文案和状态, 从对应响应附加请求编号
     return true;
   });
   mock.mock.mockImplementation(() => new Response("internal", { status: 500, headers }));
-  await assert.rejects(importConfig(new Blob(["{}"])), /部分配置回滚失败.*a7be812304cd5f69/);
+  await assert.rejects(importConfig(new Blob(["{}"]), "b".repeat(32)), /部分配置回滚失败.*a7be812304cd5f69/);
   mock.mock.mockImplementation(() => new Response(null, { status: 401, headers }));
   await assert.rejects(login("secret"), /密码错误.*a7be812304cd5f69/);
   assert.equal(await loadWiFi(), null);

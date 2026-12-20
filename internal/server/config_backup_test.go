@@ -67,8 +67,12 @@ func TestConfigBackupLifecycle(t *testing.T) {
 		Hostname: "Office-Router", Timezone: "Asia/Shanghai", Hosts: 1, DeviceNotes: 1, SessionTTLSeconds: 3600, MaxSessions: 3,
 		RebootPlan: store.RebootPlan{Enabled: false, Time: "04:00", Days: []int{1, 7}},
 	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want.Revision = got.Revision
 	if w.Code != 200 || w.Header().Get("Content-Type") != "application/json" ||
-		json.Unmarshal(w.Body.Bytes(), &got) != nil || !reflect.DeepEqual(got, want) ||
+		!openwrt.ValidRevision(got.Revision) || !reflect.DeepEqual(got, want) ||
 		r.writes != 0 || !reflect.DeepEqual(export(), before) {
 		t.Fatalf("preview: %d, %+v", w.Code, got)
 	}
@@ -84,7 +88,7 @@ func TestConfigBackupLifecycle(t *testing.T) {
 	// 旧版备份沿用当前端口. 首次导入更新四个系统设置, 重复导入跳过已生效的变更.
 	next.App.Port = before.App.Port
 	for range 2 {
-		w = configRequest(h, c, "PUT", body, nil)
+		w = confirmedImport(t, h, c, body)
 		if w.Code != 204 || w.Body.Len() != 0 || r.writes != 4 || !reflect.DeepEqual(export(), next) {
 			t.Fatalf("import: %d, writes=%d", w.Code, r.writes)
 		}
@@ -137,14 +141,14 @@ func TestConfigBackupErrors(t *testing.T) {
 		{"PUT", "", nil, 400},
 		{"POST", backupV1 + "{}", nil, 400},
 		{"PUT", strings.Repeat(" ", maxBackupBytes+1), nil, 413},
-		{"PUT", strings.Replace(backupV1, "Asia/Shanghai", "Asia/Tokyo", 1), nil, 422},
+		{"PUT", strings.Replace(backupV1, "Asia/Shanghai", "Asia/Tokyo", 1), withPreview(strings.Repeat("a", 32)), 422},
 	} {
 		if w := configRequest(h, c, tc.method, tc.body, tc.edit); w.Code != tc.want || r.writes != 0 {
 			t.Fatalf("%s: %d, want %d, writes=%d", tc.method, w.Code, tc.want, r.writes)
 		}
 	}
 	r.writeErr = openwrt.ErrHostConflict
-	if w := configRequest(h, c, "PUT", backupV1, nil); w.Code != 409 || r.writes != 1 {
+	if w := confirmedImport(t, h, c, backupV1); w.Code != 409 || r.writes != 1 {
 		t.Fatalf("DNS conflict: %d, writes=%d", w.Code, r.writes)
 	}
 	r.zoneErr = errors.New("unavailable")
@@ -184,7 +188,7 @@ func TestConfigBackupRollback(t *testing.T) {
 		h := newHandler(t, r).(*api)
 		h.router = &failingZoneRouter{r, tc.failRollback}
 		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
-		w := configRequest(h, c, "PUT", backupV1, nil)
+		w := confirmedImport(t, h, c, backupV1)
 		// 设备名回滚失败时仍应恢复主机记录, SQLite 维持导入前的配置.
 		app, err := h.db.ExportConfig(t.Context())
 		if w.Code != tc.status || r.hostname != tc.live || r.hostnameState().Configured != tc.saved || r.zone != "UTC" ||

@@ -5,6 +5,7 @@ import { message, SessionError } from "../src/api/session.ts";
 
 const endpoint = "/api/session/config";
 const preview: ConfigPreview = {
+  revision: "a".repeat(32),
   hostname: "router-1", timezone: "Asia/Shanghai", hosts: 2, deviceNotes: 3,
   sessionTTLSeconds: 259200, maxSessions: 8, rebootPlan: { enabled: true, days: [1, 7], time: "03:30" },
 };
@@ -55,16 +56,21 @@ test("预检和导入提交同一个原始文件, 导入使用 120 秒超时, �
     const headers = new Headers(init.headers);
     assert.equal(headers.get("X-Capybara-Request"), "1");
     assert.equal(headers.get("Content-Type"), "application/json");
-    if (init.method === "POST") return Response.json(preview);
+    if (init.method === "POST") {
+      assert.equal(headers.has("X-Capybara-Preview"), false);
+      return Response.json(preview);
+    }
+    assert.equal(headers.get("X-Capybara-Preview"), preview.revision);
     assert.equal(init.method, "PUT");
     return new Response(null, { status: 204 });
   });
   assert.deepEqual(await previewConfig(file), preview);
-  assert.equal(await importConfig(file), true);
+  assert.equal(await importConfig(file, preview.revision), true);
+  await assert.rejects(importConfig(file, ""), SessionError);
   assert.equal(api.mock.callCount(), 2);
   assert.deepEqual(timeout.mock.calls.at(-1)?.arguments, [120_000]);
   api.mock.mockImplementation(() => Response.json(preview));
-  await assert.rejects(importConfig(file), SessionError);
+  await assert.rejects(importConfig(file, preview.revision), SessionError);
 });
 
 test("旧备份保留当前端口, 新备份预览端口并根据实际导入结果切换", async t => {
@@ -76,8 +82,8 @@ test("旧备份保留当前端口, 新备份预览端口并根据实际导入结
   }
   for (const port of ["9090", "65536", "0", "9090, 80", "http://example.com/"]) {
     api.mock.mockImplementation(() => new Response(null, { status: 204, headers: { "X-Capybara-Port": port } }));
-    if (port === "9090") assert.equal(await importConfig(file), 9090);
-    else await assert.rejects(importConfig(file), SessionError);
+    if (port === "9090") assert.equal(await importConfig(file, preview.revision), 9090);
+    else await assert.rejects(importConfig(file, preview.revision), SessionError);
   }
 });
 
@@ -88,7 +94,7 @@ test("预检和导入都原样发送含重复键和异常编码的 Blob, 由服�
     return new Response(null, { status: 400 });
   });
   await assert.rejects(previewConfig(raw), /配置文件内容无效/);
-  await assert.rejects(importConfig(raw), /配置文件内容无效/);
+  await assert.rejects(importConfig(raw, preview.revision), /配置文件内容无效/);
   assert.equal(api.mock.callCount(), 2);
 });
 
@@ -98,8 +104,8 @@ test("预检和导入接受 4 MiB, 超过上限在发送前拦截", async t => {
   const api = t.mock.method(globalThis, "fetch", async () => Response.json(preview));
   assert.deepEqual(await previewConfig(limit), preview);
   api.mock.mockImplementation(() => new Response(null, { status: 204 }));
-  assert.equal(await importConfig(limit), true);
-  for (const call of [previewConfig, importConfig]) {
+  assert.equal(await importConfig(limit, preview.revision), true);
+  for (const call of [previewConfig, (data: Blob) => importConfig(data, preview.revision)]) {
     await assert.rejects(call(oversized), err => err instanceof SessionError && err.status === 413);
   }
   assert.equal(api.mock.callCount(), 2);
@@ -112,7 +118,7 @@ test("预检摘要校验路由器名称, 时区, 记录数量, 会话配置和�
   api.mock.mockImplementation(() => Response.json(minimum));
   assert.deepEqual(await previewConfig(file), minimum);
   for (const fields of [
-    { hostname: null }, { hostname: "bad name" }, { timezone: "" }, { timezone: "UTC\n" },
+    { revision: undefined }, { revision: "invalid" }, { hostname: null }, { hostname: "bad name" }, { timezone: "" }, { timezone: "UTC\n" },
     { hosts: 257 }, { hosts: -1 }, { deviceNotes: 0.5 }, { deviceNotes: "2" },
     { sessionTTLSeconds: 59 }, { sessionTTLSeconds: 259201 }, { maxSessions: 0 }, { maxSessions: 1025 },
     { rebootPlan: null }, { rebootPlan: { ...preview.rebootPlan, days: [1, 1] } },
@@ -126,13 +132,13 @@ test("配置迁移处理会话过期, 导入失败使用本地提示并保留状
   const api = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 401 }));
   assert.equal(await exportConfig(), null);
   assert.equal(await previewConfig(file), null);
-  assert.equal(await importConfig(file), null);
+  assert.equal(await importConfig(file, preview.revision), null);
   for (const [status, expected] of [
-    [400, /版本/], [409, /同名 DNS/], [412, /冲突.*日志/], [413, /4 MiB/], [422, /时区/], [423, /端口/],
+    [400, /版本/], [409, /同名 DNS/], [412, /配置已变化.*重新预览/], [413, /4 MiB/], [422, /时区/], [423, /端口/],
     [500, /部分配置回滚失败.*重试恢复/], [503, /暂时无法执行/],
   ] as const) {
     api.mock.mockImplementation(() => new Response("internal detail", { status }));
-    await assert.rejects(importConfig(file), err => {
+    await assert.rejects(importConfig(file, preview.revision), err => {
       assert.ok(err instanceof SessionError);
       assert.equal(err.status, status);
       assert.match(message(err), expected);

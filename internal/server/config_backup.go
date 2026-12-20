@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -13,7 +14,10 @@ import (
 	"capybara/internal/store"
 )
 
+const previewHeader = "X-Capybara-Preview"
+
 type configPreview struct {
+	Revision          string           `json:"revision"`
 	Hostname          string           `json:"hostname"`
 	Timezone          string           `json:"timezone"`
 	Hosts             int              `json:"hosts"`
@@ -60,6 +64,15 @@ func (a *api) snapshot(ctx context.Context, zone string) (configSnapshot, error)
 	}, nil
 }
 
+// 预览只绑定这次导入会替换的配置和文件内容. 运行名称与时区规则也可能由 LuCI 单独修改.
+// 旧备份保留目标端口, 因此预览后仅改变端口仍能继续导入.
+func (current configSnapshot) previewRevision(data []byte, zoneRevision string, replacePort bool) string {
+	if !replacePort {
+		current.App.Port = 0
+	}
+	return openwrt.Revision([]any{current.backupConfig, current.names, zoneRevision, sha256.Sum256(data)})
+}
+
 func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) {
 	ctx := r.Context()
 	var next backupConfig
@@ -73,6 +86,10 @@ func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) 
 	}
 	// 重试导入时先处理上次暂时无法回滚的步骤, 再重新读取快照.
 	if r.Method == http.MethodPut {
+		if values := r.Header.Values(previewHeader); len(values) != 1 || !openwrt.ValidRevision(values[0]) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		// 同一次请求可能包含上次恢复, 新的导入和失败后的回滚.
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(95 * time.Second))
 		if a.recoverConfigImport(ctx) != nil {
@@ -87,14 +104,6 @@ func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) 
 	}
 	if r.Method != http.MethodGet && next.Timezone != zones.Current && !slices.Contains(zones.Zones, next.Timezone) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
-		return
-	}
-	if r.Method == http.MethodPost {
-		preview(w, configPreview{
-			Hostname: next.Hostname, Timezone: next.Timezone, Hosts: len(next.Hosts), DeviceNotes: len(next.App.DeviceNotes),
-			SessionTTLSeconds: next.App.SessionTTLSeconds, MaxSessions: next.App.MaxSessions, RebootPlan: next.App.RebootPlan,
-			Port: next.App.Port,
-		})
 		return
 	}
 	current, err := a.snapshot(ctx, zones.Current)
@@ -117,6 +126,21 @@ func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) 
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Content-Disposition", `attachment; filename="capybara.json"`)
 		_, _ = w.Write(data)
+		return
+	}
+
+	// 预览和导入分别持有配置独占锁. 两次请求之间的编辑在恢复完成后重新核对.
+	revision := current.previewRevision(data, zones.Revision, next.App.Port != 0)
+	if r.Method == http.MethodPost {
+		preview(w, configPreview{
+			Revision: revision, Hostname: next.Hostname, Timezone: next.Timezone, Hosts: len(next.Hosts), DeviceNotes: len(next.App.DeviceNotes),
+			SessionTTLSeconds: next.App.SessionTTLSeconds, MaxSessions: next.App.MaxSessions, RebootPlan: next.App.RebootPlan,
+			Port: next.App.Port,
+		})
+		return
+	}
+	if revision != r.Header.Get(previewHeader) {
+		w.WriteHeader(http.StatusPreconditionFailed)
 		return
 	}
 

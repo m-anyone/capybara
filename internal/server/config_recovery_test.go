@@ -99,7 +99,7 @@ func TestImportRecoveryRetriesBeforeNextImport(t *testing.T) {
 		t.Fatalf("recovery stopped early: row=%v, err=%v", row != nil, err)
 	}
 	c := request(a, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
-	if w := configRequest(a, c, "PUT", backupV1, nil); w.Code != 500 {
+	if w := configRequest(a, c, "PUT", backupV1, withPreview(strings.Repeat("a", 32))); w.Code != 500 {
 		t.Fatalf("replaced unresolved import: %d", w.Code)
 	}
 	// 管理员对已恢复的设备名和计划做出与导入目标相同的修改. 重试只处理时区.
@@ -109,7 +109,7 @@ func TestImportRecoveryRetriesBeforeNextImport(t *testing.T) {
 	if err := a.recoverConfigImport(ctx); err != nil || r.zone != before.Timezone || !r.plan.Enabled || r.hostname != "Office-Router" {
 		t.Fatalf("retry: %+v, %v", r, err)
 	}
-	if w := configRequest(a, c, "PUT", backupV1, nil); w.Code != 204 {
+	if w := confirmedImport(t, a, c, backupV1); w.Code != 204 {
 		t.Fatalf("new import after retry: %d", w.Code)
 	}
 	if row, err := a.db.PendingConfigImport(ctx); err != nil || row != nil {
@@ -132,7 +132,7 @@ func TestImportFinalCommitFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := request(a, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
-	w := configRequest(a, c, "PUT", backupV1, nil)
+	w := confirmedImport(t, a, c, backupV1)
 	if w.Code != 503 || r.writes != 8 || len(r.hosts) != 0 || r.zone != "UTC" ||
 		r.hostname != "before" || !r.plan.Equal(store.DefaultRebootPlan()) {
 		t.Fatalf("failed final commit: %d, router=%+v", w.Code, r)

@@ -1,6 +1,6 @@
 import { Button, Modal, Spinner } from "@heroui/react";
 import { useState } from "react";
-import { importConfig, type ConfigPreview } from "../api/config";
+import { importConfig, previewConfig, type ConfigPreview } from "../api/config";
 import { message, SessionError } from "../api/session";
 import { weekdays } from "../reboot/plan";
 import { PortResult } from "./PortResult";
@@ -39,12 +39,29 @@ function Summary({ summary }: Pick<Selection, "summary">) {
   );
 }
 
-export function ImportDialog({ selection: { file, summary }, onClose, onChange }: Props) {
-  const [phase, setPhase] = useState<"ready" | "saving" | "done" | "check">("ready");
+export function ImportDialog({ selection: { file, summary: initial }, onClose, onChange }: Props) {
+  const [summary, setSummary] = useState(initial);
+  const [phase, setPhase] = useState<"ready" | "saving" | "done" | "check" | "stale" | "preview">("ready");
   const [error, setError] = useState("");
   const [port, setPort] = useState<number>();
-  const saving = phase === "saving";
+  const saving = phase === "saving" || phase === "preview";
   const finished = phase === "done" || phase === "check";
+
+  // 冲突后只允许重新预览同一文件. 重新确认时使用新版本, 失败时保持旧提交失效.
+  async function reload() {
+    if (phase !== "stale") return;
+    setPhase("preview");
+    setError("");
+    try {
+      const current = await previewConfig(file);
+      if (!current) return onChange(null);
+      setSummary(current);
+      setPhase("ready");
+    } catch (cause) {
+      setError(message(cause));
+      setPhase("stale");
+    }
+  }
 
   async function apply() {
     if (phase !== "ready") return;
@@ -52,7 +69,7 @@ export function ImportDialog({ selection: { file, summary }, onClose, onChange }
     setError("");
     try {
       // 确认后才提交同一份已预览的文件. 结果不确定时先检查设备, 避免重复覆盖.
-      const ok = await importConfig(file);
+      const ok = await importConfig(file, summary.revision);
       if (!ok) return onChange(null);
       if (typeof ok === "number") setPort(ok);
       setPhase("done");
@@ -64,6 +81,7 @@ export function ImportDialog({ selection: { file, summary }, onClose, onChange }
         return;
       }
       setError(known ? message(cause) : "连接已中断, 请检查路由器的配置和管理地址.");
+      if (known && cause.status === 412) return setPhase("stale");
       setPhase(known && cause.status !== 500 ? "ready" : "check");
     }
   }
@@ -85,15 +103,19 @@ export function ImportDialog({ selection: { file, summary }, onClose, onChange }
                   {summary.port && " 运行端口变更后请使用新端口访问."}</p>
               </>
             )}
-            {error && <p className="text-sm text-danger">{error}</p>}
+            {error && <p role="alert" className="text-sm text-danger">{error}</p>}
           </Modal.Body>
           <Modal.Footer>
             {finished ? <Button onPress={() => location.reload()}>{port ? "刷新原页面" : "完成"}</Button> : (
               <>
                 <Button variant="secondary" isDisabled={saving} onPress={onClose}>取消</Button>
-                <Button isPending={saving} onPress={apply}>
-                  {saving && <Spinner size="sm" color="current" />}确认导入
-                </Button>
+                {phase === "stale" || phase === "preview" ? (
+                  <Button isPending={saving} onPress={reload}>重新预览</Button>
+                ) : (
+                  <Button isPending={saving} onPress={apply}>
+                    {saving && <Spinner size="sm" color="current" />}确认导入
+                  </Button>
+                )}
               </>
             )}
           </Modal.Footer>

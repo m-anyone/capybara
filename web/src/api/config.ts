@@ -1,8 +1,10 @@
 import { validPlan, type RebootPlan } from "./reboot.ts";
+import { isRevision } from "./revision.ts";
 import { validPort } from "./settings.ts";
 import { readJSON, request, responseError, SessionError, validHostname } from "./session.ts";
 
 export interface ConfigPreview {
+  revision: string;
   port?: number;
   hostname: string;
   timezone: string;
@@ -15,11 +17,11 @@ export interface ConfigPreview {
 
 const maxBytes = 4 * 1024 * 1024;
 
-async function transfer(method: "GET" | "POST" | "PUT", file?: Blob): Promise<Response | null> {
+async function transfer(method: "GET" | "POST" | "PUT", file?: Blob, revision?: string): Promise<Response | null> {
   if (file && file.size > maxBytes) throw new SessionError(413, "config");
   // 切换管理端口时给防火墙重载和失败恢复留出时间.
   const signal = method === "PUT" ? AbortSignal.timeout(120_000) : undefined;
-  const response = await request("/api/session/config", method, file, signal);
+  const response = await request("/api/session/config", method, file, signal, revision);
   if (response.status === 401) return null;
   if (response.status !== (method === "PUT" ? 204 : 200)) {
     throw responseError(response, method === "PUT" ? "importConfig" : "config");
@@ -40,7 +42,7 @@ export async function exportConfig(): Promise<Blob | null> {
 }
 
 function validPreview(data: ConfigPreview): boolean {
-  return typeof data?.hostname === "string" && validHostname(data.hostname)
+  return isRevision(data?.revision) && typeof data.hostname === "string" && validHostname(data.hostname)
     && (data.port === undefined || validPort(data.port))
     && typeof data.timezone === "string" && data.timezone.length <= 128
     && /^[A-Za-z0-9_+-]+(?:[ /][A-Za-z0-9_+-]+)*$/.test(data.timezone)
@@ -59,8 +61,9 @@ export async function previewConfig(file: Blob): Promise<ConfigPreview | null> {
   return data;
 }
 
-export async function importConfig(file: Blob): Promise<true | number | null> {
-  const response = await transfer("PUT", file);
+export async function importConfig(file: Blob, revision: string): Promise<true | number | null> {
+  if (!isRevision(revision)) throw new SessionError(400, "importConfig");
+  const response = await transfer("PUT", file, revision);
   if (!response) return null;
   // 预览仅展示备份内容, 实际切换以导入结果中的端口为准.
   const changed = response.headers.get("X-Capybara-Port");

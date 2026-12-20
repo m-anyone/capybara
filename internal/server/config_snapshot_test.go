@@ -116,7 +116,7 @@ func TestImportSnapshotStorage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			w = configRequest(h, c, "PUT", string(body), nil)
+			w = confirmedImport(t, h, c, string(body))
 			if w.Code != 204 || r.hostname != cfg.Hostname || r.writes != 1 {
 				t.Fatalf("import: %d, name=%s, writes=%d", w.Code, r.hostname, r.writes)
 			}

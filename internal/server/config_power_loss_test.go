@@ -119,7 +119,7 @@ func TestConfigImportPowerLoss(t *testing.T) {
 		}
 		body := strings.NewReplacer(`"enabled":false`, `"enabled":true`, "04:00", "03:00").Replace(backupV1)
 		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
-		t.Fatalf("expected interruption during import, got HTTP %d", configRequest(h, c, "PUT", body, nil).Code)
+		t.Fatalf("expected interruption during import, got HTTP %d", confirmedImport(t, h, c, body).Code)
 	}
 	for _, step := range []string{"hosts", "hostname", "timezone", "cron"} {
 		t.Run(step, func(t *testing.T) {

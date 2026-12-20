@@ -63,7 +63,7 @@ func TestManualSaveAfterImportCleanupFailure(t *testing.T) {
 				BEGIN SELECT RAISE(ABORT, 'cleanup failed'); END`); err != nil {
 				t.Fatal(err)
 			}
-			if w := configRequest(h, c, "PUT", string(data), nil); w.Code != 500 {
+			if w := confirmedImport(t, h, c, string(data)); w.Code != 500 {
 				t.Fatalf("import: %d", w.Code)
 			}
 			check(before, 2)

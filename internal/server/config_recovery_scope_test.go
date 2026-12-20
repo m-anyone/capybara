@@ -102,7 +102,7 @@ func TestManualRecoveryAfterTimezoneRetry(t *testing.T) {
 		defer h.WaitForSetup()
 		h.router = r
 		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
-		if w := configRequest(h, c, "PUT", backupV1, nil); w.Code != http.StatusInternalServerError {
+		if w := confirmedImport(t, h, c, backupV1); w.Code != http.StatusInternalServerError {
 			t.Fatal(w.Code)
 		}
 		time.Sleep(time.Minute)

@@ -93,7 +93,7 @@ func TestRestoreServicePort(t *testing.T) {
 	data := strings.Replace(backupV1, `"maxSessions"`, `"port":9090,"maxSessions"`, 1)
 	restore := func(want int, changed string) {
 		t.Helper()
-		w := configRequest(h, c, "PUT", data, nil)
+		w := confirmedImport(t, h, c, data)
 		if w.Code != want || w.Header().Get("X-Capybara-Port") != changed {
 			t.Fatalf("restore: %d %v", w.Code, w.Header())
 		}

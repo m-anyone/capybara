@@ -41,7 +41,7 @@ func TestConfigBackupHostname(t *testing.T) {
 			}
 			want := openwrt.HostnameState{Hostname: tc.target, Configured: tc.target}
 			for range 2 {
-				w = configRequest(h, c, "PUT", string(body), nil)
+				w = confirmedImport(t, h, c, string(body))
 				if w.Code != 204 || r.hostnameState() != want || r.writes != 1 {
 					t.Fatalf("import: %d, state=%+v, writes=%d", w.Code, r.hostnameState(), r.writes)
 				}

@@ -202,7 +202,7 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
   recoverConfig: { 503: "上次导入的这项配置仍待恢复, 请稍后重试" },
   importConfig: {
     ...configErrors,
-    412: "系统配置与导入前的快照有冲突, 请核对系统日志后重试",
+    412: "配置已变化, 请重新预览并确认导入",
     500: "部分配置回滚失败, 请检查系统配置和日志. 保存对应设置, 重新导入或服务启动时将重试恢复",
   },
 };
@@ -245,8 +245,12 @@ export async function request(
   body?: { password: string } | SystemSettings[keyof SystemSettings]
     | { mac: string; revision: string } | { mac: string; note: string; expectedNote: string } | DeviceLimitUpdate | Blob | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
   signal?: AbortSignal,
+  previewRevision?: string,
 ) {
   const headers = new Headers();
+  if (path === "/api/session/config" && method === "PUT" && previewRevision) {
+    headers.set("X-Capybara-Preview", previewRevision);
+  }
   if (method !== "GET") headers.set("X-Capybara-Request", "1");
   if (method === "POST" && path === "/api/session/traffic-reset") headers.set("X-Capybara-Confirm", "reset-device-traffic");
   if (body) headers.set("Content-Type", "application/json");
