@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"capybara/internal/openwrt"
@@ -72,20 +71,15 @@ func TestConfigPreviewConflict(t *testing.T) {
 func TestConfigPreviewPortScope(t *testing.T) {
 	h := newHandler(t, &fakeRouter{zone: "UTC"}).(*api)
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
-	legacy := previewRevision(t, h, c, backupV1)
-	withPort := strings.Replace(backupV1, `"maxSessions"`, `"port":9090,"maxSessions"`, 1)
-	id := previewRevision(t, h, c, withPort)
+	id := previewRevision(t, h, c, backupV1)
 	if err := h.db.SetPort(t.Context(), 8888); err != nil {
 		t.Fatal(err)
 	}
-	if w := configRequest(h, c, "PUT", withPort, withPreview(id)); w.Code != 412 {
+	if w := configRequest(h, c, "PUT", backupV1, withPreview(id)); w.Code != 412 {
 		t.Fatalf("stale port: HTTP %d", w.Code)
 	}
-	if w := configRequest(h, c, "PUT", backupV1, withPreview(legacy)); w.Code != 204 {
-		t.Fatalf("legacy backup: HTTP %d", w.Code)
-	}
 	if port, err := h.db.Port(t.Context()); err != nil || port != 8888 {
-		t.Fatalf("legacy port: %d, %v", port, err)
+		t.Fatalf("port after conflict: %d, %v", port, err)
 	}
 }
 

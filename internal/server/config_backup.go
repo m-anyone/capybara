@@ -23,8 +23,7 @@ type configPreview struct {
 	Hosts             int              `json:"hosts"`
 	DeviceNotes       int              `json:"deviceNotes"`
 	SessionTTLSeconds int64            `json:"sessionTTLSeconds"`
-	MaxSessions       int              `json:"maxSessions"`
-	Port              int              `json:"port,omitempty"`
+	Port              int              `json:"port"`
 	RebootPlan        store.RebootPlan `json:"rebootPlan"`
 }
 
@@ -49,7 +48,7 @@ func (a *api) snapshot(ctx context.Context, zone string) (configSnapshot, error)
 	if err != nil {
 		return configSnapshot{}, err
 	}
-	// 沿用 v1 文件格式, 将 OpenWrt 的实时计划写入原有字段.
+	// 备份以 OpenWrt 的实时计划为准.
 	app.RebootPlan, _, err = a.readRebootPlan(ctx)
 	if err != nil {
 		return configSnapshot{}, err
@@ -65,11 +64,7 @@ func (a *api) snapshot(ctx context.Context, zone string) (configSnapshot, error)
 }
 
 // 预览只绑定这次导入会替换的配置和文件内容. 运行名称与时区规则也可能由 LuCI 单独修改.
-// 旧备份保留目标端口, 因此预览后仅改变端口仍能继续导入.
-func (current configSnapshot) previewRevision(data []byte, zoneRevision string, replacePort bool) string {
-	if !replacePort {
-		current.App.Port = 0
-	}
+func (current configSnapshot) previewRevision(data []byte, zoneRevision string) string {
 	return openwrt.Revision([]any{current.backupConfig, current.names, zoneRevision, sha256.Sum256(data)})
 }
 
@@ -130,12 +125,11 @@ func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) 
 	}
 
 	// 预览和导入分别持有配置独占锁. 两次请求之间的编辑在恢复完成后重新核对.
-	revision := current.previewRevision(data, zones.Revision, next.App.Port != 0)
+	revision := current.previewRevision(data, zones.Revision)
 	if r.Method == http.MethodPost {
 		preview(w, configPreview{
 			Revision: revision, Hostname: next.Hostname, Timezone: next.Timezone, Hosts: len(next.Hosts), DeviceNotes: len(next.App.DeviceNotes),
-			SessionTTLSeconds: next.App.SessionTTLSeconds, MaxSessions: next.App.MaxSessions, RebootPlan: next.App.RebootPlan,
-			Port: next.App.Port,
+			SessionTTLSeconds: next.App.SessionTTLSeconds, RebootPlan: next.App.RebootPlan, Port: next.App.Port,
 		})
 		return
 	}
@@ -146,7 +140,7 @@ func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) 
 
 	// 显式 -listen 仅覆盖运行值. 导回相同的持久化设置时沿用该覆盖.
 	port := next.App.Port
-	if a.runtime.ChangePort == nil && port != 0 {
+	if a.runtime.ChangePort == nil {
 		if port != current.App.Port {
 			w.WriteHeader(http.StatusLocked)
 			return

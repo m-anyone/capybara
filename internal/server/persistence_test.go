@@ -63,7 +63,7 @@ func TestCustomTTLAndStorageFailure(t *testing.T) {
 	db := openDatabase(t, path)
 	h := New(&fakeRouter{}, fstest.MapFS{}, db)
 	// 运行中的服务在下次登录时采用新配置.
-	if err := db.SetSettings(t.Context(), store.Settings{SessionTTL: time.Hour, MaxSessions: 1}); err != nil {
+	if err := db.SetSettings(t.Context(), store.Settings{SessionTTL: time.Hour}); err != nil {
 		t.Fatal(err)
 	}
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]

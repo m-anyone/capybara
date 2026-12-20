@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-var ErrSessionLimit = errors.New("session limit reached")
-
 // Cookie 是随机密钥. 数据库中仅保存其摘要和与 root 凭据版本绑定的校验值.
 func accountTag(id string, version [32]byte) []byte {
 	mac := hmac.New(sha256.New, []byte(id))
@@ -19,7 +17,7 @@ func accountTag(id string, version [32]byte) []byte {
 	return mac.Sum(nil)
 }
 
-// 登录时才清理失效记录. 替换旧会话, 检查容量和插入新会话在同一事务内完成.
+// 登录时才清理失效记录. 替换旧会话和插入新会话在同一事务内完成.
 func (s *Store) Create(ctx context.Context, old string, version [32]byte) (string, time.Duration, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -35,14 +33,6 @@ func (s *Store) Create(ctx context.Context, old string, version [32]byte) (strin
 	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at<=? OR id_hash=?", now, previous[:]); err != nil {
 		return "", 0, err
 	}
-	var count int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM sessions").Scan(&count); err != nil {
-		return "", 0, err
-	}
-	if count >= cfg.MaxSessions {
-		return "", 0, ErrSessionLimit
-	}
-
 	id := rand.Text()
 	key := sha256.Sum256([]byte(id))
 	_, err = tx.ExecContext(ctx, "INSERT INTO sessions (id_hash, account_tag, created_at, expires_at) VALUES (?,?,?,?)",

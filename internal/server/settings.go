@@ -87,7 +87,7 @@ func (a *api) settings(w http.ResponseWriter, r *http.Request) {
 
 var errFixedPort = errors.New("listen address set by command line")
 
-// 导入旧备份沿用本机设置. 新端口在防火墙核验和配置事务均成功后才接收请求.
+// 指定 -listen 时用 0 表示保留固定监听地址. 新端口在防火墙核验和配置事务成功后接收请求.
 func (a *api) applyPort(ctx context.Context, w http.ResponseWriter, port int, save func(context.Context) error) error {
 	if port == 0 || port == a.runtime.Port() {
 		return save(ctx)

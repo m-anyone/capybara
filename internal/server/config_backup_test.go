@@ -60,23 +60,23 @@ func TestConfigBackupLifecycle(t *testing.T) {
 		t.Fatal("missing offline note or empty host list")
 	}
 
-	body := strings.NewReplacer("259200", "3600", `"maxSessions":64`, `"maxSessions":3`).Replace(backupV1)
+	body := strings.Replace(backupV1, "259200", "3600", 1)
 	w := configRequest(h, c, "POST", body, nil)
 	var got configPreview
 	want := configPreview{
-		Hostname: "Office-Router", Timezone: "Asia/Shanghai", Hosts: 1, DeviceNotes: 1, SessionTTLSeconds: 3600, MaxSessions: 3,
-		RebootPlan: store.RebootPlan{Enabled: false, Time: "04:00", Days: []int{1, 7}},
+		Hostname: "Office-Router", Timezone: "Asia/Shanghai", Hosts: 1, DeviceNotes: 1, SessionTTLSeconds: 3600,
+		Port: store.DefaultPort, RebootPlan: store.RebootPlan{Enabled: false, Time: "04:00", Days: []int{1, 7}},
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
 	want.Revision = got.Revision
 	if w.Code != 200 || w.Header().Get("Content-Type") != "application/json" ||
-		!openwrt.ValidRevision(got.Revision) || !reflect.DeepEqual(got, want) ||
+		!openwrt.ValidRevision(got.Revision) || !reflect.DeepEqual(got, want) || strings.Contains(w.Body.String(), `"maxSessions":`) ||
 		r.writes != 0 || !reflect.DeepEqual(export(), before) {
 		t.Fatalf("preview: %d, %+v", w.Code, got)
 	}
-	withPort := strings.Replace(body, `"maxSessions"`, `"port":9000,"maxSessions"`, 1)
+	withPort := strings.Replace(body, `"port":8080`, `"port":9000`, 1)
 	w = configRequest(h, c, "POST", withPort, nil)
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Port != 9000 || !reflect.DeepEqual(export(), before) {
 		t.Fatalf("port preview: %d, %+v", w.Code, got)
@@ -85,14 +85,14 @@ func TestConfigBackupLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 旧版备份沿用当前端口. 首次导入更新四个系统设置, 重复导入跳过已生效的变更.
-	next.App.Port = before.App.Port
+	// 首次导入更新四个系统设置, 重复导入跳过已生效的变更.
 	for range 2 {
 		w = confirmedImport(t, h, c, body)
 		if w.Code != 204 || w.Body.Len() != 0 || r.writes != 4 || !reflect.DeepEqual(export(), next) {
 			t.Fatalf("import: %d, writes=%d", w.Code, r.writes)
 		}
 	}
+
 }
 
 func TestConfigTransferRoutes(t *testing.T) {
@@ -140,6 +140,8 @@ func TestConfigBackupErrors(t *testing.T) {
 		{"POST", backupV1, func(h http.Header) { h.Set("Content-Type", "text/plain") }, 415},
 		{"PUT", "", nil, 400},
 		{"POST", backupV1 + "{}", nil, 400},
+		{"POST", strings.Replace(backupV1, `"port":8080,`, "", 1), nil, 400},
+		{"POST", strings.Replace(backupV1, `"port"`, `"maxSessions":64,"port"`, 1), nil, 400},
 		{"PUT", strings.Repeat(" ", maxBackupBytes+1), nil, 413},
 		{"PUT", strings.Replace(backupV1, "Asia/Shanghai", "Asia/Tokyo", 1), withPreview(strings.Repeat("a", 32)), 422},
 	} {

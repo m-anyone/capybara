@@ -10,10 +10,10 @@ import (
 	"capybara/internal/store"
 )
 
-// 固定一份 v1 文件, 以便将来调整内部数据结构时验证兼容性.
+// 使用完整文件校验当前导出格式和输入规范化.
 const backupV1 = `{"format":"capybara","version":1,"hostname":"Office-Router","timezone":"Asia/Shanghai",
 "hosts":[{"name":"Office.LAN.","ip":"2001:0db8::1"}],
-"app":{"sessionTTLSeconds":259200,"maxSessions":64,"rebootPlan":{"enabled":false,"time":"04:00","days":[1,7]},
+"app":{"sessionTTLSeconds":259200,"port":8080,"rebootPlan":{"enabled":false,"time":"04:00","days":[1,7]},
 "deviceNotes":[{"mac":"02:AB:CD:EF:12:34","note":" 客厅 \ud83d\ude42 "}]}}`
 
 func TestBackupFormatRoundTrip(t *testing.T) {
@@ -21,9 +21,10 @@ func TestBackupFormatRoundTrip(t *testing.T) {
 		Format: "capybara", Version: 1, Hostname: "Office-Router", Timezone: "Asia/Shanghai",
 		Hosts: []openwrt.Host{{Name: "office.lan", IP: "2001:db8::1"}},
 		App: store.Config{
-			SessionTTLSeconds: 259200, MaxSessions: 64,
-			RebootPlan:  store.RebootPlan{Enabled: false, Time: "04:00", Days: []int{1, 7}},
-			DeviceNotes: []store.DeviceNote{{MAC: "02:ab:cd:ef:12:34", Note: "客厅 🙂"}},
+			SessionTTLSeconds: 259200,
+			Port:              8080,
+			RebootPlan:        store.RebootPlan{Enabled: false, Time: "04:00", Days: []int{1, 7}},
+			DeviceNotes:       []store.DeviceNote{{MAC: "02:ab:cd:ef:12:34", Note: "客厅 🙂"}},
 		},
 	}
 	if got, err := parseBackup([]byte(backupV1)); err != nil || !reflect.DeepEqual(got, want) {
@@ -88,16 +89,13 @@ func TestBackupFormatInvalid(t *testing.T) {
 	for _, tc := range [][2]string{
 		{`"capybara"`, `"other"`}, {`"version":1`, `"version":2`}, {`"version":1`, `"version":"1"`},
 		{`"version":1`, `"version":1,"version":1`}, {`"hostname"`, `"Hostname"`},
-		{`"maxSessions"`, `"maxSessions":64,"maxSessions"`},
-		{`"maxSessions"`, `"port":0,"maxSessions"`}, {`"maxSessions"`, `"port":null,"maxSessions"`},
-		{`"maxSessions"`, `"port":22,"maxSessions"`}, {`"maxSessions"`, `"port":65536,"maxSessions"`},
-		{`"maxSessions"`, `"port":"9090","maxSessions"`}, {`"maxSessions"`, `"port":9090.5,"maxSessions"`},
-		{`"maxSessions"`, `"port":9090,"port":9090,"maxSessions"`},
+		{`"port"`, `"maxSessions":64,"port"`}, {`"port"`, `"port":9090,"port"`},
+		{"8080", "0"}, {"8080", "22"}, {"8080", "65536"}, {"8080", `"9090"`}, {"8080", "9090.5"},
 		{`"enabled"`, `"enabled":false,"\u0065nabled"`}, {`"name"`, `"name":"test","name"`},
 		{`"mac"`, `"mac":"x","mac"`}, {`"enabled":false`, `"enabled":0`},
 		{"Office-Router", "-test"}, {"Asia/Shanghai", "../etc/passwd"}, {"Asia/Shanghai", `Asia/\nShanghai`},
 		{"Office.LAN.", "*.example"}, {"2001:0db8::1", "192.168.1.1/24"},
-		{"259200", "259201"}, {`"maxSessions":64`, `"maxSessions":0`},
+		{"259200", "259201"},
 		{"04:00", "24:00"}, {"[1,7]", "[null,7]"}, {"[1,7]", "[7,7]"}, {"[1,7]", "[]"}, {"[1,7]", "[1,2,3,4,5,6,7,1]"},
 		{mac, "00:00:00:00:00:00"}, {mac, "01:23:45:67:89:ab"}, {mac, "02-ab-cd-ef-12-34"},
 		{`"mac":`, `"mac":"02:ab:cd:ef:12:34","note":"a"},{"mac":`},

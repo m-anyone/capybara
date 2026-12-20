@@ -12,7 +12,7 @@ import (
 
 var errRollback = errors.New("configuration rollback failed")
 
-// 编号对应恢复记录的位序, 与已有数据库中的记录保持一致.
+// 编号对应恢复记录的位序.
 const (
 	importHostsStep = iota
 	importHostnameStep
@@ -51,11 +51,8 @@ func (a *api) restoreConfig(ctx context.Context, current configSnapshot, next ba
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if next.App.Port == 0 {
-		next.App.Port = current.App.Port
-	}
 	var app *store.Config
-	if current.App.Port != next.App.Port || current.App.MaxSessions != next.App.MaxSessions ||
+	if current.App.Port != next.App.Port ||
 		current.App.SessionTTLSeconds != next.App.SessionTTLSeconds || !slices.Equal(current.App.DeviceNotes, next.App.DeviceNotes) {
 		app = &next.App
 	}

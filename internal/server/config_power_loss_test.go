@@ -74,7 +74,7 @@ func TestConfigImportPowerLoss(t *testing.T) {
 		Format: backupFormat, Version: backupVersion, Hostname: "before", Timezone: "UTC",
 		Hosts: []openwrt.Host{{Name: "old.lan", IP: "192.168.1.1"}},
 		App: store.Config{
-			SessionTTLSeconds: 3600, MaxSessions: 3, Port: store.DefaultPort, RebootPlan: store.DefaultRebootPlan(),
+			SessionTTLSeconds: 3600, Port: store.DefaultPort, RebootPlan: store.DefaultRebootPlan(),
 			DeviceNotes: []store.DeviceNote{{MAC: "02:ab:cd:ef:12:34", Note: "原备注"}},
 		},
 	}

@@ -8,8 +8,7 @@ import (
 )
 
 type Settings struct {
-	SessionTTL  time.Duration
-	MaxSessions int
+	SessionTTL time.Duration
 }
 
 type queryer interface {
@@ -17,30 +16,27 @@ type queryer interface {
 }
 
 func settings(ctx context.Context, q queryer) (Settings, error) {
-	var seconds, limit int
-	err := q.QueryRowContext(ctx, "SELECT session_ttl_seconds, max_sessions FROM settings WHERE id=1").Scan(&seconds, &limit)
+	var seconds int64
+	err := q.QueryRowContext(ctx, "SELECT session_ttl_seconds FROM settings WHERE id=1").Scan(&seconds)
 	if err != nil {
 		return Settings{}, err
 	}
-	return Settings{time.Duration(seconds) * time.Second, limit}, nil
+	return Settings{SessionTTL: time.Duration(seconds) * time.Second}, nil
 }
 
 func (s *Store) Settings(ctx context.Context) (Settings, error) {
 	return settings(ctx, s.db)
 }
 
-// 旧版备份和仅修改会话的命令用 0 表示保留已有端口.
-const updateSettings = "UPDATE settings SET session_ttl_seconds=?, max_sessions=?, port=coalesce(nullif(?,0),port) WHERE id=1"
+// 命令行单独修改会话时使用 0 保留当前端口.
+const updateSettings = "UPDATE settings SET session_ttl_seconds=?, port=coalesce(nullif(?,0),port) WHERE id=1"
 
 var errSessionTTL = errors.New("session-ttl must be whole seconds between 1m and 72h")
 
 // 对导入的秒数直接校验, 避免换算为纳秒时溢出.
-func validateSettings(seconds int64, limit int) error {
+func validateSessionTTL(seconds int64) error {
 	if seconds < 60 || seconds > 72*60*60 {
 		return errSessionTTL
-	}
-	if limit < 1 || limit > 1024 {
-		return errors.New("max-sessions must be between 1 and 1024")
 	}
 	return nil
 }
@@ -62,9 +58,9 @@ func (s *Store) setSettings(ctx context.Context, cfg Settings, port int) error {
 		return errSessionTTL
 	}
 	seconds := int64(cfg.SessionTTL / time.Second)
-	if err := validateSettings(seconds, cfg.MaxSessions); err != nil {
+	if err := validateSessionTTL(seconds); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, updateSettings, seconds, cfg.MaxSessions, port)
+	_, err := s.db.ExecContext(ctx, updateSettings, seconds, port)
 	return err
 }

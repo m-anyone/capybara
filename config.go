@@ -23,8 +23,7 @@ func configure(ctx context.Context, db *store.Store, args []string, out io.Write
 	// 使用当前设置作为参数默认值, 单项更新时保留其余配置.
 	flags := flag.NewFlagSet("capybara config", flag.ContinueOnError)
 	flags.SetOutput(out)
-	flags.DurationVar(&cfg.SessionTTL, "session-ttl", cfg.SessionTTL, "会话有效期, 1m 至 72h, 精确到秒")
-	flags.IntVar(&cfg.MaxSessions, "max-sessions", cfg.MaxSessions, "最大会话数, 1 至 1024")
+	flags.DurationVar(&cfg.SessionTTL, "session-ttl", cfg.SessionTTL, "会话闲置有效期, 1m 至 72h, 精确到秒")
 	var portSet bool
 	flags.Func("port", "运行端口, 1 至 65535 中浏览器允许访问的端口, 服务重启后生效", func(value string) error {
 		n, err := strconv.ParseUint(value, 10, 16)
@@ -56,6 +55,6 @@ func configure(ctx context.Context, db *store.Store, args []string, out io.Write
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "session-ttl=%s\nmax-sessions=%d\nport=%d\n", cfg.SessionTTL, cfg.MaxSessions, port)
+	_, err = fmt.Fprintf(out, "session-ttl=%s\nport=%d\n", cfg.SessionTTL, port)
 	return err
 }

@@ -50,25 +50,18 @@ func parseBackup(data []byte) (backupConfig, error) {
 	var cfg backupConfig
 	var hosts hostRecords
 	var notes backupNotes
-	var port *int // 旧版 v1 文件省略端口, 显式提供时必须是浏览器可访问的端口.
 	fields := backupObject{
 		"format": &cfg.Format, "version": &cfg.Version, "hostname": &cfg.Hostname,
 		"timezone": &cfg.Timezone, "hosts": &hosts,
 		"app": &backupObject{
-			"sessionTTLSeconds": &cfg.App.SessionTTLSeconds, "maxSessions": &cfg.App.MaxSessions,
-			"port":        &optionalField{target: &port},
-			"deviceNotes": &notes, "rebootPlan": (*backupPlan)(&cfg.App.RebootPlan),
+			"sessionTTLSeconds": &cfg.App.SessionTTLSeconds,
+			"port":              &cfg.App.Port,
+			"deviceNotes":       &notes, "rebootPlan": (*backupPlan)(&cfg.App.RebootPlan),
 		},
 	}
 	if json.Unmarshal(data, &fields) != nil || cfg.Format != backupFormat || cfg.Version != backupVersion ||
 		!openwrt.ValidHostname(cfg.Hostname) || !validBackupTimezone(cfg.Timezone) {
 		return backupConfig{}, errInvalidBackup
-	}
-	if port != nil {
-		if !store.ValidPort(*port) {
-			return backupConfig{}, errInvalidBackup
-		}
-		cfg.App.Port = *port
 	}
 	cfg.App.DeviceNotes = notes
 	normalized, err := openwrt.NormalizeHosts(hosts)

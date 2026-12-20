@@ -56,7 +56,7 @@ func TestConfigImportRestartAndRetry(t *testing.T) {
 	if len(before.DeviceNotes) != 1 || before.DeviceNotes[0].Note != "家用" {
 		t.Fatalf("migrated notes: %+v", before.DeviceNotes)
 	}
-	cfg := Config{90, 4, 9090, DefaultRebootPlan(), []DeviceNote{{"02:11:22:33:44:01", "书房"}}}
+	cfg := Config{90, 9090, DefaultRebootPlan(), []DeviceNote{{"02:11:22:33:44:01", "书房"}}}
 	other := openStore(t, path)
 	if other.BeginConfigImport(ctx, record.Target, record.Before) == nil || other.ImportConfig(ctx, cfg) == nil {
 		t.Fatal("concurrent import accepted")

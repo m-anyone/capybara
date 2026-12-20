@@ -90,7 +90,7 @@ func TestRestoreServicePort(t *testing.T) {
 	r := &fakeRouter{zone: "UTC"}
 	h := newHandler(t, r).(*api)
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
-	data := strings.Replace(backupV1, `"maxSessions"`, `"port":9090,"maxSessions"`, 1)
+	data := strings.Replace(backupV1, `"port":8080`, `"port":9090`, 1)
 	restore := func(want int, changed string) {
 		t.Helper()
 		w := confirmedImport(t, h, c, data)
@@ -133,9 +133,12 @@ func TestRestoreServicePort(t *testing.T) {
 	}
 	r.writeErr = nil
 	restore(204, "9090")
-	data = backupV1
+	// 固定监听端口时, 备份与持久化端口相同即可继续恢复其他设置.
+	h.runtime.Port = func() int { return 8888 }
+	h.runtime.ChangePort = nil
+	data = strings.Replace(data, "Office-Router", "fixed-port", 1)
 	restore(204, "")
-	if saved, _ := h.db.Port(t.Context()); port != 9090 || saved != port {
-		t.Fatal("legacy backup lost port")
+	if saved, _ := h.db.Port(t.Context()); port != 9090 || saved != port || r.hostname != "fixed-port" {
+		t.Fatal("restoring a matching port must keep the listener override and update the hostname")
 	}
 }

@@ -1,7 +1,6 @@
 package store
 
 import (
-	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -17,7 +16,7 @@ func checkSession(t *testing.T, db *Store, id string, version [32]byte, want boo
 func TestSessionLifecycle(t *testing.T) {
 	db := openStore(t, filepath.Join(t.TempDir(), "private", "capybara.db"))
 	ctx := t.Context()
-	if err := db.SetSettings(ctx, Settings{SessionTTL: time.Minute, MaxSessions: 1}); err != nil {
+	if err := db.SetSettings(ctx, Settings{SessionTTL: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	version := [32]byte{1}
@@ -32,7 +31,7 @@ func TestSessionLifecycle(t *testing.T) {
 		return id
 	}
 
-	// 达到上限后仍可替换当前会话. 检查有效期时沿用签发时刻.
+	// 重新登录替换当前会话. 检查有效期时沿用签发时刻.
 	first := login("")
 	next := login(first)
 	checkSession(t, db, first, version, false)
@@ -53,41 +52,39 @@ func TestSessionLifecycle(t *testing.T) {
 
 	login("")
 	now = now.Add(time.Minute)
-	id = login("") // 登录时回收过期记录释放容量.
+	id = login("") // 登录时回收过期记录.
 	if err := db.Revoke(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	checkSession(t, db, id, version, false)
 }
 
-func TestConcurrentSessionLimit(t *testing.T) {
-	// 两个独立连接并发争用同一数据库, 验证容量检查和插入共用事务.
+func TestConcurrentSessions(t *testing.T) {
+	// 两个连接并发登录后, 每个会话都能单独使用.
 	path := filepath.Join(t.TempDir(), "private", "capybara.db")
 	stores := []*Store{openStore(t, path), openStore(t, path)}
-	const limit, attempts = 3, 16
+	const attempts = 70
 	ctx := t.Context()
-	if err := stores[0].SetSettings(ctx, Settings{SessionTTL: time.Hour, MaxSessions: limit}); err != nil {
-		t.Fatal(err)
-	}
 	start := make(chan struct{})
-	results := make(chan error, attempts)
+	results := make(chan string, attempts)
 	for i := range attempts {
 		go func() {
 			<-start
-			_, _, err := stores[i%2].Create(ctx, "", [32]byte{1})
-			results <- err
+			id, _, err := stores[i%2].Create(ctx, "", [32]byte{1})
+			if err != nil {
+				t.Error(err)
+			}
+			results <- id
 		}()
 	}
 	close(start)
-	successes := 0
+	seen := make(map[string]bool)
 	for range attempts {
-		if err := <-results; err == nil {
-			successes++
-		} else if !errors.Is(err, ErrSessionLimit) {
-			t.Error(err)
+		id := <-results
+		if id == "" || seen[id] {
+			t.Fatal("missing or repeated session")
 		}
-	}
-	if successes != limit {
-		t.Fatalf("created %d sessions, want %d", successes, limit)
+		seen[id] = true
+		checkSession(t, stores[0], id, [32]byte{1}, true)
 	}
 }

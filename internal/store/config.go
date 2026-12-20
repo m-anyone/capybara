@@ -9,11 +9,10 @@ import (
 	"unicode/utf8"
 )
 
-// Config 沿用已有备份格式. RebootPlan 由配置迁移接口与 OpenWrt cron 同步.
+// Config 保存导出的应用设置. RebootPlan 由配置迁移接口与 OpenWrt cron 同步.
 type Config struct {
 	SessionTTLSeconds int64        `json:"sessionTTLSeconds"`
-	MaxSessions       int          `json:"maxSessions"`
-	Port              int          `json:"port,omitempty"`
+	Port              int          `json:"port"`
 	RebootPlan        RebootPlan   `json:"rebootPlan"`
 	DeviceNotes       []DeviceNote `json:"deviceNotes"`
 }
@@ -24,10 +23,10 @@ type DeviceNote struct {
 }
 
 func (cfg Config) Valid() bool {
-	if cfg.Port != 0 && !ValidPort(cfg.Port) {
+	if !ValidPort(cfg.Port) {
 		return false
 	}
-	if validateSettings(cfg.SessionTTLSeconds, cfg.MaxSessions) != nil || !cfg.RebootPlan.Valid() || cfg.DeviceNotes == nil {
+	if validateSessionTTL(cfg.SessionTTLSeconds) != nil || !cfg.RebootPlan.Valid() || cfg.DeviceNotes == nil {
 		return false
 	}
 	seen := make(map[string]bool, len(cfg.DeviceNotes))
@@ -83,7 +82,6 @@ func (s *Store) ExportConfig(ctx context.Context) (Config, error) {
 	}
 	return Config{
 		SessionTTLSeconds: int64(opts.SessionTTL / time.Second),
-		MaxSessions:       opts.MaxSessions,
 		Port:              port,
 		RebootPlan:        DefaultRebootPlan(),
 		DeviceNotes:       notes,
@@ -115,7 +113,7 @@ func (s *Store) ImportConfig(ctx context.Context, cfg Config) error {
 }
 
 func writeConfig(ctx context.Context, tx *sql.Tx, cfg Config) error {
-	if _, err := tx.ExecContext(ctx, updateSettings, cfg.SessionTTLSeconds, cfg.MaxSessions, cfg.Port); err != nil {
+	if _, err := tx.ExecContext(ctx, updateSettings, cfg.SessionTTLSeconds, cfg.Port); err != nil {
 		return err
 	}
 	// 以文件中的备注列表为准, 整个替换与其余设置一起提交或回滚.
