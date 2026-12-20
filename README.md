@@ -126,6 +126,8 @@
 
 操作记录位于 `/etc/capybara/wifi-pending/`. 编辑记录保存网段, 原权限, 目标权限和无线配置摘要. 无线密码由 OpenWrt 的 UCI 管理. 遇到频段启动或 DFS 检测仍在进行, 运行信息暂时缺失或系统重载失败时, 服务保留恢复记录并自动重试. 恢复中再次断电, 下次启动继续核对.
 
+再次编辑或删除热点时, 卡皮巴拉会先尝试恢复该热点上次未完成的编辑. 修改共享网卡或为热点开启已停用的网卡时, 会检查这张网卡上的所有热点. 仍在恢复时请稍后重试. 恢复完成后请刷新配置, 重新确认本次操作. 其他热点仍可独立编辑.
+
 LuCI 中的暂存修改会暂停相关操作. 如果管理员通过 LuCI 或 SSH 将热点或权限改成第三种配置, 服务保留现场并在 "日志" 页的 WiFi 分类记录冲突. 新增和删除遇到额外引用时保留操作记录, 处理冲突后重新启动卡皮巴拉可再次核对.
 
 ### 管理页访问
@@ -311,6 +313,7 @@ capybara config -session-ttl 72h -max-sessions 64
 - `/api/session/wifi` 通过 GET 读取, POST 新增, PATCH 编辑, PUT 更新访问权限, DELETE 删除.
   - PATCH, PUT 和 DELETE 均需在顶层提交原始 `id`, `radio`, `ssid` 和 `expectedRadios`. 数组 `expectedRadios` 包含打开弹窗时的全部网卡 ID, 可以按任意顺序提供. 缺失或格式无效时返回 400, 与当前分组冲突时返回 409.
   - 综合编辑用 `update` 携带变更字段, 其中 `access` 包含原权限快照. 例如从单频扩为双频时, `expectedRadios` 为 `["radio0"]`, `update.radios` 为 `["radio0","radio1"]`. 无线密码通过标准输入传给配置脚本.
+- `PUT /api/session/wifi-radio` 修改共享无线网卡. 热点和网卡写入返回 HTTP 424 时, 服务将自动重试待恢复的编辑. HTTP 409 带有 `X-Capybara-WiFi-Recovered: 1` 表示上次编辑已恢复, 本次操作需重新读取配置并确认后提交.
 - `/api/session/settings` 使用 GET 查询实际端口和启动参数覆盖状态, PUT 修改端口. `/api/session/update` 使用 GET 读取本机更新状态, POST 按顺序执行 `check`, `download` 和 `restart`. 下载和重启需携带已检查的版本号.
 - `/api/session/config` 使用 GET 下载卡皮巴拉 JSON 配置, POST 预览, PUT 导入. 预览和导入使用相同的文件格式和大小限制.
 - `internal/openwrt` 通过系统的 cron 管理定时重启, 立即重启使用 `ubus call system reboot`. 设备限速由 fw4 和接口事件应用.
