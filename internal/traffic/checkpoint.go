@@ -10,9 +10,13 @@ import (
 
 // 普通查询只采样. 主动重置和恢复已受理的重置共用同一套落盘与配置校验.
 func (h *History) sample(ctx context.Context, src Source, mac string, checkpoint bool) (sample, error) {
-	s, err := live(ctx, src, mac)
-	if err == nil && checkpoint {
-		err = s.checkpoint(ctx, src, mac)
+	s, err := h.live(ctx, src, mac, checkpoint)
+	if checkpoint {
+		if err == nil {
+			err = s.checkpoint(ctx, src, mac)
+		}
+		// 在 SQLite 发布新基准前淘汰旧样本, 避免并发查询把较小的旧值误判为计数回退.
+		h.forgetSample(mac)
 	}
 	h.discardMismatchedCache(err)
 	return s, err

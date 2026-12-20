@@ -22,6 +22,10 @@ const (
 func (h *History) includeHistory(ctx context.Context, src Source, r *Report, maxAge int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.closed {
+		return
+	}
+	h.touchLocked()
 	now := time.Now()
 	cycle := r.Start.Format(time.RFC3339)
 	a := h.cache
@@ -32,7 +36,7 @@ func (h *History) includeHistory(ctx context.Context, src Source, r *Report, max
 		a = &archives{cycle: cycle, totals: make(map[string]*[5]total)}
 		h.cache = a
 	}
-	if !h.closed && h.done == nil && !now.Before(a.nextTry) {
+	if h.done == nil && !now.Before(a.nextTry) {
 		// 正常归档已计入汇总, 重试只补读失败的日期, 每个日期最多计入一次.
 		if len(a.queue) == 0 && len(a.failed) > 0 {
 			a.queue, a.failed, a.retrying = a.failed, nil, true
@@ -176,27 +180,4 @@ func (h *History) discardMismatchedCache(err error) bool {
 	}
 	h.Invalidate()
 	return true
-}
-
-func (h *History) Invalidate() {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.cache = nil
-	if h.cancel != nil {
-		h.cancel()
-	}
-}
-
-// 关闭服务或在线更新时回收最后一个后台查询, 防止旧进程继续访问 nlbwmon.
-func (h *History) Stop() {
-	h.mu.Lock()
-	h.closed = true
-	done := h.done
-	if h.cancel != nil {
-		h.cancel()
-	}
-	h.mu.Unlock()
-	if done != nil {
-		<-done
-	}
 }

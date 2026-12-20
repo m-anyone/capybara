@@ -49,35 +49,21 @@ type History struct {
 	BeginResetRecovery func() func()
 	resetMu            sync.Mutex
 
-	mu     sync.Mutex
-	cache  *archives
-	done   chan struct{}
-	cancel context.CancelFunc
-	closed bool
-	fault  string
+	mu      sync.Mutex
+	cache   *archives
+	done    chan struct{}
+	cancel  context.CancelFunc
+	closed  bool
+	fault   string
+	idle    *time.Timer
+	idleAt  time.Time
+	current map[string]*deviceSample
 }
 
 type sample struct {
 	at      time.Time
 	row     openwrt.Traffic
 	present bool
-}
-
-func live(ctx context.Context, src Source, mac string) (sample, error) {
-	daily, err := src.TrafficDaily(ctx)
-	if err != nil {
-		return sample{}, err
-	}
-	if !daily {
-		return sample{}, ErrNotDaily
-	}
-	now, err := src.LocalTime(ctx)
-	if err != nil {
-		return sample{}, err
-	}
-	rows, err := src.TrafficDay(ctx, "")
-	row, present := rows[mac]
-	return sample{at: now, row: row, present: present}, err
 }
 
 func (s sample) baseline() store.TrafficReset {
