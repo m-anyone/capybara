@@ -50,7 +50,10 @@ func (s *Service) Level() slog.Level {
 func (s *Service) Status() (time.Time, *time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := s.now()
+	return s.status(s.now())
+}
+
+func (s *Service) status(now time.Time) (time.Time, *time.Time) {
 	if !now.Before(s.until) {
 		return now.UTC(), nil
 	}
@@ -58,14 +61,27 @@ func (s *Service) Status() (time.Time, *time.Time) {
 	return now.UTC(), &until
 }
 
-func (s *Service) SetDebug(enabled bool) {
+// 在同一把锁内核对截止时间, 应用开关并返回最新状态. 重复开启沿用原有截止时间.
+func (s *Service) SetDebug(expected *time.Time, enabled bool) (time.Time, *time.Time, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if enabled {
-		s.until = s.now().Add(DebugDuration)
-	} else {
-		s.until = time.Time{}
+	now := s.now()
+	active := now.Before(s.until)
+	if enabled != active {
+		// 旧倒计时已到期时视为关闭. 关闭正在运行的调试时段须与页面见到的截止时间一致.
+		matches := expected != nil && expected.Equal(s.until)
+		if !matches && (active || expected != nil && expected.After(now)) {
+			current, until := s.status(now)
+			return current, until, false
+		}
+		if enabled {
+			s.until = now.Add(DebugDuration)
+		} else {
+			s.until = time.Time{}
+		}
 	}
+	current, until := s.status(now)
+	return current, until, true
 }
 
 type loggerKey struct{}

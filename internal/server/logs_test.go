@@ -18,7 +18,7 @@ import (
 const logsPath = sessionPath + "/logs"
 
 func TestLogsAccess(t *testing.T) {
-	checkSettingAuthorization(t, logsPath, `{"debug":true}`)
+	checkSettingAuthorization(t, logsPath, `{"debug":true,"expectedDebugUntil":null}`)
 	a := newHandler(t, &fakeRouter{}).(*api)
 	var output bytes.Buffer
 	a.logs = diagnostics.New(&output, &output)
@@ -32,7 +32,12 @@ func TestLogsAccess(t *testing.T) {
 	if settingRequest(a, c, logsPath, "GET", "", cross).Code != 403 || settingRequest(a, c, logsPath+"?q=secret", "GET", "", nil).Code != 400 || read != 0 {
 		t.Fatal("unexpected log access")
 	}
-	for _, body := range []string{`{}`, `{"debug":"yes"}`, `{"debug":null}`, `{"debug":true,"debug":false}`, `{"debug":true,"duration":900}`} {
+	for _, body := range []string{
+		`{}`, `{"debug":true}`, `{"debug":"yes","expectedDebugUntil":null}`, `{"debug":null,"expectedDebugUntil":null}`,
+		`{"debug":true,"debug":false,"expectedDebugUntil":null}`, `{"debug":true,"duration":900,"expectedDebugUntil":null}`,
+		`{"debug":true,"expectedDebugUntil":null,"expectedDebugUntil":null}`, `{"debug":true,"expectedDebugUntil":1}`,
+		`{"debug":true,"expectedDebugUntil":"2026-02-30T00:00:00Z"}`, `{"debug":true,"expectedDebugUntil":""}`,
+	} {
 		if got := settingRequest(a, c, logsPath, "PUT", body, nil); got.Code != 400 {
 			t.Fatalf("invalid setting accepted: %d", got.Code)
 		}
@@ -40,8 +45,9 @@ func TestLogsAccess(t *testing.T) {
 	if _, until := a.logs.Status(); until != nil {
 		t.Fatal("debug enabled by invalid request")
 	}
+	var expected *time.Time
 	for _, enabled := range []bool{true, false} {
-		data, _ := json.Marshal(map[string]bool{"debug": enabled})
+		data, _ := json.Marshal(map[string]any{"debug": enabled, "expectedDebugUntil": expected})
 		w := settingRequest(a, c, logsPath, "PUT", string(data), nil)
 		var state logState
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &state) != nil || state.ServerTime.IsZero() || (state.DebugUntil != nil) != enabled {
@@ -50,6 +56,7 @@ func TestLogsAccess(t *testing.T) {
 		if enabled && (state.DebugUntil.Sub(state.ServerTime) > 30*time.Minute || state.DebugUntil.Sub(state.ServerTime) < 29*time.Minute) {
 			t.Fatal("invalid timeout")
 		}
+		expected = state.DebugUntil
 		output.Reset()
 		view := settingRequest(a, c, logsPath, "GET", "", nil)
 		if view.Code != 200 || view.Header().Get("Cache-Control") != "no-store" || !strings.Contains(view.Body.String(), `"entries":[]`) || output.Len() != 0 {
@@ -65,12 +72,50 @@ func TestLogsAccess(t *testing.T) {
 	}
 }
 
+func TestLogsDebugConflict(t *testing.T) {
+	a := newHandler(t, &fakeRouter{}).(*api)
+	var output bytes.Buffer
+	a.logs = diagnostics.New(&output, &output)
+	c := request(a, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+	save := func(expected *time.Time, enabled bool, status int) *time.Time {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"debug": enabled, "expectedDebugUntil": expected})
+		w := settingRequest(a, c, logsPath, "PUT", string(body), nil)
+		if w.Code != status {
+			t.Fatalf("debug=%t, expected=%v: HTTP %d", enabled, expected, w.Code)
+		}
+		if status == 412 {
+			if w.Body.Len() != 0 || failureReason("service.debug_off", w.Code) != "conflict" {
+				t.Fatal("invalid conflict response")
+			}
+			return nil
+		}
+		var state logState
+		if json.Unmarshal(w.Body.Bytes(), &state) != nil || (state.DebugUntil != nil) != enabled {
+			t.Fatal("invalid debug state")
+		}
+		return state.DebugUntil
+	}
+	until := save(nil, true, 200)
+	if duplicate := save(nil, true, 200); !duplicate.Equal(*until) {
+		t.Fatal("repeated enable extended debug time")
+	}
+	stale := until.Add(-time.Nanosecond)
+	save(&stale, false, 412)
+	save(nil, false, 412)
+	if _, current := a.logs.Status(); current == nil || !current.Equal(*until) || strings.Contains(output.String(), stale.Format(time.RFC3339Nano)) {
+		t.Fatal("stale request changed debug state or logged private input")
+	}
+	save(until, false, 200)
+	save(until, false, 200)
+}
+
 func TestAuditSensitiveFieldsAndRequestID(t *testing.T) {
 	r := &fakeRouter{}
 	a := newHandler(t, r).(*api)
 	var output bytes.Buffer
 	a.logs = diagnostics.New(&output, &output)
-	a.logs.SetDebug(true)
+	a.logs.SetDebug(nil, true)
 	res := request(a, "POST", valid, nil, "http://example.com")
 	c := res.Result().Cookies()[0]
 	loginID := res.Header().Get("X-Request-ID")
@@ -159,7 +204,7 @@ func TestSetupLogsKeepOriginalRequest(t *testing.T) {
 	var out, errs bytes.Buffer
 	a.logs = diagnostics.New(&out, &errs)
 	c := request(a, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
-	w := setupRequest(a, c, "POST", "", nil)
+	w := setupRequest(a, c, "POST", setupBody, nil)
 	a.WaitForSetup()
 	report := setupRequest(a, c, "GET", "", nil)
 	var status setupStatus

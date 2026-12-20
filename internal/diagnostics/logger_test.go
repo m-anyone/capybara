@@ -31,7 +31,7 @@ func TestDebugLifetime(t *testing.T) {
 	if out.Len() != 0 {
 		t.Fatal("debug enabled by default")
 	}
-	s.SetDebug(true)
+	s.SetDebug(nil, true)
 	_, until := s.Status()
 	if until == nil || until.Sub(now) != 30*time.Minute {
 		t.Fatal("invalid expiration")
@@ -44,8 +44,8 @@ func TestDebugLifetime(t *testing.T) {
 	if until != nil || bytes.Count(out.Bytes(), []byte("\n")) != 1 {
 		t.Fatal("debug did not expire on time")
 	}
-	s.SetDebug(true)
-	s.SetDebug(false)
+	_, until, _ = s.SetDebug(nil, true)
+	s.SetDebug(until, false)
 	if s.Level() != slog.LevelInfo {
 		t.Fatal("manual debug stop failed")
 	}
@@ -56,10 +56,42 @@ func TestDebugLifetime(t *testing.T) {
 	}
 }
 
+func TestDebugChanges(t *testing.T) {
+	var out bytes.Buffer
+	s := New(&out, &out)
+	now := time.Now()
+	s.now = func() time.Time { return now }
+	change := func(expected *time.Time, enabled, success bool, want *time.Time) {
+		t.Helper()
+		stamp, until, ok := s.SetDebug(expected, enabled)
+		if !stamp.Equal(now) || ok != success || (until == nil) != (want == nil) || want != nil && !until.Equal(*want) {
+			t.Fatalf("debug=%t, expected=%v, ok=%t, until=%v, want=%v", enabled, expected, ok, until, want)
+		}
+	}
+	first := now.Add(DebugDuration).UTC()
+	change(nil, true, true, &first)
+	now = now.Add(time.Minute)
+	change(nil, true, true, &first)
+	change(nil, false, false, &first)
+	change(&first, false, true, nil)
+	change(&first, false, true, nil)
+	change(&first, true, false, nil)
+	// 原页面仍显示第一个时段. 相差一纳秒的截止时间也属于新时段.
+	now = now.Add(-time.Minute + time.Nanosecond)
+	second := now.Add(DebugDuration).UTC()
+	change(nil, true, true, &second)
+	change(&first, false, false, &second)
+	now = now.Add(DebugDuration)
+	change(&second, false, true, nil)
+	third := now.Add(DebugDuration).UTC()
+	change(&second, true, true, &third)
+	change(&second, false, false, &third)
+}
+
 func TestLogWhitelist(t *testing.T) {
 	var out bytes.Buffer
 	s := New(&out, &out)
-	s.SetDebug(true)
+	s.SetDebug(nil, true)
 	ctx := NewRequest(s.Context(t.Context()))
 	Debug(ctx, "private-action", "success")
 	Info(ctx, "wifi.edit", "private-value")

@@ -10,15 +10,15 @@ import type { LogList, OnExpire } from "./useLogs";
 export function DebugSwitch({ state, logs }: { state: DebugState; logs: LogList }) {
   const [seconds, setSeconds] = useState(() => debugRemaining(state, 0));
   useEffect(() => {
-    const start = Date.now();
-    const tick = () => setSeconds(debugRemaining(state, Date.now() - start));
+    const start = performance.now();
+    const tick = () => setSeconds(debugRemaining(state, performance.now() - start));
     tick();
     if (!state.debugUntil) return;
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   }, [state]);
   return (
-    <Switch isDisabled={logs.saving} isSelected={seconds > 0} onChange={logs.toggleDebug}>
+    <Switch isDisabled={logs.saving || logs.stale} isSelected={seconds > 0} onChange={logs.toggleDebug}>
       <Switch.Content>
         <Label>调试模式 <span>{seconds > 0 ? "剩余 " + clockDuration(seconds).slice(-5) : "30 分钟"}</span></Label>
         <Switch.Control><Switch.Thumb /></Switch.Control>

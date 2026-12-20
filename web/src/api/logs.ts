@@ -79,9 +79,12 @@ export async function loadLogs(signal?: AbortSignal): Promise<LogSnapshot | null
   return { ...state, entries };
 }
 
-export async function setDebug(debug: boolean): Promise<DebugState | null> {
-  if (typeof debug !== "boolean") throw new SessionError(400, "logs");
-  const response = await request(endpoint, "PUT", { debug });
+export async function setDebug(debug: boolean, expectedDebugUntil: string | null): Promise<DebugState | null> {
+  if (typeof debug !== "boolean" || (expectedDebugUntil !== null && !validRouterTime(expectedDebugUntil))) {
+    throw new SessionError(400, "logs");
+  }
+  // 按服务端返回的原始时间戳核对调试时段, 保留纳秒精度.
+  const response = await request(endpoint, "PUT", { debug, expectedDebugUntil });
   if (response.status === 401) return null;
   if (response.status !== 200) throw responseError(response, "logs");
   return readState(await readJSON<DebugState>(response, "logs"), response);

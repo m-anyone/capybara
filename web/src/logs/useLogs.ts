@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { loadLogs, setDebug, type LogSnapshot } from "../api/logs";
-import { message } from "../api/session";
+import { message, SessionError } from "../api/session";
 
 export type LogList = ReturnType<typeof useLogs>;
 export type OnExpire = (session: null) => void;
@@ -11,6 +11,7 @@ export function useLogs(active: boolean, onChange: OnExpire) {
   const [auto, setAuto] = useState(true);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [stale, setStale] = useState(false);
   const [error, setError] = useState("");
   const [saveError, setSaveError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -25,6 +26,7 @@ export function useLogs(active: boolean, onChange: OnExpire) {
       setUpdated(undefined);
       setError("");
       setSaveError("");
+      setStale(false);
       return;
     }
     // 变更调试模式期间中止在途读取, 保存完成后获取最新日志.
@@ -39,6 +41,7 @@ export function useLogs(active: boolean, onChange: OnExpire) {
         if (controller.signal.aborted) return;
         if (!next) return onChange(null);
         setSnapshot(next);
+        setStale(false);
         setUpdated(new Date());
         setError("");
       } catch (cause) {
@@ -66,19 +69,24 @@ export function useLogs(active: boolean, onChange: OnExpire) {
   }, [active, auto, saving, busy]);
 
   async function toggleDebug(enabled: boolean) {
-    if (saving) return;
+    if (saving || stale || !snapshot) return;
     setSaveError("");
     setSaving(true);
     try {
-      const state = await setDebug(enabled);
+      const state = await setDebug(enabled, snapshot.debugUntil);
       if (!state) return onChange(null);
       setSnapshot(prev => prev && { ...prev, ...state });
     } catch (cause) {
+      // 保存结束沿用页面的读取流程. 冲突后等成功取得最新时段, 再允许用户操作.
+      if (cause instanceof SessionError && cause.status === 412) {
+        setStale(true);
+        refresh();
+      }
       setSaveError(message(cause));
     } finally {
       setSaving(false);
     }
   }
 
-  return { snapshot, updated, error, busy, auto, setAuto, refresh, saving, saveError, toggleDebug };
+  return { snapshot, updated, error, busy, auto, setAuto, refresh, saving, stale, saveError, toggleDebug };
 }

@@ -91,6 +91,7 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
   logs: {
     0: "日志数据格式异常, 请稍后重试",
     400: "日志设置无效, 请检查后重试",
+    412: "调试日志状态已变化, 请核对最新状态后再次确认",
     429: "日志读取过于频繁, 请稍后重试",
     503: "日志服务暂时不可用, 请稍后重试",
   },
@@ -241,7 +242,7 @@ export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | SystemSettings[keyof SystemSettings]
-    | { mac: string; revision: string } | { mac: string; note: string; expectedNote: string } | DeviceLimitUpdate | Blob | WiFiBody | { debug: boolean } | { port: number } | UpdateCommand,
+    | { mac: string; revision: string } | { mac: string; note: string; expectedNote: string } | DeviceLimitUpdate | Blob | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {
   const headers = new Headers();

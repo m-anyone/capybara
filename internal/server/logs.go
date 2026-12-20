@@ -36,7 +36,8 @@ func (a *api) logsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPut {
 		var enabled *bool
-		if !readObject(w, r, 128, map[string]any{"debug": &enabled}) {
+		var expected *time.Time
+		if !readObject(w, r, 128, map[string]any{"debug": &enabled, "expectedDebugUntil": &expected}) {
 			return
 		}
 		if enabled == nil {
@@ -48,9 +49,13 @@ func (a *api) logsPage(w http.ResponseWriter, r *http.Request) {
 		} else {
 			setAction(w, "service.debug_off")
 		}
-		a.logs.SetDebug(*enabled)
+		now, until, ok := a.logs.SetDebug(expected, *enabled)
+		if !ok {
+			w.WriteHeader(http.StatusPreconditionFailed)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(a.logState())
+		_ = json.NewEncoder(w).Encode(logState{now, until})
 		return
 	}
 	// 限制 logread 并发数, 避免多个浏览器轮询耗尽进程资源.

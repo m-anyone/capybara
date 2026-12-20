@@ -46,7 +46,7 @@ export function LogsPage({ logs, onChange }: { logs: LogList; onChange: OnExpire
             <DebugSwitch state={snapshot} logs={logs} />
             <LogExport rows={rows} onChange={onChange} />
           </Card.Header>
-          {saveError && <p className="text-danger">{saveError}</p>}
+          {saveError && <p role="alert" className="text-sm text-danger">{saveError}</p>}
           <LogFilters value={filters} change={setFilters} />
           {rows.length ? <LogRows rows={rows} /> : (
             <div className="log-empty">
