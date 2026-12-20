@@ -97,7 +97,8 @@ func TestLimitNativeUCI(t *testing.T) {
 	if _, err := exec.LookPath("ucode"); err != nil {
 		t.Skip("requires OpenWrt ucode")
 	}
-	dir := t.TempDir()
+	root := t.TempDir()
+	dir := root + "/etc/config"
 	write := func(name, body string) {
 		t.Helper()
 		file := filepath.Join(dir, name)
@@ -131,9 +132,9 @@ func TestLimitNativeUCI(t *testing.T) {
 		"logger -t capybara-limits 'Failed to apply device limits'", "exit 2",
 	)
 	client := New()
-	client.limitRoot = dir
+	client.limitRoot = root
 	client.run = func(cmd *exec.Cmd) error {
-		if cmd.Args[2] != limitIncludeCode && cmd.Args[2] != limitNetworkCode {
+		if cmd.Args[2] != limitIncludeCode && cmd.Args[2] != limitNetworkCode && cmd.Args[2] != limitRegisteredCode {
 			t.Fatal("unexpected command")
 		}
 		cmd.Args[2] = replace.Replace(cmd.Args[2])
@@ -159,7 +160,7 @@ func TestLimitNativeUCI(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := replace.Replace(limitHook)
-	if strings.Contains(script, "/usr/sbin/nft") || strings.Contains(script, "/etc/config/") || strings.Contains(script, "/usr/bin/capybara") {
+	if strings.Contains(script, "/usr/sbin/nft") || strings.Contains(strings.ReplaceAll(script, dir+"/", ""), "/etc/config/") || strings.Contains(script, "/usr/bin/capybara") {
 		t.Fatal("unsafe test")
 	}
 	run := func(success bool) {

@@ -39,7 +39,7 @@ func openConfigFile(path string, private bool) (*os.File, error) {
 func syncUCIConfig(dir string, packages ...string) error {
 	for _, pkg := range packages {
 		switch pkg {
-		case "system", "network", "dhcp", "firewall", "wireless":
+		case "system", "network", "dhcp", "firewall", "wireless", "capybara":
 		default:
 			return os.ErrInvalid
 		}

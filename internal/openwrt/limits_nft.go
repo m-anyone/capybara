@@ -100,10 +100,36 @@ func (c *Client) currentLimitTable(ctx context.Context) (string, error) {
 	return table, nil
 }
 
-func (c *Client) loadLimitRules(ctx context.Context, rules limitRules) bool {
-	if _, err := c.limitNFT(ctx, rules.Script, "-f", "-"); err != nil {
-		return false
+func (c *Client) planLimitRules(ctx context.Context, rows []DeviceLimit) (limitRules, bool, error) {
+	var net limitNetwork
+	var err error
+	if len(rows) > 0 {
+		net, err = c.limitNetwork(ctx)
+		if err != nil {
+			return limitRules{}, false, err
+		}
+	}
+	rules, err := c.makeLimitRules(ctx, rows, net.Devices)
+	if err != nil {
+		return limitRules{}, false, err
 	}
 	table, err := c.currentLimitTable(ctx)
-	return err == nil && rules.active(table)
+	if err != nil || rules.active(table) {
+		return rules, false, err
+	}
+	_, err = c.limitNFT(ctx, rules.Script, "--check", "-f", "-")
+	return rules, true, err
+}
+
+func (c *Client) loadLimitRules(ctx context.Context, rules limitRules) error {
+	// nft 的返回与内核事务提交可能先后中断. 无论返回码如何, 以独立查询确认整张表.
+	_, _ = c.limitNFT(ctx, rules.Script, "-f", "-")
+	table, err := c.currentLimitTable(context.WithoutCancel(ctx))
+	if err != nil {
+		return ErrLimitPending
+	}
+	if !rules.active(table) {
+		return ErrLimitUnavailable
+	}
+	return nil
 }

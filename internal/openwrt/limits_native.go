@@ -73,41 +73,6 @@ func (c *Client) lockLimitEvents(ctx context.Context) (*os.File, error) {
 	}
 }
 
-// 在首次配置或旧版迁移时安装系统钩子. 每项文件独占创建, 失败时只清理由本次创建的文件.
-func (c *Client) ensureLimitHooks(ctx context.Context) (func(), error) {
-	var added []string
-	undo := func() {
-		for _, name := range added {
-			path := filepath.Join(c.limitRoot, name)
-			if data, err := os.ReadFile(path); err == nil && ValidLimitAsset(name, data) {
-				_ = os.Remove(path)
-			}
-		}
-	}
-	for _, asset := range []struct{ name, content string }{{LimitKeepPath, limitKeep}, {LimitHookPath, limitHook}} {
-		path := filepath.Join(c.limitRoot, asset.name)
-		if err := installManagedFile(path, asset.content); err != nil {
-			if errors.Is(err, os.ErrExist) && trustedLimitFile(path, asset.name) {
-				continue
-			}
-			undo()
-			return nil, ErrLimitUnavailable
-		}
-		added = append(added, asset.name)
-	}
-	var reply struct{ Added bool }
-	if err := c.runUCIScript(ctx, limitIncludeCode, false, &reply); err != nil {
-		undo()
-		return nil, ErrLimitUnavailable
-	}
-	return func() {
-		if reply.Added && c.runUCIScript(context.WithoutCancel(ctx), limitIncludeCode, true, nil) != nil {
-			return
-		}
-		undo()
-	}, nil
-}
-
 func trustedLimitFile(path, name string) bool {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0022 != 0 ||
@@ -125,18 +90,4 @@ func (c *Client) hasLimitHooks() bool {
 		}
 	}
 	return true
-}
-
-// 清空最后一条限速时停用入口, 手工修改过的文件交给管理员保留.
-func (c *Client) removeLimitHooks(ctx context.Context) error {
-	if err := c.runUCIScript(ctx, limitIncludeCode, true, nil); err != nil {
-		return ErrLimitUnavailable
-	}
-	for _, name := range []string{LimitHookPath, LimitKeepPath} {
-		path := filepath.Join(c.limitRoot, name)
-		if trustedLimitFile(path, name) {
-			_ = os.Remove(path)
-		}
-	}
-	return nil
 }

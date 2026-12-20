@@ -52,6 +52,14 @@ func (s *mockLimitSystem) client(t *testing.T) *Client {
 	if err := os.MkdirAll(c.limitRoot+"/var/run", 0700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(c.limitRoot+"/etc/config", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, pkg := range []string{"capybara", "firewall"} {
+		if err := os.WriteFile(c.limitRoot+"/etc/config/"+pkg, []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	c.stat = func(path string) (os.FileInfo, error) {
 		if path != LimitConfigPath {
 			t.Fatal("unexpected stat")
@@ -73,6 +81,8 @@ func (s *mockLimitSystem) client(t *testing.T) *Client {
 					t.Fatal(err)
 				}
 				return enc.Encode(mockRules(args.Rows, args.Devices))
+			case limitRegisteredCode:
+				return enc.Encode(s.include)
 			case limitIncludeCode:
 				if s.fail == "include" {
 					return fail
