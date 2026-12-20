@@ -1,8 +1,12 @@
 package openwrt
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/netip"
+	"regexp"
 	"strings"
 )
 
@@ -11,11 +15,28 @@ const MaxHosts = 256
 var (
 	ErrInvalidHosts = errors.New("openwrt: invalid host records")
 	ErrHostConflict = errors.New("openwrt: host record conflict")
+	ErrHostsChanged = errors.New("openwrt: host records changed")
 )
 
 type Host struct {
 	Name string `json:"name"`
 	IP   string `json:"ip"`
+}
+
+var hostRevision = regexp.MustCompile("^[0-9a-f]{32}$")
+
+func ValidHostsRevision(revision string) bool {
+	return hostRevision.MatchString(revision)
+}
+
+// 版本只取决于 UCI 中托管的记录及顺序. 页面和写锁内的检查使用同一份计算规则.
+func HostsRevision(hosts []Host) string {
+	if hosts == nil {
+		hosts = []Host{}
+	}
+	data, _ := json.Marshal(hosts)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:16])
 }
 
 func validHostName(name string) bool {

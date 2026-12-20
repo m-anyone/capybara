@@ -39,12 +39,17 @@ func (a *api) hosts(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if r.Method == http.MethodPut {
 		var input hostRecords
-		if !readObject(w, r, 96<<10, map[string]any{"hosts": &input}) {
+		var revision string
+		if !readObject(w, r, 96<<10, map[string]any{"hosts": &input, "revision": &revision}) {
+			return
+		}
+		if !openwrt.ValidHostsRevision(revision) {
+			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		records, err := openwrt.NormalizeHosts(input)
 		if err == nil {
-			err = a.router.SetHosts(ctx, records)
+			err = a.router.SetHosts(ctx, revision, records)
 		}
 		if err != nil {
 			switch {
@@ -52,6 +57,8 @@ func (a *api) hosts(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusBadRequest)
 			case errors.Is(err, openwrt.ErrHostConflict):
 				w.WriteHeader(http.StatusConflict)
+			case errors.Is(err, openwrt.ErrHostsChanged):
+				w.WriteHeader(http.StatusPreconditionFailed)
 			default:
 				failure(w, err)
 			}
@@ -68,6 +75,7 @@ func (a *api) hosts(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(struct {
-		Hosts []openwrt.Host `json:"hosts"`
-	}{records})
+		Hosts    []openwrt.Host `json:"hosts"`
+		Revision string         `json:"revision"`
+	}{records, openwrt.HostsRevision(records)})
 }

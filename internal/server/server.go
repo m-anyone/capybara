@@ -48,7 +48,7 @@ type router interface {
 	SetWiFiEnabled(context.Context, openwrt.WiFiRef, bool) error
 	DeleteWiFi(context.Context, openwrt.WiFiRef) error
 	Hosts(context.Context) ([]openwrt.Host, error)
-	SetHosts(context.Context, []openwrt.Host) error
+	SetHosts(context.Context, string, []openwrt.Host) error
 }
 
 type api struct {

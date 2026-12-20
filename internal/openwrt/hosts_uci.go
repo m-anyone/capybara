@@ -40,19 +40,30 @@ func (c *Client) readHosts(ctx context.Context, script string) ([]Host, error) {
 	return hosts, nil
 }
 
-func (c *Client) SetHosts(ctx context.Context, hosts []Host) error {
-	return c.setHosts(ctx, nil, hosts)
+type hostWriteOptions struct {
+	revision       string
+	importExpected *[]Host
+}
+
+func (c *Client) SetHosts(ctx context.Context, revision string, hosts []Host) error {
+	if !ValidHostsRevision(revision) {
+		return ErrInvalidHosts
+	}
+	return c.setHosts(ctx, hosts, hostWriteOptions{revision: revision})
 }
 
 // 自定义 Host 整组替换. 在同一把写锁内核对导入快照, UCI 提交时再核对一次.
 func (c *Client) ReplaceImportHosts(ctx context.Context, expected, next []Host) error {
-	if err := c.setHosts(ctx, &expected, next); err != nil {
+	if err := c.setHosts(ctx, next, hostWriteOptions{importExpected: &expected}); err != nil {
+		if errors.Is(err, ErrHostsChanged) {
+			return ErrImportConflict
+		}
 		return err
 	}
 	return syncUCIConfig("/etc/config", "dhcp")
 }
 
-func (c *Client) setHosts(ctx context.Context, expected *[]Host, hosts []Host) error {
+func (c *Client) setHosts(ctx context.Context, hosts []Host, opts hostWriteOptions) error {
 	next, err := NormalizeHosts(hosts)
 	if err != nil {
 		return err
@@ -65,6 +76,7 @@ func (c *Client) setHosts(ctx context.Context, expected *[]Host, hosts []Host) e
 		return ctx.Err()
 	}
 	script := hostsReadCode
+	expected := opts.importExpected
 	if expected != nil {
 		script = hostsImportReadCode
 	}
@@ -72,6 +84,7 @@ func (c *Client) setHosts(ctx context.Context, expected *[]Host, hosts []Host) e
 	if err != nil {
 		return err
 	}
+	// 重试已生效的请求时, 原版本可能已过期. 相同目标直接确认, 其余修改再核对版本.
 	if slices.Equal(previous, next) {
 		// 恢复进程可能在写回 UCI 之后, 重载 dnsmasq 之前退出.
 		if expected != nil {
@@ -79,8 +92,12 @@ func (c *Client) setHosts(ctx context.Context, expected *[]Host, hosts []Host) e
 		}
 		return nil
 	}
-	if expected != nil && !slices.Equal(previous, *expected) {
-		return ErrImportConflict
+	if expected != nil {
+		if !slices.Equal(previous, *expected) {
+			return ErrImportConflict
+		}
+	} else if opts.revision != HostsRevision(previous) {
+		return ErrHostsChanged
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -123,6 +140,8 @@ func (c *Client) writeHosts(ctx context.Context, prev, next []Host) error {
 		return nil
 	case "conflict":
 		return ErrHostConflict
+	case "stale":
+		return ErrHostsChanged
 	default:
 		return errResponse
 	}

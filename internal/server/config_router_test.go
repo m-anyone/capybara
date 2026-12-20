@@ -39,7 +39,7 @@ func (r *fakeRouter) ReplaceImportHosts(ctx context.Context, expected, next []op
 	if !slices.Equal(hosts, expected) {
 		return openwrt.ErrImportConflict
 	}
-	return r.SetHosts(ctx, next)
+	return r.SetHosts(ctx, openwrt.HostsRevision(hosts), next)
 }
 
 func (r *fakeRouter) ReplaceImportRebootPlan(ctx context.Context, expected, next store.RebootPlan, rollback bool) error {

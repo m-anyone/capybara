@@ -26,6 +26,7 @@ func TestHostsUCI(t *testing.T) {
 		{"no changes", old, old, 0, 0, nil},
 		{"invalid", []Host{{Name: "bad;name", IP: "192.0.2.4"}}, old, 0, 0, ErrInvalidHosts},
 		{"conflict", input, old, 1, 0, ErrHostConflict},
+		{"external edit", input, old, 1, 0, ErrHostsChanged},
 		{"commit failure", input, old, 1, 0, errUnavailable},
 		{"reload failure", input, old, 2, 2, errUnavailable},
 		{"readback failure", input, old, 2, 2, errUnavailable},
@@ -64,6 +65,9 @@ func TestHostsUCI(t *testing.T) {
 					case "conflict":
 						_, err := io.WriteString(cmd.Stdout, "conflict")
 						return err
+					case "external edit":
+						_, err := io.WriteString(cmd.Stdout, "stale")
+						return err
 					case "commit failure":
 						return errors.New("pending changes")
 					}
@@ -74,7 +78,7 @@ func TestHostsUCI(t *testing.T) {
 				t.Fatal("unexpected script")
 				return nil
 			}
-			err := c.SetHosts(t.Context(), tc.input)
+			err := c.SetHosts(t.Context(), HostsRevision(old), tc.input)
 			if !errors.Is(err, tc.wantErr) || !slices.Equal(disk, tc.want) || writes != tc.writes || reloads != tc.reloads {
 				t.Fatalf("err=%v, disk=%+v, writes=%d, reloads=%d", err, disk, writes, reloads)
 			}
@@ -102,7 +106,32 @@ func TestHostsUCIWriteLock(t *testing.T) {
 	c.run = func(cmd *exec.Cmd) error { t.Fatal("unexpected concurrent write"); return nil }
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
 	defer cancel()
-	if err := c.SetHosts(ctx, []Host{}); !errors.Is(err, context.DeadlineExceeded) {
+	if err := c.SetHosts(ctx, HostsRevision(nil), []Host{}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("concurrent hosts update: %v", err)
+	}
+}
+
+func TestHostsStaleRevision(t *testing.T) {
+	c := testClient(t)
+	current := []Host{{"nas.lan", "192.168.1.10"}}
+	c.run = func(cmd *exec.Cmd) error {
+		if cmd.Path != "/usr/bin/ucode" || cmd.Args[2] != hostsReadCode {
+			t.Fatalf("unexpected write or reload: %v", cmd.Args)
+		}
+		return json.NewEncoder(cmd.Stdout).Encode(current)
+	}
+	ctx := t.Context()
+	if err := c.SetHosts(ctx, "", current); !errors.Is(err, ErrInvalidHosts) {
+		t.Fatalf("missing revision: %v", err)
+	}
+	// 页面在列表为空时打开. 另一页已添加 NAS, 旧页面只能重复确认完全相同的目标.
+	stale := HostsRevision([]Host{})
+	for _, next := range [][]Host{{}, {{"printer.lan", "192.168.1.20"}}, {{"nas.lan", "192.168.1.30"}}} {
+		if err := c.SetHosts(ctx, stale, next); !errors.Is(err, ErrHostsChanged) {
+			t.Fatalf("stale save %+v: %v", next, err)
+		}
+	}
+	if err := c.SetHosts(ctx, stale, []Host{{"NAS.LAN.", "192.168.1.10"}}); err != nil {
+		t.Fatalf("idempotent save: %v", err)
 	}
 }

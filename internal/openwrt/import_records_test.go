@@ -41,12 +41,13 @@ func TestReplaceImportHosts(t *testing.T) {
 		t.Fatal("unexpected command")
 		return nil
 	}
-	if err := c.setHosts(ctx, &imported, original); !errors.Is(err, ErrImportConflict) || writes != 0 || reloads != 0 {
+	restore := hostWriteOptions{importExpected: &imported}
+	if err := c.setHosts(ctx, original, restore); !errors.Is(err, ErrImportConflict) || writes != 0 || reloads != 0 {
 		t.Fatalf("changed external DNS records: %v", err)
 	}
 	current = imported
 	for range 2 {
-		if err := c.setHosts(ctx, &imported, original); err != nil {
+		if err := c.setHosts(ctx, original, restore); err != nil {
 			t.Fatal(err)
 		}
 	}
