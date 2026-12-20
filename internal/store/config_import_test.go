@@ -10,6 +10,13 @@ import (
 
 func checkConfigImport(t *testing.T, db *Store, want *ConfigImport) {
 	t.Helper()
+	var mask int
+	if want != nil {
+		mask = want.Pending
+	}
+	if got, err := db.PendingConfigImportSteps(t.Context()); err != nil || got != mask {
+		t.Fatalf("pending steps: %d, %v, want %d", got, err, mask)
+	}
 	if got, err := db.PendingConfigImport(t.Context()); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("pending import: %+v, %v, want %+v", got, err, want)
 	}
@@ -131,21 +138,30 @@ func TestConfigImportValidationAndClear(t *testing.T) {
 }
 
 func TestConfigImportCorruption(t *testing.T) {
-	for name, query := range map[string]string{
-		"changed mask":   "UPDATE config_import_step SET pending=1",
-		"changed JSON":   `UPDATE config_import SET target_json=CAST('{"name":"oops"}' AS BLOB)`,
-		"invalid mask":   "PRAGMA ignore_check_constraints=1; UPDATE config_import_step SET pending=16",
-		"lost mask":      "DELETE FROM config_import_step",
-		"lost snapshots": "DELETE FROM config_import",
+	for _, tc := range []struct {
+		name, query string
+		stepsIntact bool
+	}{
+		{"changed mask", "UPDATE config_import_step SET pending=1", false},
+		{"changed JSON", `UPDATE config_import SET target_json=CAST('{"name":"oops"}' AS BLOB)`, true},
+		{"invalid mask", "PRAGMA ignore_check_constraints=1; UPDATE config_import_step SET pending=256", false},
+		{"short digest", "PRAGMA ignore_check_constraints=1; UPDATE config_import SET digest=zeroblob(31)", false},
+		{"long progress digest", "PRAGMA ignore_check_constraints=1; UPDATE config_import_step SET pending_digest=zeroblob(33)", false},
+		{"lost mask", "DELETE FROM config_import_step", false},
+		{"lost snapshots", "DELETE FROM config_import", false},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			db := openStore(t, filepath.Join(t.TempDir(), "data", "test.db"))
 			if err := db.BeginConfigImport(ctx, []byte("{}"), []byte("{}")); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := db.db.Exec(query); err != nil {
+			if _, err := db.db.Exec(tc.query); err != nil {
 				t.Fatal(err)
+			}
+			// 进度查询只核对摘要和恢复位, JSON 损坏由完整读取拦截.
+			if got, err := db.PendingConfigImportSteps(ctx); got != 0 || (err == nil) != tc.stepsIntact {
+				t.Fatalf("pending steps: %d, %v, steps intact=%t", got, err, tc.stepsIntact)
 			}
 			if got, err := db.PendingConfigImport(ctx); err == nil || got != nil {
 				t.Fatalf("corrupt pending record: %+v, %v", got, err)

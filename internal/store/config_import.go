@@ -71,15 +71,41 @@ func (s *Store) BeginConfigImport(ctx context.Context, before, target []byte) er
 	})
 }
 
+// 全连接让快照或步骤缺失时仍返回一行, 触发校验错误. 在读取前限制 BLOB 大小.
+const importStepSelect = `SELECT pending, CASE WHEN length(digest)=32 THEN digest END,
+	CASE WHEN length(pending_digest)=32 THEN pending_digest END`
+const importStepFrom = ` FROM config_import FULL JOIN config_import_step USING(id)`
+
+var errConfigImport = errors.New("corrupt configuration import record")
+
+func validImportSteps(pending int, digest, pendingDigest []byte) bool {
+	return pending >= 0 && pending <= 0b1111 && len(digest) == sha256.Size &&
+		bytes.Equal(pendingDigest, importPendingDigest(digest, pending))
+}
+
+// PendingConfigImportSteps 供手动保存时只查恢复位和摘要. 命中待恢复项后再读取并核验完整快照.
+func (s *Store) PendingConfigImportSteps(ctx context.Context) (int, error) {
+	var pending int
+	var digest, pendingDigest []byte
+	err := s.db.QueryRowContext(ctx, importStepSelect+importStepFrom).Scan(&pending, &digest, &pendingDigest)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if !validImportSteps(pending, digest, pendingDigest) {
+		return 0, errConfigImport
+	}
+	return pending, nil
+}
+
 func (s *Store) PendingConfigImport(ctx context.Context) (*ConfigImport, error) {
 	var row ConfigImport
 	var digest, pendingDigest []byte
-	// 全连接让快照或步骤缺失时仍返回一行, 触发校验错误. 在读取前限制 BLOB 大小.
-	err := s.db.QueryRowContext(ctx, `SELECT pending, CASE WHEN length(digest)=32 THEN digest END,
-		CASE WHEN length(pending_digest)=32 THEN pending_digest END,
+	err := s.db.QueryRowContext(ctx, importStepSelect+`,
 		CASE WHEN length(before_json) <= ? THEN before_json END,
-		CASE WHEN length(target_json) <= ? THEN target_json END
-		FROM config_import FULL JOIN config_import_step USING(id)`, maxConfigSnapshot, maxConfigSnapshot).
+		CASE WHEN length(target_json) <= ? THEN target_json END`+importStepFrom, maxConfigSnapshot, maxConfigSnapshot).
 		Scan(&row.Pending, &digest, &pendingDigest, &row.Before, &row.Target)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -87,10 +113,9 @@ func (s *Store) PendingConfigImport(ctx context.Context) (*ConfigImport, error) 
 	if err != nil {
 		return nil, err
 	}
-	if row.Pending < 0 || row.Pending > 0b1111 || !validConfigSnapshot(row.Before) || !validConfigSnapshot(row.Target) ||
-		!bytes.Equal(digest, snapshotDigest(row.Before, row.Target)) ||
-		!bytes.Equal(pendingDigest, importPendingDigest(digest, row.Pending)) {
-		return nil, errors.New("corrupt configuration import record")
+	if !validImportSteps(row.Pending, digest, pendingDigest) || !validConfigSnapshot(row.Before) ||
+		!validConfigSnapshot(row.Target) || !bytes.Equal(digest, snapshotDigest(row.Before, row.Target)) {
+		return nil, errConfigImport
 	}
 	return &row, nil
 }
