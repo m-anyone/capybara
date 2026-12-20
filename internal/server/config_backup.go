@@ -24,28 +24,40 @@ type configPreview struct {
 	RebootPlan        store.RebootPlan `json:"rebootPlan"`
 }
 
-func (a *api) snapshot(ctx context.Context, zone string) (backupConfig, error) {
-	status, err := a.router.Status(ctx)
+type configSnapshot struct {
+	backupConfig
+	names openwrt.HostnameState
+}
+
+func (a *api) snapshot(ctx context.Context, zone string) (configSnapshot, error) {
+	names, err := a.router.Hostname(ctx)
 	if err != nil {
-		return backupConfig{}, err
+		return configSnapshot{}, err
 	}
 	hosts, err := a.router.Hosts(ctx)
 	if err != nil {
-		return backupConfig{}, err
+		return configSnapshot{}, err
 	}
 	if hosts == nil {
 		hosts = []openwrt.Host{}
 	}
 	app, err := a.db.ExportConfig(ctx)
 	if err != nil {
-		return backupConfig{}, err
+		return configSnapshot{}, err
 	}
 	// 沿用 v1 文件格式, 将 OpenWrt 的实时计划写入原有字段.
 	app.RebootPlan, _, err = a.readRebootPlan(ctx)
 	if err != nil {
-		return backupConfig{}, err
+		return configSnapshot{}, err
 	}
-	return backupConfig{Format: backupFormat, Version: backupVersion, Hostname: status.Hostname, Timezone: zone, Hosts: hosts, App: app}, nil
+	// 导出使用 OpenWrt 启动时加载的名称. 导入回滚保留两处实际原值.
+	return configSnapshot{
+		backupConfig: backupConfig{
+			Format: backupFormat, Version: backupVersion, Hostname: names.ConfiguredName(),
+			Timezone: zone, Hosts: hosts, App: app,
+		},
+		names: names,
+	}, nil
 }
 
 func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) {
@@ -91,7 +103,7 @@ func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) 
 		return
 	}
 	if r.Method == http.MethodGet {
-		data, err := json.Marshal(current)
+		data, err := json.Marshal(current.backupConfig)
 		if len(data) > maxBackupBytes {
 			w.WriteHeader(http.StatusRequestEntityTooLarge)
 			return

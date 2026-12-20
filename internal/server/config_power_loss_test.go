@@ -44,8 +44,8 @@ func (r *cutImportRouter) ReplaceImportHosts(ctx context.Context, expected, next
 	return r.written("hosts", r.fakeRouter.ReplaceImportHosts(ctx, expected, next))
 }
 
-func (r *cutImportRouter) ReplaceImportHostname(ctx context.Context, expected, next string) error {
-	return r.written("hostname", r.fakeRouter.ReplaceImportHostname(ctx, expected, next))
+func (r *cutImportRouter) ReplaceImportHostname(ctx context.Context, expected, next openwrt.HostnameState, rollback bool) error {
+	return r.written("hostname", r.fakeRouter.ReplaceImportHostname(ctx, expected, next, rollback))
 }
 
 func (r *cutImportRouter) ReplaceImportTimezone(ctx context.Context, expected, next string, rollback bool) error {
@@ -97,6 +97,10 @@ func TestConfigImportPowerLoss(t *testing.T) {
 			fakeRouter: &fakeRouter{hostname: state.Hostname, zone: state.Timezone, hosts: state.Hosts, plan: state.App.RebootPlan},
 			path:       path, cut: cut,
 		}
+		if cut == "hostname" || cut == "timezone" {
+			// 模拟 SSH 改动运行名称. 断电后原始运行名称只能从恢复记录取得.
+			r.hostname, r.configuredHostname = "temporary", &state.Hostname
+		}
 		db := openDatabase(t, filepath.Join(root, "data", "capybara.db"))
 		return New(r, fstest.MapFS{}, db).(*api), r
 	}
@@ -133,9 +137,22 @@ func TestConfigImportPowerLoss(t *testing.T) {
 			if pending, err := h.db.PendingConfigImport(ctx); err != nil || pending == nil {
 				t.Fatalf("missing pending import: %v", err)
 			}
+			wantLive := before.Hostname
+			if step == "hostname" || step == "timezone" {
+				wantLive = "temporary"
+			}
+			if step == "timezone" {
+				// 时区暂时无法重载时先恢复其他独立项, 将原来的运行名称留到重载完成后还原.
+				r.zoneErr = errors.New("system is busy")
+				h.AdoptSystemConfig(ctx)
+				if r.hostname != "Office-Router" || !reflect.DeepEqual(r.hosts, before.Hosts) {
+					t.Fatalf("out-of-order rollback: names=%+v hosts=%v", r.hostnameState(), r.hosts)
+				}
+				r.zoneErr = nil
+			}
 			for range 2 {
 				h.AdoptSystemConfig(ctx)
-				if got, err := h.snapshot(ctx, r.zone); err != nil || !reflect.DeepEqual(got, before) {
+				if got, err := h.snapshot(ctx, r.zone); err != nil || !reflect.DeepEqual(got.backupConfig, before) || got.names.Hostname != wantLive {
 					t.Fatalf("config after recovery: %+v, err=%v", got, err)
 				}
 				if pending, err := h.db.PendingConfigImport(ctx); err != nil || pending != nil {

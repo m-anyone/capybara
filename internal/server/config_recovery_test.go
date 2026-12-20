@@ -34,7 +34,7 @@ func interruptedImport(t *testing.T, step int) (*api, *fakeRouter, backupConfig)
 	target.App.RebootPlan.Enabled = true
 	target.App.RebootPlan.Days = []int{7, 1}
 	// 旧版持久化完整备份. 保留这一组用例, 验证升级后继续按原进度恢复.
-	old, err := json.Marshal(before)
+	old, err := json.Marshal(before.backupConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func interruptedImport(t *testing.T, step int) (*api, *fakeRouter, backupConfig)
 	}
 	r.hosts, r.hostname, r.zone, r.plan = target.Hosts, target.Hostname, target.Timezone, target.App.RebootPlan
 	r.plan.Days = []int{1, 7}
-	return a, r, before
+	return a, r, before.backupConfig
 }
 
 func TestImportRecoveryProtectsExternalChanges(t *testing.T) {

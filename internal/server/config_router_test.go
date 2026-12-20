@@ -9,15 +9,23 @@ import (
 )
 
 // 模拟路由器在写锁内核对实际值, 支持重复恢复和外部修改.
-func (r *fakeRouter) ReplaceImportHostname(ctx context.Context, expected, next string) error {
-	status, err := r.Status(ctx)
-	if err != nil || status.Hostname == next {
+func (r *fakeRouter) ReplaceImportHostname(ctx context.Context, expected, next openwrt.HostnameState, rollback bool) error {
+	current, err := r.Hostname(ctx)
+	if err != nil || current == next {
 		return err
 	}
-	if status.Hostname != expected {
+	if current != expected {
 		return openwrt.ErrImportConflict
 	}
-	return r.SetHostname(ctx, openwrt.HostnameState{Hostname: expected, Configured: expected}, next)
+	r.writes++
+	if r.writeErr != nil {
+		return r.writeErr
+	}
+	r.hostname, r.configuredHostname = next.Hostname, nil
+	if next.Configured != next.Hostname {
+		r.configuredHostname = &next.Configured
+	}
+	return nil
 }
 
 func (r *fakeRouter) ReplaceImportTimezone(ctx context.Context, expected, next string, rollback bool) error {

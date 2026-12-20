@@ -3,42 +3,23 @@ package openwrt
 import (
 	"context"
 	"errors"
-	"os"
-	"strings"
 )
 
 var ErrImportConflict = errors.New("openwrt: system configuration changed during import")
 
-// 只对已提交的 system 做条件更新. 除了比较快照, 还要在提交前检查其它会话的暂存.
-const importHostnameCode = `
-let uci = require("uci");
-let config = uci.cursor();
-if (!config.load("/etc/config/system")) exit(1);
-let section = config.get_first("system", "system");
-if (!section) exit(1);
-let names = json(require("fs").stdin.read("all"));
-let current = config.get("system", section, "hostname");
-if (current !== names[1]) {
-    if (current !== names[0]) { print("false"); exit(0); }
-    if (length(uci.cursor().changes("system"))) exit(1);
-    if (!config.set("system", section, "hostname", names[1]) || !config.commit("system")) exit(1);
-    let check = uci.cursor();
-    if (!check.load("/etc/config/system")) exit(1);
-    let saved = check.get_first("system", "system");
-    if (!saved || check.get("system", saved, "hostname") !== names[1]) exit(1);
-}
-print("true");
-`
-
-func (c *Client) ReplaceImportHostname(ctx context.Context, expected, next string) error {
-	if err := c.replaceImportHostname(ctx, expected, next, "/proc/sys/kernel/hostname"); err != nil {
+func (c *Client) ReplaceImportHostname(ctx context.Context, expected, next HostnameState, rollback bool) error {
+	if err := c.replaceImportHostname(ctx, expected, next, rollback); err != nil {
 		return err
 	}
 	return syncUCIConfig("/etc/config", "system")
 }
 
-func (c *Client) replaceImportHostname(ctx context.Context, expected, next, path string) error {
-	if !ValidHostname(expected) || !ValidHostname(next) {
+func (c *Client) replaceImportHostname(ctx context.Context, expected, next HostnameState, rollback bool) error {
+	original, imported := expected, next
+	if rollback {
+		original, imported = next, expected
+	}
+	if !original.Valid() || !ValidHostname(imported.Hostname) || imported.Configured != imported.Hostname {
 		return ErrInvalidHostname
 	}
 	unlock, err := lockSystem(ctx)
@@ -47,42 +28,40 @@ func (c *Client) replaceImportHostname(ctx context.Context, expected, next, path
 	}
 	defer unlock()
 
-	// 进程可能在提交 UCI 和更新内核之间中断. 两份值都允许处在本次导入的任一端.
-	read := func() (string, error) {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return "", errUnavailable
-		}
-		live := strings.TrimSuffix(string(data), "\n")
-		if live != expected && live != next {
-			return "", ErrImportConflict
-		}
-		return live, nil
-	}
-	if _, err := read(); err != nil {
+	// 回滚时即使存在暂存, 也可以确认两处原值仍然完好. 真正写入时脚本会检查暂存.
+	current, err := c.readHostname(ctx, false)
+	if err != nil || current == next {
 		return err
 	}
-	var applied bool
-	if err := c.runUCIScript(ctx, importHostnameCode, [2]string{expected, next}, &applied); err != nil {
-		return err
-	}
-	if !applied {
+	// 断电时 UCI 和内核可能只完成了其中一步. 恢复旧 UCI 后重启也会让内核重新载入配置.
+	if current.Configured != expected.Configured && current.Configured != next.Configured {
 		return ErrImportConflict
 	}
-	// 写入内核前再核对一次, 保护 SSH 在提交期间设置的设备名.
-	live, err := read()
-	if err != nil || live == next {
-		return err
+	rebooted := rollback && current.Configured == next.Configured && current.Hostname == next.ConfiguredName()
+	if current.Hostname != expected.Hostname && current.Hostname != next.Hostname && !rebooted {
+		return ErrImportConflict
 	}
-	if err := os.WriteFile(path, []byte(next+"\n"), 0600); err != nil {
-		return errUnavailable
-	}
-	live, err = read()
-	if err != nil {
-		return err
-	}
-	if live != next {
-		return errUnavailable
+
+	// 始终先提交 UCI, 再更新内核. 每次写入都核对两处原值, 命令超时后以回读结果为准.
+	saved := HostnameState{Hostname: current.Hostname, Configured: next.Configured}
+	for _, step := range [...]HostnameState{saved, next} {
+		if current == step {
+			continue
+		}
+		got, err := c.changeHostname(ctx, current, step)
+		if errors.Is(err, ErrHostnameChanged) {
+			return ErrImportConflict
+		}
+		if err != nil || got == next {
+			return err
+		}
+		if got == current {
+			return errUnavailable
+		}
+		if got != step {
+			return ErrImportConflict
+		}
+		current = got
 	}
 	return nil
 }

@@ -12,6 +12,15 @@ import (
 
 var errRollback = errors.New("configuration rollback failed")
 
+// 编号对应恢复记录的位序, 与已有数据库中的记录保持一致.
+const (
+	importHostsStep = iota
+	importHostnameStep
+	importTimezoneStep
+	importPlanStep
+	importStepCount
+)
+
 type importStep struct {
 	action  string
 	changed bool
@@ -19,25 +28,26 @@ type importStep struct {
 }
 
 // 步骤编号随恢复记录落盘. 恢复时交换快照, 复用同一组带条件的写入操作.
-func (a *api) importSteps(from, to importSystem, rollback bool) [4]importStep {
-	return [4]importStep{
-		{"system.rollback_hosts", !slices.Equal(from.Hosts, to.Hosts), func(ctx context.Context) error {
+func (a *api) importSteps(from, to importSystem, rollback bool) [importStepCount]importStep {
+	previous, next := from.hostnameState(), to.hostnameState()
+	return [importStepCount]importStep{
+		importHostsStep: {"system.rollback_hosts", !slices.Equal(from.Hosts, to.Hosts), func(ctx context.Context) error {
 			return a.router.ReplaceImportHosts(ctx, from.Hosts, to.Hosts)
 		}},
-		{"system.rollback_hostname", from.Hostname != to.Hostname, func(ctx context.Context) error {
-			return a.router.ReplaceImportHostname(ctx, from.Hostname, to.Hostname)
+		importHostnameStep: {"system.rollback_hostname", previous != next, func(ctx context.Context) error {
+			return a.router.ReplaceImportHostname(ctx, previous, next, rollback)
 		}},
-		{"system.rollback_timezone", from.Timezone != to.Timezone, func(ctx context.Context) error {
+		importTimezoneStep: {"system.rollback_timezone", from.Timezone != to.Timezone, func(ctx context.Context) error {
 			err := a.router.ReplaceImportTimezone(ctx, from.Timezone, to.Timezone, rollback)
 			return a.timezoneResult(ctx, err)
 		}},
-		{"system.rollback_plan", !from.RebootPlan.Equal(to.RebootPlan), func(ctx context.Context) error {
+		importPlanStep: {"system.rollback_plan", !from.RebootPlan.Equal(to.RebootPlan), func(ctx context.Context) error {
 			return a.router.ReplaceImportRebootPlan(ctx, from.RebootPlan, to.RebootPlan, rollback)
 		}},
 	}
 }
 
-func (a *api) restoreConfig(ctx context.Context, current, next backupConfig, w http.ResponseWriter, port int) error {
+func (a *api) restoreConfig(ctx context.Context, current configSnapshot, next backupConfig, w http.ResponseWriter, port int) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

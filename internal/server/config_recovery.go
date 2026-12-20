@@ -40,10 +40,18 @@ func (a *api) rollbackImport(ctx context.Context, row *store.ConfigImport) error
 	if err != nil {
 		return err
 	}
+	if target.Configured != nil {
+		return errInvalidBackup
+	}
 	steps := a.importSteps(target, before, true)
+	names := before.hostnameState()
 	pending := row.Pending
 	for i, step := range slices.Backward(steps[:]) {
 		if pending&(1<<i) == 0 || !step.changed {
+			continue
+		}
+		// 时区重载会从 UCI 重设运行名称. 等它恢复成功后, 再还原原先单独设置的运行名称.
+		if i == importHostnameStep && pending&(1<<importTimezoneStep) != 0 && names.Hostname != names.ConfiguredName() {
 			continue
 		}
 		err := step.replace(ctx)

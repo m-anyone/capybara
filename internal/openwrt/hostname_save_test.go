@@ -43,7 +43,7 @@ func (d *hostnameDevice) client(t *testing.T) *Client {
 			}
 			action := "commit"
 			if before.Hostname != next.Hostname {
-				if before.Configured != next.Configured || next.Hostname != next.Configured {
+				if before.Configured != next.Configured {
 					t.Fatal("kernel change before persistent configuration")
 				}
 				action = "apply"

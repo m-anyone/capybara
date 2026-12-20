@@ -165,30 +165,31 @@ func (r *failingZoneRouter) ReplaceImportTimezone(ctx context.Context, expected,
 	return errors.New("zone write failed")
 }
 
-func (r *failingZoneRouter) ReplaceImportHostname(ctx context.Context, expected, name string) error {
-	if r.failRollback && name == "before" {
+func (r *failingZoneRouter) ReplaceImportHostname(ctx context.Context, expected, next openwrt.HostnameState, rollback bool) error {
+	if r.failRollback && rollback {
 		return errors.New("hostname rollback failed")
 	}
-	return r.fakeRouter.ReplaceImportHostname(ctx, expected, name)
+	return r.fakeRouter.ReplaceImportHostname(ctx, expected, next, rollback)
 }
 
 func TestConfigBackupRollback(t *testing.T) {
 	for _, tc := range []struct {
 		failRollback bool
 		status       int
-		hostname     string
-	}{{false, 503, "before"}, {true, 500, "Office-Router"}} {
+		live, saved  string
+	}{{false, 503, "before", "saved"}, {true, 500, "Office-Router", "Office-Router"}} {
 		old := []openwrt.Host{{Name: "old.lan", IP: "192.168.1.1"}}
-		r := &fakeRouter{hostname: "before", zone: "UTC", hosts: old}
+		saved := "saved"
+		r := &fakeRouter{hostname: "before", configuredHostname: &saved, zone: "UTC", hosts: old}
 		h := newHandler(t, r).(*api)
 		h.router = &failingZoneRouter{r, tc.failRollback}
 		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 		w := configRequest(h, c, "PUT", backupV1, nil)
 		// 设备名回滚失败时仍应恢复主机记录, SQLite 维持导入前的配置.
 		app, err := h.db.ExportConfig(t.Context())
-		if w.Code != tc.status || r.hostname != tc.hostname || r.zone != "UTC" ||
+		if w.Code != tc.status || r.hostname != tc.live || r.hostnameState().Configured != tc.saved || r.zone != "UTC" ||
 			!reflect.DeepEqual(r.hosts, old) || err != nil || len(app.DeviceNotes) != 0 {
-			t.Fatalf("rollback: %d, hostname=%s, hosts=%v, err=%v", w.Code, r.hostname, r.hosts, err)
+			t.Fatalf("rollback: %d, names=%+v, hosts=%v, err=%v", w.Code, r.hostnameState(), r.hosts, err)
 		}
 	}
 }
@@ -209,7 +210,7 @@ func TestConfigBackupStorageFailure(t *testing.T) {
 	if err := h.db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.restoreConfig(ctx, before, before, httptest.NewRecorder(), 0); err != nil || r.writes != 0 {
+	if err := h.restoreConfig(ctx, before, before.backupConfig, httptest.NewRecorder(), 0); err != nil || r.writes != 0 {
 		t.Fatalf("unchanged config: %v, writes=%d", err, r.writes)
 	}
 	if err := h.restoreConfig(ctx, before, next, httptest.NewRecorder(), 0); err == nil || errors.Is(err, errRollback) ||

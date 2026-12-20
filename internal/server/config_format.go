@@ -69,7 +69,7 @@ func decodeBackup(data []byte) (backupConfig, error) {
 		},
 	}
 	if json.Unmarshal(data, &fields) != nil || cfg.Format != backupFormat || cfg.Version != backupVersion ||
-		!validBackupSystem(cfg.Hostname, cfg.Timezone) {
+		!openwrt.ValidHostname(cfg.Hostname) || !validBackupTimezone(cfg.Timezone) {
 		return backupConfig{}, errInvalidBackup
 	}
 	if port != nil {
@@ -87,8 +87,8 @@ func decodeBackup(data []byte) (backupConfig, error) {
 	return cfg, nil
 }
 
-func validBackupSystem(hostname, timezone string) bool {
-	return openwrt.ValidHostname(hostname) && len(timezone) <= 128 && backupZone.MatchString(timezone)
+func validBackupTimezone(timezone string) bool {
+	return len(timezone) <= 128 && backupZone.MatchString(timezone)
 }
 
 // 对备份和恢复记录使用相同的字段校验. 显式 false 有效, null 属于格式错误.

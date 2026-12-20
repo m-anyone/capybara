@@ -1,6 +1,7 @@
 package openwrt
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"regexp"
@@ -25,6 +26,11 @@ func ValidHostname(name string) bool {
 type HostnameState struct {
 	Hostname   string `json:"hostname"`
 	Configured string `json:"configured"`
+}
+
+// ConfiguredName 与 OpenWrt 启动时加载的名称一致, UCI 省略 hostname 时使用系统默认值.
+func (s HostnameState) ConfiguredName() string {
+	return cmp.Or(s.Configured, "OpenWrt")
 }
 
 // 已有名称可能来自 SSH 或 LuCI. 快照保留原值, 只有新名称要求符合单个主机名标签的规则.
