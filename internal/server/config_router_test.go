@@ -36,7 +36,7 @@ func (r *fakeRouter) ReplaceImportTimezone(ctx context.Context, expected, next s
 	if zones.Current != expected {
 		return openwrt.ErrImportConflict
 	}
-	return r.SetTimezone(ctx, next)
+	return r.SetTimezone(ctx, zones.Revision, next)
 }
 
 func (r *fakeRouter) ReplaceImportHosts(ctx context.Context, expected, next []openwrt.Host) error {

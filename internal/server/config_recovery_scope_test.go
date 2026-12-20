@@ -22,7 +22,7 @@ func TestManualRecoveryScope(t *testing.T) {
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 	// 读取和无效请求应保留全部进度.
 	if settingRequest(h, c, zonePath, "GET", "", nil).Code != 200 ||
-		settingRequest(h, c, zonePath, "PUT", `{"zone":"Unknown"}`, nil).Code != 400 ||
+		settingRequest(h, c, zonePath, "PUT", `{"zone":"Unknown","revision":"`+shanghaiRevision+`"}`, nil).Code != 400 ||
 		planRequest(h, nil, "PUT", planBody, nil).Code != 401 ||
 		putHostname(h, c, "{}", nil).Code != 400 || r.writes != 0 {
 		t.Fatal("read or invalid request started recovery")
@@ -77,7 +77,7 @@ func TestManualRecoveryConcurrentProgress(t *testing.T) {
 		if len(results) != 0 || r.writes != 0 {
 			t.Fatal("started recovery before acquiring the lock")
 		}
-		w := settingRequest(h, c, zonePath, "PUT", `{"zone":"UTC"}`, nil)
+		w := settingRequest(h, c, zonePath, "PUT", `{"zone":"UTC","revision":"`+shanghaiRevision+`"}`, nil)
 		if w.Code != 200 || r.zone != "UTC" || configRequest(h, c, "GET", "", nil).Code != 503 {
 			t.Fatal("independent setting or import lock")
 		}

@@ -43,7 +43,7 @@ func TestTimezoneRecoveryAfterServiceRestart(t *testing.T) {
 			if tc == "cron only" {
 				err = c.ReloadCronTimezone(ctx)
 			} else {
-				err = c.SetTimezone(ctx, next.Name)
+				err = c.SetTimezone(ctx, Revision(old), next.Name)
 			}
 			if !errors.Is(err, ErrTimezonePending) {
 				t.Fatal("missing recovery", err)
@@ -119,7 +119,7 @@ func TestImportTimezoneCronRecovery(t *testing.T) {
 			} else if !rollback {
 				want = ErrCronStopped
 			}
-			err := s.client.changeTimezone(t.Context(), from.Name, to.Name, rollback)
+			err := s.client.changeTimezone(t.Context(), to.Name, timezoneWriteOptions{importZone: from.Name, rollback: rollback})
 			if !errors.Is(err, want) {
 				t.Fatalf("rollback=%v deferred=%v got=%v want=%v", rollback, deferred, err, want)
 			}
@@ -142,7 +142,7 @@ func TestTimezoneRecoveryGuards(t *testing.T) {
 		}
 		return false
 	}
-	if err := c.SetTimezone(t.Context(), next.Name); !errors.Is(err, ErrCronStopped) || !s.running || !s.enabled || !slices.Equal(s.changes, []string{"restart", "enable", "start"}) {
+	if err := c.SetTimezone(t.Context(), Revision(old), next.Name); !errors.Is(err, ErrCronStopped) || !s.running || !s.enabled || !slices.Equal(s.changes, []string{"restart", "enable", "start"}) {
 		t.Fatal(err, s.cronState, s.changes)
 	}
 	// 未能安全读取恢复记录时, 保留该记录和全部系统设置.
@@ -150,7 +150,7 @@ func TestTimezoneRecoveryGuards(t *testing.T) {
 	if err := os.WriteFile(c.timezoneRecoveryPath, []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.SetTimezone(t.Context(), next.Name); !errors.Is(err, ErrTimezonePending) || state.zoneSetting != old || len(s.changes) != 0 {
+	if err := c.SetTimezone(t.Context(), Revision(old), next.Name); !errors.Is(err, ErrTimezonePending) || state.zoneSetting != old || len(s.changes) != 0 {
 		t.Fatal(err, state, s.changes)
 	}
 }

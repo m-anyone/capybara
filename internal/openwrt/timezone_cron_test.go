@@ -69,7 +69,7 @@ func TestSetTimezoneCron(t *testing.T) {
 				return false
 			}
 			ctx := t.Context()
-			if err := c.SetTimezone(ctx, next.Name); !errors.Is(err, tc.want) {
+			if err := c.SetTimezone(ctx, Revision(old), next.Name); !errors.Is(err, tc.want) {
 				t.Fatalf("SetTimezone: %v, want %v, actions=%v", err, tc.want, s.changes)
 			}
 			if blocked {

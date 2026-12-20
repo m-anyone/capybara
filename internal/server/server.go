@@ -33,7 +33,7 @@ type router interface {
 	MigrateRebootPlan(context.Context, store.RebootPlan) error
 	BootInfo(context.Context) (openwrt.BootInfo, error)
 	Timezones(context.Context) (openwrt.Timezones, error)
-	SetTimezone(context.Context, string) error
+	SetTimezone(context.Context, string, string) error
 	RecoverTimezone(context.Context) error
 	Devices(context.Context) ([]openwrt.Device, error)
 	DeviceLimits(context.Context) (openwrt.LimitConfig, error)

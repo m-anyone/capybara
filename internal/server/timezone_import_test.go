@@ -85,6 +85,23 @@ func TestTimezoneRecoveryTriggeredByImportRollback(t *testing.T) {
 	})
 }
 
+func TestTimezoneRevisionAfterImportRollback(t *testing.T) {
+	h, r, before := interruptedImport(t, 3)
+	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+	if err := h.db.SetConfigImportPending(t.Context(), 1<<importTimezoneStep); err != nil {
+		t.Fatal(err)
+	}
+	// 清理待恢复项后, 原临时时区对应的版本已过期. 重新确认才应用手动请求.
+	body := `{"zone":"Asia/Shanghai","revision":"` + shanghaiRevision + `"}`
+	if w := settingRequest(h, c, zonePath, "PUT", body, nil); w.Code != 412 || r.zone != before.Timezone || r.writes != 1 {
+		t.Fatalf("after rollback: HTTP %d, zone=%s, writes=%d", w.Code, r.zone, r.writes)
+	}
+	checkPendingSteps(t, h, 0)
+	if w := settingRequest(h, c, zonePath, "PUT", zoneBody, nil); w.Code != 200 || r.zone != "Asia/Shanghai" || r.writes != 2 {
+		t.Fatalf("confirmed save: HTTP %d, zone=%s, writes=%d", w.Code, r.zone, r.writes)
+	}
+}
+
 func TestManualHostnameRecoveryWaitsForTimezone(t *testing.T) {
 	ctx := t.Context()
 	saved := "original"

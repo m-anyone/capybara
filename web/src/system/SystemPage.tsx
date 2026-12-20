@@ -1,7 +1,7 @@
 import { Button, Card, Spinner } from "@heroui/react";
 import type { HostnameSnapshot } from "../api/hostname";
 import type { Session } from "../api/session";
-import { loadTimezones, setTimezone } from "../api/timezone";
+import { loadTimezones } from "../api/timezone";
 import { Icon } from "../components/Icon";
 import { useRouterClock } from "../hooks/useRouterClock";
 import { useSetting } from "../hooks/useSetting";
@@ -39,8 +39,7 @@ export function SystemPage({ session, onRename, onChange }: Props) {
           <div className="system-row">
             <Card.Title><Icon name="globe" />系统时区</Card.Title>
             <p>{saved.current}</p>
-            <TimezoneEditor value={saved.current} zones={saved.zones}
-              onSave={async zone => apply(await setTimezone(zone))} />
+            <TimezoneEditor saved={saved} apply={apply} />
           </div>
           <LocalTime time={saved.routerTime} />
         </>

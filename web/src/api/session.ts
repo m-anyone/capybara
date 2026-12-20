@@ -42,7 +42,7 @@ type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" |
 type SystemSettings = {
   "/api/session/hostname": HostnameUpdate;
   "/api/session/hosts": HostList;
-  "/api/session/timezone": { zone: string };
+  "/api/session/timezone": { zone: string; revision: string };
   "/api/session/reboot-plan": RebootPlan & { expected: RebootPlan };
 };
 type Endpoint = "/api/session" | keyof SystemSettings
@@ -125,6 +125,7 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
   saveTimezone: {
     400: "时区无效",
     409: "时区或 cron 服务的恢复结果待确认, 系统将自动重试. 可查看系统日志",
+    412: "系统时区已变化, 请核对最新时区后再次确认",
     502: "cron 服务重启失败, 已恢复原时区和 cron 服务状态. 请稍后重试",
     503: "时区保存失败, 请稍后重试",
   },

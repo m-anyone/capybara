@@ -204,7 +204,7 @@ test("时区保存待确认或已回滚时保留所选时区, 手动重试成功
     writes.push(route.request().postDataJSON());
     if (writes.length < 3) return route.fulfill({ status: writes.length === 1 ? 409 : 502 });
     return route.fulfill({ json: {
-      routerTime: "2026-12-20T10:10:11+09:00", current: "Asia/Tokyo", zones: ["Asia/Shanghai", "Asia/Tokyo"],
+      routerTime: "2026-12-20T10:10:11+09:00", current: "Asia/Tokyo", zones: ["Asia/Shanghai", "Asia/Tokyo"], revision: "b".repeat(32),
     } });
   });
   for (const hint of [/自动重试.*系统日志/, /已恢复原时区和 cron 服务状态/]) {
@@ -215,7 +215,7 @@ test("时区保存待确认或已回滚时保留所选时区, 手动重试成功
   await button(page, "保存").tap();
   await dialog.waitFor({ state: "hidden" });
   await page.locator(".system-settings").getByText("Asia/Tokyo", { exact: true }).waitFor();
-  assert.deepEqual(writes, Array(3).fill({ zone: "Asia/Tokyo" }));
+  assert.deepEqual(writes, Array(3).fill({ zone: "Asia/Tokyo", revision: "a".repeat(32) }));
 });
 
 test("手机上开关与标签横向并排, 长标签保持单行", async t => {

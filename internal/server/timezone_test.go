@@ -10,17 +10,32 @@ import (
 )
 
 const zonePath = "/api/session/timezone"
-const zoneBody = `{"zone":"Asia/Shanghai"}`
+const utcRevision = "11111111111111111111111111111111"
+const shanghaiRevision = "22222222222222222222222222222222"
+const zoneBody = `{"zone":"Asia/Shanghai","revision":"` + utcRevision + `"}`
+
+func (r *fakeRouter) zoneRevision() string {
+	if r.zone == "Asia/Shanghai" {
+		return shanghaiRevision
+	}
+	return utcRevision
+}
 
 func (r *fakeRouter) Timezones(context.Context) (openwrt.Timezones, error) {
-	return openwrt.Timezones{Current: r.zone, Zones: []string{"UTC", "Asia/Shanghai"}}, r.zoneErr
+	return openwrt.Timezones{Current: r.zone, Revision: r.zoneRevision(), Zones: []string{"UTC", "Asia/Shanghai"}}, r.zoneErr
 }
 
 func (r *fakeRouter) RecoverTimezone(context.Context) error { return nil }
 
-func (r *fakeRouter) SetTimezone(_ context.Context, zone string) error {
+func (r *fakeRouter) SetTimezone(_ context.Context, revision, zone string) error {
 	if zone != "UTC" && zone != "Asia/Shanghai" {
 		return openwrt.ErrInvalidTimezone
+	}
+	if zone == r.zone {
+		return nil
+	}
+	if revision != r.zoneRevision() {
+		return openwrt.ErrTimezoneChanged
 	}
 	r.writes++
 	if r.writeErr != nil {
@@ -42,10 +57,15 @@ func TestTimezoneLifecycle(t *testing.T) {
 			t.Fatalf("%s: %d %s", method, got.Code, got.Body)
 		}
 	}
-	check("GET", "", `{"current":"UTC","zones":["UTC","Asia/Shanghai"],"routerTime":"2026-12-18T08:05:00Z"}`)
-	saved := `{"current":"Asia/Shanghai","zones":["UTC","Asia/Shanghai"],"routerTime":"2026-12-18T16:05:00+08:00"}`
+	check("GET", "", `{"current":"UTC","revision":"`+utcRevision+`","zones":["UTC","Asia/Shanghai"],"routerTime":"2026-12-18T08:05:00Z"}`)
+	saved := `{"current":"Asia/Shanghai","revision":"` + shanghaiRevision + `","zones":["UTC","Asia/Shanghai"],"routerTime":"2026-12-18T16:05:00+08:00"}`
+	check("PUT", zoneBody, saved)
 	check("PUT", zoneBody, saved)
 	check("GET", "", saved)
+	stale := `{"zone":"UTC","revision":"` + utcRevision + `"}`
+	if w := settingRequest(h, c, zonePath, "PUT", stale, nil); w.Code != 412 || w.Body.Len() != 0 {
+		t.Fatalf("stale edit: HTTP %d %s", w.Code, w.Body)
+	}
 	plan := planRequest(h, c, "GET", "", nil)
 	if r.writes != 1 || r.zone != "Asia/Shanghai" || !strings.Contains(plan.Body.String(), "16:05:00+08:00") {
 		t.Fatal("time zone change not reflected in reboot plan")
@@ -61,8 +81,17 @@ func TestTimezoneValidationAndFailures(t *testing.T) {
 	h := newHandler(t, r)
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 	for _, body := range []string{
-		"null", "{}", `{"zone":null}`, `{"zone":""}`, `{"zone":42}`, `{"zone":"Unknown"}`,
-		`{"zone":"UTC","zone":"UTC"}`, `{"Zone":"UTC"}`, `{"zone":"UTC","extra":true}`,
+		"null", "{}", `{"zone":"UTC"}`, `{"zone":"UTC","revision":null}`, `{"zone":"UTC","revision":""}`,
+		strings.Replace(zoneBody, utcRevision, strings.Repeat("A", 32), 1),
+		strings.Replace(zoneBody, utcRevision, "bad", 1),
+		strings.Replace(zoneBody, `"revision"`, `"revision":"`+utcRevision+`","revision"`, 1),
+		strings.Replace(zoneBody, `"zone"`, `"zone":"UTC","zone"`, 1),
+		strings.Replace(zoneBody, `"zone"`, `"Zone"`, 1),
+		strings.Replace(zoneBody, `"zone"`, `"extra":true,"zone"`, 1),
+		strings.Replace(zoneBody, `"Asia/Shanghai"`, "null", 1),
+		strings.Replace(zoneBody, `"Asia/Shanghai"`, "42", 1),
+		strings.Replace(zoneBody, "Asia/Shanghai", "", 1),
+		strings.Replace(zoneBody, "Asia/Shanghai", "Unknown", 1),
 		zoneBody + "{}", zoneBody + strings.Repeat(" ", 512),
 	} {
 		got := settingRequest(h, c, zonePath, "PUT", body, nil)

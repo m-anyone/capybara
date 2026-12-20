@@ -16,7 +16,7 @@ test("四项系统配置待恢复时显示重试提示和请求编号, 等待用
   for (const save of [
     () => setHostname("Office", { hostname: "Old", configured: "Old" }),
     () => saveHosts({ hosts: [], revision: "a".repeat(32) }),
-    () => setTimezone("UTC"),
+    () => setTimezone("UTC", "a".repeat(32)),
     () => savePlan({ ...plan, enabled: false }, plan),
   ]) {
     await assert.rejects(save(), (error: unknown) => {
@@ -34,7 +34,7 @@ test("待恢复提示仅适用于带标记的 503 保存响应", async t => {
   const api = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503, headers }));
   await assert.rejects(loadPlan(), /重启计划操作失败/);
   api.mock.mockImplementation(() => new Response(null, { status: 503, headers: { "X-Capybara-Import-Pending": "0" } }));
-  await assert.rejects(setTimezone("UTC"), /时区保存失败/);
+  await assert.rejects(setTimezone("UTC", "a".repeat(32)), /时区保存失败/);
   api.mock.mockImplementation(() => new Response(null, { status: 409, headers }));
-  await assert.rejects(setTimezone("UTC"), /cron 服务/);
+  await assert.rejects(setTimezone("UTC", "a".repeat(32)), /cron 服务/);
 });

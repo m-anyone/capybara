@@ -16,8 +16,12 @@ func (a *api) timezone(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	if r.Method == http.MethodPut {
-		zone, ok := readField(w, r, "zone", 512)
-		if !ok {
+		var zone, revision string
+		if !readObject(w, r, 512, map[string]any{"zone": &zone, "revision": &revision}) {
+			return
+		}
+		if zone == "" || !openwrt.ValidRevision(revision) {
+			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		if !a.prepareConfigWrite(w, ctx, importTimezoneStep, 60*time.Second, func() (bool, error) {
@@ -26,10 +30,12 @@ func (a *api) timezone(w http.ResponseWriter, r *http.Request) {
 		}) {
 			return
 		}
-		if err := a.timezoneResult(ctx, a.router.SetTimezone(ctx, zone)); err != nil {
+		if err := a.timezoneResult(ctx, a.router.SetTimezone(ctx, revision, zone)); err != nil {
 			switch {
 			case errors.Is(err, openwrt.ErrTimezonePending):
 				w.WriteHeader(http.StatusConflict)
+			case errors.Is(err, openwrt.ErrTimezoneChanged), errors.Is(err, openwrt.ErrTimezoneConflict):
+				w.WriteHeader(http.StatusPreconditionFailed)
 			case errors.Is(err, openwrt.ErrCronStopped):
 				w.WriteHeader(http.StatusBadGateway)
 			case errors.Is(err, openwrt.ErrInvalidTimezone):

@@ -37,7 +37,7 @@ const responses = {
     time: routerTime, level: "INFO", module: "devices", action: "devices.list", message: "已加载连接设备",
     result: "ok", requestId: "0123456789abcdef", status: 200,
   }] },
-  timezone: { routerTime, current: "Asia/Shanghai", zones: ["Asia/Shanghai", "Asia/Tokyo"] },
+  timezone: { routerTime, current: "Asia/Shanghai", zones: ["Asia/Shanghai", "Asia/Tokyo"], revision: "a".repeat(32) },
   settings: { port: 8080, fixed: false },
   update: { state: "ready", current: "1.0.0", latest: "1.0.1", supported: true },
 };

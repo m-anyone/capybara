@@ -54,7 +54,7 @@ func TestReplaceImportTimezone(t *testing.T) {
 				t.Fatal("unexpected command")
 				return nil
 			}
-			err := c.changeTimezone(t.Context(), imported.Name, original.Name, true)
+			err := c.changeTimezone(t.Context(), original.Name, timezoneWriteOptions{importZone: imported.Name, rollback: true})
 			if !errors.Is(err, tc.wantErr) || (tc.reload && (writes != 1 || reloads != 1)) || (!tc.reload && (writes != 0 || reloads != 0)) {
 				t.Fatalf("recovery: err=%v writes=%d reloads=%d", err, writes, reloads)
 			}
