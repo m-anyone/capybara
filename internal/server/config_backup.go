@@ -88,9 +88,14 @@ func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) 
 		// 同一次请求可能包含上次恢复, 新的导入和失败后的回滚.
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(95 * time.Second))
 		if a.recoverConfigImport(ctx) != nil {
-			w.WriteHeader(http.StatusInternalServerError)
+			a.scheduleImportRecovery()
+			retryImportRecovery(w)
 			return
 		}
+	} else if _, pending, err := a.db.ConfigImportStatus(ctx); err != nil || pending {
+		// 导出和预览只读. 待恢复时, 系统的部分配置和 SQLite 可能来自不同版本.
+		retryImportRecovery(w)
+		return
 	}
 	zones, err := a.router.Timezones(ctx)
 	if err != nil {
@@ -156,7 +161,9 @@ func (a *api) configBackup(w http.ResponseWriter, r *http.Request, data []byte) 
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, errFixedPort), errors.Is(err, syscall.EADDRINUSE):
 		w.WriteHeader(http.StatusLocked)
-	case errors.Is(err, errRollback), errors.Is(err, openwrt.ErrCronRollback):
+	case errors.Is(err, errRollback):
+		retryImportRecovery(w)
+	case errors.Is(err, openwrt.ErrCronRollback):
 		w.WriteHeader(http.StatusInternalServerError)
 	case errors.Is(err, openwrt.ErrHostConflict):
 		w.WriteHeader(http.StatusConflict)

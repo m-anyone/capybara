@@ -188,19 +188,20 @@ func (r *failingZoneRouter) ReplaceImportHostname(ctx context.Context, expected,
 func TestConfigBackupRollback(t *testing.T) {
 	for _, tc := range []struct {
 		failRollback bool
-		status       int
 		live, saved  string
-	}{{false, 503, "before", "saved"}, {true, 500, "Office-Router", "Office-Router"}} {
+	}{{false, "before", "saved"}, {true, "Office-Router", "Office-Router"}} {
 		old := []openwrt.Host{{Name: "old.lan", IP: "192.168.1.1"}}
 		saved := "saved"
 		r := &fakeRouter{hostname: "before", configuredHostname: &saved, zone: "UTC", hosts: old}
 		h := newHandler(t, r).(*api)
+		defer h.WaitForSetup()
 		h.router = &failingZoneRouter{r, tc.failRollback}
 		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 		w := confirmedImport(t, h, c, backupV1)
 		// 设备名回滚失败时仍应恢复主机记录, SQLite 维持导入前的配置.
 		app, err := h.db.ExportConfig(t.Context())
-		if w.Code != tc.status || r.hostname != tc.live || r.hostnameState().Configured != tc.saved || r.zone != "UTC" ||
+		pending := w.Header().Get("X-Capybara-Import-Pending") == "1"
+		if w.Code != 503 || pending != tc.failRollback || r.hostname != tc.live || r.hostnameState().Configured != tc.saved || r.zone != "UTC" ||
 			!reflect.DeepEqual(r.hosts, old) || err != nil || len(app.DeviceNotes) != 0 {
 			t.Fatalf("rollback: %d, names=%+v, hosts=%v, err=%v", w.Code, r.hostnameState(), r.hosts, err)
 		}

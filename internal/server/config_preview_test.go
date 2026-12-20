@@ -84,11 +84,25 @@ func TestConfigPreviewPortScope(t *testing.T) {
 }
 
 func TestConfigPreviewAfterRecovery(t *testing.T) {
-	h, r, before := interruptedImport(t, 4)
+	r := &fakeRouter{hostname: "before", zone: "UTC"}
+	h := newHandler(t, r).(*api)
+	defer h.WaitForSetup()
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 	id := previewRevision(t, h, c, backupV1)
+	h.router = &failingZoneRouter{r, true}
+	if w := configRequest(h, c, "PUT", backupV1, withPreview(id)); w.Code != 503 || r.hostname != "Office-Router" {
+		t.Fatalf("expected pending hostname: HTTP %d, %s", w.Code, r.hostname)
+	}
+	checkPendingSteps(t, h, 1<<importHostnameStep)
+	// 另一端保留了导入前的预览. 故障解除后先回滚设备名, 再核对期间发生的外部编辑.
+	h.router = r
+	r.hosts = []openwrt.Host{{Name: "external.lan", IP: "192.168.1.8"}}
 	w := configRequest(h, c, "PUT", backupV1, withPreview(id))
-	if w.Code != 412 || r.zone != before.Timezone || r.hostname != before.Hostname {
+	if w.Code != 412 || r.zone != "UTC" || r.hostname != "before" || len(r.hosts) != 1 || r.hosts[0].Name != "external.lan" {
 		t.Fatalf("expected reconfirmation after recovery: HTTP %d, %s, %s", w.Code, r.zone, r.hostname)
+	}
+	checkPendingSteps(t, h, 0)
+	if w := confirmedImport(t, h, c, backupV1); w.Code != 204 || r.hostname != "Office-Router" {
+		t.Fatalf("new preview after recovery: HTTP %d, %s", w.Code, r.hostname)
 	}
 }

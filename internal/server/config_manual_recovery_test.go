@@ -63,7 +63,7 @@ func TestManualSaveAfterImportCleanupFailure(t *testing.T) {
 				BEGIN SELECT RAISE(ABORT, 'cleanup failed'); END`); err != nil {
 				t.Fatal(err)
 			}
-			if w := confirmedImport(t, h, c, string(data)); w.Code != 500 {
+			if w := confirmedImport(t, h, c, string(data)); w.Code != 503 || w.Header().Get("X-Capybara-Import-Pending") != "1" {
 				t.Fatalf("import: %d", w.Code)
 			}
 			check(before, 2)

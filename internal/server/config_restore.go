@@ -74,6 +74,7 @@ func (a *api) restoreConfig(ctx context.Context, current configSnapshot, next ba
 	if err := a.db.BeginConfigImport(ctx, before, target); err != nil {
 		return err
 	}
+	defer a.reconcileImportReboot()
 	err = a.applyPort(ctx, w, port, func(ctx context.Context) error {
 		write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
@@ -87,6 +88,12 @@ func (a *api) restoreConfig(ctx context.Context, current configSnapshot, next ba
 			if err := a.db.SetConfigImportPending(write, pendingSteps); err != nil {
 				return err
 			}
+			// 时区和计划都会影响 cron 的重启时刻. 在改动系统前先持久化暂停标记.
+			if i == importPlanStep || i == importTimezoneStep {
+				if err := a.pauseImportReboot(); err != nil {
+					return err
+				}
+			}
 			if err := step.replace(write); err != nil {
 				return err
 			}
@@ -98,6 +105,7 @@ func (a *api) restoreConfig(ctx context.Context, current configSnapshot, next ba
 		return nil
 	})
 	if err != nil && a.recoverConfigImport(context.WithoutCancel(ctx)) != nil {
+		a.scheduleImportRecovery()
 		return errRollback
 	}
 	return err

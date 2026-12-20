@@ -66,7 +66,7 @@ func (a *api) deviceLimits(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusPreconditionFailed)
 		case r.Method == http.MethodPut && errors.Is(err, openwrt.ErrLimitPending):
 			a.recordLimitFailure(ctx, err)
-			a.scheduleRetry(&a.limitRetries, a.refreshDeviceLimits)
+			a.scheduleRecovery(recoverLimits)
 			w.WriteHeader(http.StatusConflict)
 		case errors.Is(err, openwrt.ErrInvalidLimit):
 			w.WriteHeader(http.StatusBadRequest)

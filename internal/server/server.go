@@ -57,22 +57,24 @@ type api struct {
 	reading  chan struct{}
 	repeats  repeats
 	http.Handler
-	runtime      Runtime
-	updates      updateTask
-	traffic      traffic.History
-	wifiFaults   wifiFaultLog
-	wifiRetries  systemRetries
-	zoneRetries  systemRetries
-	zonePending  atomic.Uint64
-	limitRetries systemRetries
-	limitPending atomic.Uint64
-	setup        trafficTask
-	router       router
-	db           *store.Store
-	state        state
-	manual       rebootGuard
-	migration    sync.RWMutex
-	importGate   chan struct{}
+	runtime       Runtime
+	updates       updateTask
+	traffic       traffic.History
+	wifiFaults    wifiFaultLog
+	recovery      recoveryQueue
+	rebootPending atomic.Bool
+	rebootCleanup atomic.Bool
+	updateBlocked atomic.Bool
+	importBlocked atomic.Bool
+	zonePending   atomic.Uint64
+	limitPending  atomic.Uint64
+	setup         trafficTask
+	router        router
+	db            *store.Store
+	state         state
+	manual        rebootGuard
+	migration     sync.RWMutex
+	importGate    chan struct{}
 }
 
 type Handler interface {

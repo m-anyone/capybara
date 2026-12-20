@@ -12,7 +12,7 @@ import (
 func (a *api) timezoneResult(ctx context.Context, err error) error {
 	if errors.Is(err, openwrt.ErrTimezonePending) {
 		a.noteTimezonePending(ctx)
-		a.scheduleRetry(&a.zoneRetries, a.recoverTimezone)
+		a.scheduleRecovery(recoverZone)
 	} else if errors.Is(err, openwrt.ErrTimezoneConflict) {
 		diagnostics.Warn(ctx, "system.timezone_recovery", "skipped", diagnostics.Reason("timezone_conflict"))
 	}

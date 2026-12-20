@@ -14,6 +14,7 @@ func (a *api) prepareConfigWrite(w http.ResponseWriter, ctx context.Context, ste
 	selected := 1 << step
 	pending, err := a.db.PendingConfigImportSteps(ctx)
 	if err != nil {
+		a.scheduleImportRecovery()
 		return retryImportRecovery(w)
 	}
 	if pending&selected == 0 {
@@ -24,6 +25,7 @@ func (a *api) prepareConfigWrite(w http.ResponseWriter, ctx context.Context, ste
 	if validate != nil {
 		valid, err := validate()
 		if err != nil {
+			a.scheduleImportRecovery()
 			return retryImportRecovery(w)
 		}
 		if !valid {
@@ -32,6 +34,7 @@ func (a *api) prepareConfigWrite(w http.ResponseWriter, ctx context.Context, ste
 		}
 	}
 	if err := a.recoverBeforeSave(ctx, selected); err != nil {
+		a.scheduleImportRecovery()
 		return retryImportRecovery(w)
 	}
 	return true

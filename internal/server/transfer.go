@@ -46,6 +46,11 @@ func (a *api) configTransfer(w http.ResponseWriter, r *http.Request) {
 	}
 	finish := a.beginActivity(w, exclusiveChange)
 	if finish == nil {
+		// 后台回滚或分步恢复也会占用迁移锁. 查询进度, 让当前请求同样得到恢复提示.
+		if _, pending, err := a.db.ConfigImportStatus(r.Context()); err == nil && pending && w.Header().Get("X-Capybara-Reboot-Pending") == "" {
+			retryImportRecovery(w)
+			return
+		}
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}

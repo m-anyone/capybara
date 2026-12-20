@@ -12,7 +12,7 @@ func (a *api) scheduleTraffic(ctx context.Context) {
 		return
 	}
 	if _, retry := a.checkSchedule(ctx, true, ""); retry {
-		a.scheduleRetry(&a.setup.archive.retries, a.retryArchive)
+		a.scheduleRecovery(recoverArchive)
 	}
 }
 
@@ -55,7 +55,7 @@ func (a *api) repairArchive(ctx context.Context, issue archiveIssue, finish func
 		diagnostics.Warn(ctx, "traffic.repair", "failed", diagnostics.Reason(archiveReason(result.Reason)))
 	}
 	if retry && apply {
-		a.scheduleRetry(&a.setup.archive.retries, a.retryArchive)
+		a.scheduleRecovery(recoverArchive)
 	}
 	a.setup.complete(&a.setup.archive.status, result, finish)
 }

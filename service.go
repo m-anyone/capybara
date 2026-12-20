@@ -100,11 +100,15 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 		return false, err
 	}
 	defer db.Close()
-	s.finishUpdate(ctx)
+	s.logUpdate(ctx)
 
 	svc := newService(device.SetManagementPort)
 	rt := server.Runtime{Version: version, Updater: program, UpdateFailure: failure, Port: svc.port}
-	rt.RetryWiFiEdits = func(ctx context.Context) bool { return device.RetryWiFi(ctx) == openwrt.WiFiRetry }
+	rt.RetryWiFi = func(ctx context.Context) bool { return device.RetryWiFi(ctx) == openwrt.WiFiRetry }
+	rt.WiFiRecoveryStatus = device.WiFiRecoveryStatus
+	rt.UpgradeRebootGuard = device.UpgradeRebootGuard
+	rt.PauseReboot = openwrt.PauseImportReboot
+	rt.FinishUpdate = func() error { return s.recovery.Finish(s.trial) }
 	rt.ScheduleTraffic = func(ctx context.Context, apply bool, expected string) (openwrt.ArchiveSchedule, error) {
 		return device.TrafficSchedule(ctx, s.path, apply, expected)
 	}
@@ -113,14 +117,6 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 	}
 	handler := server.NewWithRuntime(device, web, db, rt)
 	svc.http.Handler = svc.guard(handler)
-	// 在恢复导入之前更新受管 cron 命令, 全程由启动阶段的共享锁保护.
-	if err := device.UpgradeRebootGuard(ctx); err != nil {
-		reason := "config"
-		if errors.Is(err, openwrt.ErrCronConflict) {
-			reason = "conflict"
-		}
-		diagnostics.Warn(ctx, "reboot.guard", "failed", diagnostics.Reason(reason))
-	}
 	// 交接旧配置所需的写操作在迁移提交之后执行.
 	handler.AdoptSystemConfig(ctx)
 	s.guard.End()
@@ -157,7 +153,7 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 	return true, s.guard.Handoff(func() error { return program.Exec(ctx, db.Snapshot) })
 }
 
-func (s startup) finishUpdate(ctx context.Context) {
+func (s startup) logUpdate(ctx context.Context) {
 	if s.trial != nil {
 		diagnostics.Info(ctx, "service.restart", "success", slog.String("version", version))
 	}
@@ -168,8 +164,5 @@ func (s startup) finishUpdate(ctx context.Context) {
 		if s.recovery.Resumed {
 			diagnostics.Info(ctx, "service.recover_new", "success")
 		}
-	}
-	if err := s.recovery.Finish(s.trial); err != nil {
-		diagnostics.Warn(ctx, "service.cleanup", "failed", diagnostics.Reason("storage"))
 	}
 }

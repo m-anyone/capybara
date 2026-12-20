@@ -178,6 +178,12 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 
 // 热点和网卡写入共用恢复流程. 恢复完成后由前端刷新配置并重新确认本次操作.
 func (a *api) wifiWriteOK(w http.ResponseWriter, err error) bool {
+	// 成功写入后也可能留下待清理的记录. 统一核对新增、编辑、删除和关联的网卡操作.
+	if errors.Is(err, openwrt.ErrWiFiEditPending) || errors.Is(err, openwrt.ErrWiFiRollback) {
+		a.scheduleWiFiRecovery()
+	} else if a.runtime.WiFiRecoveryStatus != nil {
+		a.checkWiFiRecovery()
+	}
 	switch {
 	case err == nil:
 		return true
@@ -186,7 +192,6 @@ func (a *api) wifiWriteOK(w http.ResponseWriter, err error) bool {
 	case errors.Is(err, openwrt.ErrWiFiSharedLAN):
 		w.WriteHeader(http.StatusUnprocessableEntity)
 	case errors.Is(err, openwrt.ErrWiFiEditPending):
-		a.scheduleWiFiEdits()
 		w.WriteHeader(http.StatusFailedDependency)
 	case errors.Is(err, openwrt.ErrWiFiRollback):
 		w.WriteHeader(http.StatusInternalServerError)

@@ -184,7 +184,7 @@ func (a *api) WaitForSetup() {
 	probe := job.archive.probe
 	done := job.done
 	job.mu.Unlock()
-	stopRetries(&a.wifiRetries, &a.limitRetries, &a.zoneRetries, &job.archive.retries)
+	a.recovery.stop()
 	a.traffic.Stop()
 	a.updates.stop()
 	if probe != nil {

@@ -102,7 +102,19 @@ func TestConfigImportPowerLoss(t *testing.T) {
 			r.hostname, r.configuredHostname = "temporary", &state.Hostname
 		}
 		db := openDatabase(t, filepath.Join(root, "data", "capybara.db"))
-		return New(r, fstest.MapFS{}, db).(*api), r
+		h := New(r, fstest.MapFS{}, db).(*api)
+		// 用独立文件模拟 cron 可见的标记. 子进程突然退出后, 父进程可在服务启动前检查.
+		h.runtime.PauseReboot = func(pause bool) error {
+			marker := filepath.Join(root, "paused")
+			if pause {
+				return os.WriteFile(marker, nil, 0600)
+			}
+			if err := os.Remove(marker); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			return nil
+		}
+		return h, r
 	}
 	if root := os.Getenv("CAPYBARA_TEST_IMPORT_ROOT"); root != "" {
 		h, r := boot(t, root, os.Getenv("CAPYBARA_TEST_IMPORT_CUT"))
@@ -124,12 +136,22 @@ func TestConfigImportPowerLoss(t *testing.T) {
 	for _, step := range []string{"hosts", "hostname", "timezone", "cron"} {
 		t.Run(step, func(t *testing.T) {
 			root := t.TempDir()
+			checkPaused := func(want bool) {
+				t.Helper()
+				_, err := os.Stat(filepath.Join(root, "paused"))
+				if want && err != nil || !want && !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("expected cron pause %t after %s: %v", want, step, err)
+				}
+			}
 			interruptConfigImport(t, root, step)
+			checkPaused(step == "timezone" || step == "cron")
 			if step == "cron" {
 				// 系统已启用 03:00 重启计划. 回滚 cron 和时区后再次断电.
 				interruptConfigImport(t, root, "recover")
+				checkPaused(true)
 			}
 			h, r := boot(t, root, "")
+			defer h.WaitForSetup()
 			ctx := t.Context()
 			if app, err := h.db.ExportConfig(ctx); err != nil || !reflect.DeepEqual(app, before.App) {
 				t.Fatalf("unexpected application settings before recovery: %+v, err=%v", app, err)
@@ -145,6 +167,7 @@ func TestConfigImportPowerLoss(t *testing.T) {
 				// 时区暂时无法重载时先恢复其他独立项, 将原来的运行名称留到重载完成后还原.
 				r.zoneErr = errors.New("system is busy")
 				h.AdoptSystemConfig(ctx)
+				checkPaused(true)
 				if r.hostname != "Office-Router" || !reflect.DeepEqual(r.hosts, before.Hosts) {
 					t.Fatalf("out-of-order rollback: names=%+v hosts=%v", r.hostnameState(), r.hosts)
 				}
@@ -152,6 +175,7 @@ func TestConfigImportPowerLoss(t *testing.T) {
 			}
 			for range 2 {
 				h.AdoptSystemConfig(ctx)
+				checkPaused(false)
 				if got, err := h.snapshot(ctx, r.zone); err != nil || !reflect.DeepEqual(got.backupConfig, before) || got.names.Hostname != wantLive {
 					t.Fatalf("config after recovery: %+v, err=%v", got, err)
 				}

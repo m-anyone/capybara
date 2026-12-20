@@ -90,6 +90,7 @@ func TestImportRecoveryRespectsProgress(t *testing.T) {
 func TestImportRecoveryRetriesBeforeNextImport(t *testing.T) {
 	ctx := t.Context()
 	a, r, before := interruptedImport(t, 4)
+	defer a.WaitForSetup()
 	r.zoneErr = errors.New("system is busy")
 	a.AdoptSystemConfig(ctx)
 	if row, err := a.db.PendingConfigImport(ctx); err != nil || row == nil || row.Pending != 1<<2 ||
@@ -97,7 +98,7 @@ func TestImportRecoveryRetriesBeforeNextImport(t *testing.T) {
 		t.Fatalf("recovery stopped early: row=%v, err=%v", row != nil, err)
 	}
 	c := request(a, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
-	if w := configRequest(a, c, "PUT", backupV1, withPreview(strings.Repeat("a", 32))); w.Code != 500 {
+	if w := configRequest(a, c, "PUT", backupV1, withPreview(strings.Repeat("a", 32))); w.Code != 503 || w.Header().Get("X-Capybara-Import-Pending") != "1" {
 		t.Fatalf("replaced unresolved import: %d", w.Code)
 	}
 	// 管理员对已恢复的设备名和计划做出与导入目标相同的修改. 重试只处理时区.

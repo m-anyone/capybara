@@ -13,13 +13,17 @@ import (
 )
 
 type Runtime struct {
-	ScheduleTraffic func(ctx context.Context, apply bool, expected string) (openwrt.ArchiveSchedule, error)
-	RetryWiFiEdits  func(context.Context) bool
-	Port            func() int
-	ChangePort      func(ctx context.Context, port int, save func(context.Context) error) error
-	Version         string
-	Updater         Updater
-	UpdateFailure   string
+	ScheduleTraffic    func(ctx context.Context, apply bool, expected string) (openwrt.ArchiveSchedule, error)
+	RetryWiFi          func(context.Context) bool
+	WiFiRecoveryStatus func() openwrt.WiFiRecovery
+	UpgradeRebootGuard func(context.Context) error
+	PauseReboot        func(bool) error
+	FinishUpdate       func() error
+	Port               func() int
+	ChangePort         func(ctx context.Context, port int, save func(context.Context) error) error
+	Version            string
+	Updater            Updater
+	UpdateFailure      string
 }
 
 type serviceSettings struct {

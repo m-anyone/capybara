@@ -189,14 +189,14 @@ func TestDeviceLimitRetryAlongsideWiFi(t *testing.T) {
 			return ctx.Err()
 		}}
 		wifiCalls := 0
-		h.runtime.RetryWiFiEdits = func(ctx context.Context) bool {
+		h.runtime.RetryWiFi = func(ctx context.Context) bool {
 			wifiCalls++
 			<-ctx.Done()
 			return true
 		}
 		schedule := func() {
-			h.scheduleRetry(&h.limitRetries, h.refreshDeviceLimits)
-			h.scheduleWiFiEdits()
+			h.scheduleRecovery(recoverLimits)
+			h.scheduleWiFiRecovery()
 		}
 		schedule()
 		time.Sleep(6 * time.Second)

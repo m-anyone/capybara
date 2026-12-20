@@ -15,21 +15,30 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 	// 时区恢复和导入回滚可能触发重试. 启动检查完成后再允许后台写入.
 	a.migration.Lock()
 	defer a.migration.Unlock()
+	if a.cleanupUpdate(ctx, false) {
+		a.scheduleRecovery(recoverUpdate)
+	}
+	// 旧版 cron 命令完成升级后才能用当前格式区分受管计划和外部改动.
+	if a.upgradeRebootGuard(ctx) {
+		a.scheduleRecovery(recoverReboot)
+	}
 	zone, stopZone := context.WithTimeout(ctx, 35*time.Second)
 	if a.recoverTimezone(zone) {
-		a.scheduleRetry(&a.zoneRetries, a.recoverTimezone)
+		a.scheduleRecovery(recoverZone)
 	}
 	stopZone()
-	_ = a.recoverConfigImport(ctx)
+	if a.recoverConfigImport(ctx) != nil {
+		a.scheduleImportRecovery()
+	}
 	// 限速和流量归档独立核对, 各自处理启动失败.
 	check, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	if a.refreshDeviceLimits(check) {
-		a.scheduleRetry(&a.limitRetries, a.refreshDeviceLimits)
+		a.scheduleRecovery(recoverLimits)
 	}
 	a.scheduleTraffic(ctx)
-	// 开机时仍在等待无线接口就绪的编辑, 交给后台继续核对.
-	a.scheduleWiFiEdits()
+	// 防火墙核验前已进行首轮 WiFi 恢复, 后台接手尚未完成的网段.
+	a.checkWiFiRecovery()
 }
 
 // 读取和导出使用同一份系统计划. 执行服务异常时仍可查看, 恢复或关闭已有计划.

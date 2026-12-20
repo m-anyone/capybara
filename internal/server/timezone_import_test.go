@@ -46,20 +46,20 @@ func TestTimezoneRecoveryDuringImport(t *testing.T) {
 		defer h.WaitForSetup()
 		h.router = r
 		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
-		if w := confirmedImport(t, h, c, backupV1); w.Code != http.StatusInternalServerError {
+		if w := confirmedImport(t, h, c, backupV1); w.Code != http.StatusServiceUnavailable || w.Header().Get("X-Capybara-Import-Pending") != "1" {
 			t.Fatal(w.Code)
 		}
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		if !slices.Equal(r.events, []string{"apply", "rollback", "recover"}) || r.zone != "UTC" || r.hostname != "before" {
+		// 后台自动衔接时区恢复和剩余导入回滚. 重启服务后只需核对时区.
+		if !slices.Equal(r.events, []string{"apply", "rollback", "recover", "rollback"}) || r.zone != "UTC" || r.hostname != "before" {
 			t.Fatal(r.events, r.zone, r.hostname)
 		}
-		// 后台只恢复时区. 由下一次启动按导入记录核对该步并清除进度.
-		if row, err := h.db.PendingConfigImport(t.Context()); err != nil || row == nil || row.Pending != 1<<2 {
+		if row, err := h.db.PendingConfigImport(t.Context()); err != nil || row != nil {
 			t.Fatal(row, err)
 		}
 		h.AdoptSystemConfig(t.Context())
-		if !slices.Equal(r.events[3:], []string{"recover", "rollback"}) {
+		if !slices.Equal(r.events[4:], []string{"recover"}) {
 			t.Fatal(r.events)
 		}
 		if row, err := h.db.PendingConfigImport(t.Context()); err != nil || row != nil {
@@ -107,6 +107,7 @@ func TestManualHostnameRecoveryWaitsForTimezone(t *testing.T) {
 	saved := "original"
 	r := &fakeRouter{hostname: "temporary", configuredHostname: &saved, zone: "UTC"}
 	h := newHandler(t, r).(*api)
+	defer h.WaitForSetup()
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 	current, err := h.snapshot(ctx, r.zone)
 	if err != nil {

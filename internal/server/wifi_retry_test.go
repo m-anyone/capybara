@@ -22,7 +22,7 @@ func TestWiFiEditRetryBackoff(t *testing.T) {
 		defer h.WaitForSetup()
 		start := time.Now()
 		var calls []int
-		h.runtime.RetryWiFiEdits = func(ctx context.Context) bool {
+		h.runtime.RetryWiFi = func(ctx context.Context) bool {
 			calls = append(calls, int(time.Since(start)/time.Second))
 			return len(calls) < 6
 		}
@@ -53,7 +53,7 @@ func TestWiFiRecoveryResponses(t *testing.T) {
 		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 		r.reads = 0
 		calls := 0
-		h.runtime.RetryWiFiEdits = func(context.Context) bool { calls++; return false }
+		h.runtime.RetryWiFi = func(context.Context) bool { calls++; return false }
 		for _, tc := range []struct {
 			cause     error
 			status    int
@@ -94,7 +94,7 @@ func TestWiFiEditRetryOnPending(t *testing.T) {
 		defer h.WaitForSetup()
 		release := make(chan struct{})
 		calls := 0
-		h.runtime.RetryWiFiEdits = func(ctx context.Context) bool {
+		h.runtime.RetryWiFi = func(ctx context.Context) bool {
 			calls++
 			if calls == 1 {
 				select {
@@ -123,7 +123,7 @@ func TestWiFiEditRetryOnPending(t *testing.T) {
 		// 扫描进行时并发收到多个新操作. 首轮完成后需额外核对一次.
 		var wg sync.WaitGroup
 		for range 20 {
-			wg.Go(h.scheduleWiFiEdits)
+			wg.Go(h.scheduleWiFiRecovery)
 		}
 		wg.Wait()
 		time.Sleep(10 * time.Second)
@@ -144,15 +144,15 @@ func TestWiFiEditRetryStop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHandler(t, &fakeRouter{}).(*api)
 		var finished int
-		h.runtime.RetryWiFiEdits = func(ctx context.Context) bool {
+		h.runtime.RetryWiFi = func(ctx context.Context) bool {
 			<-ctx.Done()
 			finished++
 			return true
 		}
-		h.scheduleWiFiEdits()
+		h.scheduleWiFiRecovery()
 		time.Sleep(6 * time.Second)
 		h.WaitForSetup()
-		h.scheduleWiFiEdits()
+		h.scheduleWiFiRecovery()
 		time.Sleep(time.Minute)
 		if finished != 1 || !h.migration.TryLock() {
 			t.Fatalf("retry still active after shutdown: %d", finished)
@@ -165,8 +165,8 @@ func TestWiFiEditRetryDuringUpdate(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h, call := testUpdate(t, &fakeUpdater{}, "1.0.0")
 		calls := 0
-		h.runtime.RetryWiFiEdits = func(context.Context) bool { calls++; return false }
-		h.scheduleWiFiEdits()
+		h.runtime.RetryWiFi = func(context.Context) bool { calls++; return false }
+		h.scheduleWiFiRecovery()
 		call(checkBody, 202)
 		waitUpdate(t, h)
 		call(downloadBody, 202)

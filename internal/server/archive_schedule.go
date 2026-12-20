@@ -21,7 +21,6 @@ type archiveMonitor struct {
 	status   setupStatus
 	issue    *archiveIssue
 	expected string
-	retries  systemRetries
 	next     time.Time
 	probe    chan struct{}
 	cancel   context.CancelFunc

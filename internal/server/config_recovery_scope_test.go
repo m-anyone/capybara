@@ -19,6 +19,7 @@ const interruptedPlanJSON = `{"enabled":true,"time":"04:00","days":[1,7]}`
 
 func TestManualRecoveryScope(t *testing.T) {
 	h, r, before := interruptedImport(t, 4)
+	defer h.WaitForSetup()
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 	// 读取和无效请求应保留全部进度.
 	if settingRequest(h, c, zonePath, "GET", "", nil).Code != 200 ||
@@ -78,7 +79,8 @@ func TestManualRecoveryConcurrentProgress(t *testing.T) {
 			t.Fatal("started recovery before acquiring the lock")
 		}
 		w := settingRequest(h, c, zonePath, "PUT", `{"zone":"UTC","revision":"`+shanghaiRevision+`"}`, nil)
-		if w.Code != 200 || r.zone != "UTC" || configRequest(h, c, "GET", "", nil).Code != 503 {
+		export := configRequest(h, c, "GET", "", nil)
+		if w.Code != 200 || r.zone != "UTC" || export.Code != 503 || export.Header().Get("X-Capybara-Import-Pending") != "1" {
 			t.Fatal("independent setting or import lock")
 		}
 		checkPendingSteps(t, h, both)
@@ -102,7 +104,7 @@ func TestManualRecoveryAfterTimezoneRetry(t *testing.T) {
 		defer h.WaitForSetup()
 		h.router = r
 		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
-		if w := confirmedImport(t, h, c, backupV1); w.Code != http.StatusInternalServerError {
+		if w := confirmedImport(t, h, c, backupV1); w.Code != http.StatusServiceUnavailable || w.Header().Get("X-Capybara-Import-Pending") != "1" {
 			t.Fatal(w.Code)
 		}
 		time.Sleep(time.Minute)
@@ -110,7 +112,7 @@ func TestManualRecoveryAfterTimezoneRetry(t *testing.T) {
 		if r.zone != "UTC" || r.pending {
 			t.Fatal("background recovery did not finish")
 		}
-		checkPendingSteps(t, h, 1<<importTimezoneStep)
+		checkPendingSteps(t, h, 0)
 		if w := settingRequest(h, c, zonePath, "PUT", zoneBody, nil); w.Code != 200 {
 			t.Fatal(w.Code)
 		}
