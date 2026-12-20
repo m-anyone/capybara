@@ -13,7 +13,7 @@ const powerWiFiPassword = "replaced-test-secret"
 func editPowerWiFi(t *testing.T, c *Client) error {
 	t.Helper()
 	ap := powerWiFiAP(t, c)
-	ref := WiFiRef{ID: ap.ID, Radio: ap.Radio, SSID: ap.SSID}
+	ref := testWiFiRef(ap)
 	return c.UpdateWiFi(t.Context(), ref, WiFiUpdate{
 		Password: powerWiFiPassword,
 		Access: &WiFiUpdateAccess{

@@ -112,7 +112,7 @@ func TestWiFiEnabledUCI(t *testing.T) {
 			(off && (n.Connected == nil || *n.Connected != 0)) {
 			t.Fatalf("unexpected WiFi: %+v", n)
 		}
-		return WiFiRef{ID: n.ID, Radio: n.Radio, SSID: n.SSID}
+		return testWiFiRef(n)
 	}
 	ref := check(true, "radio1", true)
 	if err := c.SetWiFiEnabled(ctx, ref, false); err != nil || reloads != 1 {

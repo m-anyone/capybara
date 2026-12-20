@@ -155,7 +155,7 @@ func TestWiFiEditBandChangeWithAccess(t *testing.T) {
 	off := false
 	change = WiFiUpdate{Radios: []string{"radio1", "radio0"}, Enabled: &off,
 		Access: &WiFiUpdateAccess{ExpectedAccess: WiFiAccessSnapshot{Gateway: old.Gateway, LAN: true}, Internet: true}}
-	if err := c.UpdateWiFi(t.Context(), WiFiRef{ap.ID, ap.Radio, ap.SSID}, change); err != nil {
+	if err := c.UpdateWiFi(t.Context(), testWiFiRef(ap), change); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(); got.Secondary == "" || !got.Disabled || got.LAN || !got.Internet {

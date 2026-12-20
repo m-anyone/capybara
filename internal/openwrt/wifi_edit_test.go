@@ -9,7 +9,7 @@ import (
 
 func TestWiFiEditValidation(t *testing.T) {
 	c := testClient(t)
-	ref := WiFiRef{"home", "radio0", "家"}
+	ref := WiFiRef{ID: "home", Radio: "radio0", SSID: "家"}
 	for _, pair := range [][2]string{
 		{" ", ""}, {strings.Repeat("字", 11), ""}, {"客厅", "short"},
 		{"客厅", "1234567中"}, {"客厅", strings.Repeat("a", 64)},
@@ -57,7 +57,7 @@ config wifi-iface 'other'
 	if err != nil || len(want.Networks) != 3 || want.Networks[1].Secondary != "radio1" {
 		t.Fatalf("fixture: %+v %v", want, err)
 	}
-	ref := WiFiRef{"home0", "radio0", "Home"}
+	ref := testWiFiRef(want.Networks[1])
 	// 在隔离 UCI 中核对两个接口保存的密钥, 测试脚本只返回匹配结果.
 	check := func(key string, count int) {
 		t.Helper()
@@ -113,7 +113,7 @@ printf("%J", cfg.get("wireless","home0","key") === key && cfg.get("wireless","ho
 	}
 	want.Networks[1].SSID = "New"
 	check("new-example", 5)
-	if err := c.EditWiFi(ctx, WiFiRef{"other", "radio1", "Other"}, "Other", "new-example"); err != ErrInvalidWiFi {
+	if err := c.EditWiFi(ctx, testWiFiRef(want.Networks[2]), "Other", "new-example"); err != ErrInvalidWiFi {
 		t.Fatalf("enterprise password edit: %v", err)
 	}
 }
@@ -121,7 +121,7 @@ printf("%J", cfg.get("wireless","home0","key") === key && cfg.get("wireless","ho
 func TestWiFiEditUCIOpen(t *testing.T) {
 	c := isolatedWireless(t, testRadios, func() error { return nil })
 	ctx := t.Context()
-	if err := c.EditWiFi(ctx, WiFiRef{"iot", "radio0", "IoT"}, "Smart Home", "new-example"); err != nil {
+	if err := c.EditWiFi(ctx, WiFiRef{ID: "iot", Radio: "radio0", SSID: "IoT"}, "Smart Home", "new-example"); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := c.WiFi(ctx)

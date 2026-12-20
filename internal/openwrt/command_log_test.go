@@ -67,7 +67,7 @@ func TestWiFiRollbackDiagnostics(t *testing.T) {
 			}
 			return json.NewEncoder(cmd.Stdout).Encode(wifiResult{State: "ok", Before: "private-old", After: "private-new"})
 		}
-		ref := WiFiRef{"home", "radio0", "private-old-ssid"}
+		ref := WiFiRef{ID: "home", Radio: "radio0", SSID: "private-old-ssid"}
 		err := c.EditWiFi(ctx, ref, "private-new-ssid", "private-pass")
 		want := []string{"INFO wifi.commit success", "ERROR wifi.reload failed"}
 		if failUndo {

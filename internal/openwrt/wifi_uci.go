@@ -38,8 +38,6 @@ type wifiChange struct {
 	Current  string          `json:"current,omitempty"`
 	Check    bool            `json:"check"`
 
-	// 预检和提交共用同一份删除范围.
-	ExpectedRadios []string `json:"expectedRadios,omitempty"`
 	// 仅在持锁准备网段时使用浏览器快照.
 	expectedAccess *WiFiAccessSnapshot
 }

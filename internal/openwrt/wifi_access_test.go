@@ -62,7 +62,7 @@ func TestWiFiAccess(t *testing.T) {
 	ref := WiFiRef{ID: "cfg123", Radio: input.Radio, SSID: input.SSID}
 	add := wifiChange{Add: &input}
 	toggle := wifiChange{Toggle: &ref, Internet: true}
-	remove := wifiChange{Delete: &ref, ExpectedRadios: []string{input.Radio}}
+	remove := wifiChange{Delete: &ref}
 	for _, tc := range []struct {
 		name    string
 		change  wifiChange
@@ -191,7 +191,7 @@ func TestWiFiAccessOnly(t *testing.T) {
 				}
 				return run(cmd)
 			}
-			err := c.SetWiFiAccess(t.Context(), WiFiRef{"home", "radio0", "Home"}, true, tc.lan, tc.admin, nil)
+			err := c.SetWiFiAccess(t.Context(), WiFiRef{ID: "home", Radio: "radio0", SSID: "Home"}, true, tc.lan, tc.admin, nil)
 			if tc.conflict {
 				if err != ErrWiFiConflict || len(z.changes) != 0 {
 					t.Fatalf("overrode new permissions: %v", err)

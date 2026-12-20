@@ -10,7 +10,7 @@ import (
 
 func TestWiFiUpdateValidation(t *testing.T) {
 	c := testClient(t)
-	ref := WiFiRef{"home", "radio0", "Home"}
+	ref := WiFiRef{ID: "home", Radio: "radio0", SSID: "Home"}
 	for _, update := range []WiFiUpdate{
 		{}, {Radios: []string{}}, {NewSSID: "Guest", Radios: []string{"radio1", "radio1"}},
 		{NewSSID: " ", Encryption: "sae"}, {Password: "short"}, {Encryption: "none"},
@@ -32,7 +32,7 @@ func TestWiFiUpdateValidation(t *testing.T) {
 }
 
 func TestWiFiUpdateTransaction(t *testing.T) {
-	ref := WiFiRef{"home", "radio0", "Home"}
+	ref := WiFiRef{ID: "home", Radio: "radio0", SSID: "Home"}
 	off := false
 	original := wifiZone{Gateway: "192.168.240.1", LAN: true, Internet: true}
 	for _, tc := range []struct {

@@ -26,7 +26,7 @@ func TestWiFiPowerLoss(t *testing.T) {
 		case "add":
 			t.Fatal(c.AddWiFi(t.Context(), dualTestInput()))
 		case "delete":
-			t.Fatal(c.DeleteWiFi(t.Context(), powerWiFiRef(t, c), []string{"radio0", "radio1"}))
+			t.Fatal(c.DeleteWiFi(t.Context(), powerWiFiRef(t, c)))
 		case "edit":
 			t.Fatal(editPowerWiFi(t, c))
 		case "expand":
@@ -94,7 +94,7 @@ func TestWiFiJournalBeforeWritesUCI(t *testing.T) {
 			if action == "add" {
 				return c.AddWiFi(t.Context(), dualTestInput())
 			}
-			return c.DeleteWiFi(t.Context(), powerWiFiRef(t, c), []string{"radio0", "radio1"})
+			return c.DeleteWiFi(t.Context(), powerWiFiRef(t, c))
 		}
 		before := make(map[string][]byte)
 		for _, pkg := range []string{"network", "dhcp", "firewall", "wireless"} {
@@ -128,7 +128,7 @@ func TestWiFiJournalBeforeWritesUCI(t *testing.T) {
 func powerWiFiRef(t *testing.T, c *Client) WiFiRef {
 	t.Helper()
 	ap := powerWiFiAP(t, c)
-	return WiFiRef{ID: ap.ID, SSID: ap.SSID, Radio: ap.Radio}
+	return testWiFiRef(ap)
 }
 
 func powerWiFiAP(t *testing.T, c *Client) WiFiNetwork {

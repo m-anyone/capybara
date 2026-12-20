@@ -17,7 +17,7 @@ func TestWiFiUpdateUCISharedNetwork(t *testing.T) {
 		NewSSID: "Guest", Password: "guest-example", Encryption: "sae-mixed", Enabled: &off,
 		Access: &WiFiUpdateAccess{Admin: true, ExpectedAccess: WiFiAccessSnapshot{Internet: true}},
 	}
-	if err := c.UpdateWiFi(t.Context(), WiFiRef{"iot", "radio0", "IoT"}, update); err != nil {
+	if err := c.UpdateWiFi(t.Context(), WiFiRef{ID: "iot", Radio: "radio0", SSID: "IoT"}, update); err != nil {
 		t.Fatal(err)
 	}
 	checkPendingWiFi(t, c, "")
@@ -51,7 +51,7 @@ config wifi-iface 'home'
 		return nil
 	})
 	ctx := t.Context()
-	ref := WiFiRef{"home", "radio0", "Home"}
+	ref := WiFiRef{ID: "home", Radio: "radio0", SSID: "Home"}
 	off := false
 	update := WiFiUpdate{NewSSID: "IoT", Encryption: "sae", Enabled: &off, Radios: []string{"radio0", "radio1"}}
 	if err := c.UpdateWiFi(ctx, ref, update); err != ErrWiFiConflict {
@@ -83,7 +83,7 @@ printf("%J", ok && length(networks) === 2 && networks[0].id === "iot" && !networ
 		}
 	}
 	check(true, 1)
-	ref.SSID = update.NewSSID
+	ref.SSID, ref.Secondary = update.NewSSID, "radio1"
 	if err := c.UpdateWiFi(ctx, ref, update); err != nil {
 		t.Fatal(err)
 	}
@@ -126,8 +126,8 @@ config wifi-iface 'legacy'
 `
 	c := isolatedWireless(t, testRadios+strings.Replace(networks, "HEXKEY", strings.Repeat("a", 64), 1), func() error { return nil })
 	ctx := t.Context()
-	six := WiFiRef{"six", "radio6", "Six"}
-	custom := WiFiRef{"custom", "radio0", "Staff"}
+	six := WiFiRef{ID: "six", Radio: "radio6", SSID: "Six"}
+	custom := WiFiRef{ID: "custom", Radio: "radio0", SSID: "Staff"}
 	for _, tc := range []struct {
 		ref    WiFiRef
 		update WiFiUpdate
@@ -135,7 +135,7 @@ config wifi-iface 'legacy'
 		{six, WiFiUpdate{Encryption: "psk2", Password: "new-example"}},
 		{six, WiFiUpdate{Encryption: "sae"}},
 		{custom, WiFiUpdate{Encryption: "sae", Password: "new-example"}},
-		{WiFiRef{"legacy", "radio0", "Legacy"}, WiFiUpdate{Encryption: "sae-mixed"}},
+		{WiFiRef{ID: "legacy", Radio: "radio0", SSID: "Legacy"}, WiFiUpdate{Encryption: "sae-mixed"}},
 	} {
 		if err := c.UpdateWiFi(ctx, tc.ref, tc.update); err != ErrInvalidWiFi {
 			t.Fatalf("expected invalid authentication: %v", err)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"capybara/internal/openwrt"
@@ -116,15 +117,16 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 		input.Internet = *internet
 		err = a.router.AddWiFi(ctx, input)
 	} else {
-		// 原接口由 id, radio 和修改前的 ssid 联合标识.
+		// 编辑和删除共用弹窗中的原始网卡集合, 与用户选择的目标频段分开解析.
 		var ref openwrt.WiFiRef
+		var expectedRadios []string
 		var patch wifiPatch
 		// 更新时省略字段表示保留各自的权限, 明确传入 false 才关闭.
 		var lan, admin *bool
 		var expected *wifiAccessSnapshot
-		var expectedRadios []string
 		fields := map[string]any{
 			"id": &ref.ID, "radio": &ref.Radio, "ssid": (*wifiText)(&ref.SSID),
+			"expectedRadios": &expectedRadios,
 		}
 		switch r.Method {
 		case http.MethodPut:
@@ -134,11 +136,19 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 			fields["expectedAccess"] = &optionalField{&expected}
 		case http.MethodPatch:
 			patch.addFields(fields)
-		case http.MethodDelete:
-			fields["expectedRadios"] = &expectedRadios
 		}
 		if !readObject(w, r, 2048, fields) {
 			return false
+		}
+		if !openwrt.ValidWiFiBands(expectedRadios) || !slices.Contains(expectedRadios, ref.Radio) {
+			w.WriteHeader(http.StatusBadRequest)
+			return false
+		}
+		// 主网卡由原接口指定, 允许双频数组以任意顺序提交.
+		for _, id := range expectedRadios {
+			if id != ref.Radio {
+				ref.Secondary = id
+			}
 		}
 		switch {
 		case !openwrt.ValidWiFiRef(ref):
@@ -157,8 +167,8 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 				setAction(w, "wifi.bands")
 			}
 			err = patch.apply(ctx, a.router, ref)
-		case r.Method == http.MethodDelete && openwrt.ValidWiFiDelete(ref, expectedRadios):
-			err = a.router.DeleteWiFi(ctx, ref, expectedRadios)
+		case r.Method == http.MethodDelete:
+			err = a.router.DeleteWiFi(ctx, ref)
 		default:
 			err = openwrt.ErrInvalidWiFi
 		}

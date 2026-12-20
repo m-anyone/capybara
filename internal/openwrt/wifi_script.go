@@ -149,7 +149,12 @@ function checkRadio(dev, ownID) {
 let item = req.add || req.delete || req.toggle || req.bands || req.power || req.edit;
 if (!item || !devices[item.radio] || pending()) done("conflict");
 let group = req.add ? [] : groups[item.id], ap = group ? group[0] : null;
-if (!req.add && (!ap || ap.device !== item.radio || ap.ssid !== item.ssid)) done("conflict");
+// 预检和提交共用原始网卡分组. 在修改网段或无线配置前拦截过期的编辑和删除.
+if (!req.add) {
+    if (!ap || ap.device !== item.radio || ap.ssid !== item.ssid) done("conflict");
+    if (length(group) !== (item.secondary ? 2 : 1) ||
+        (item.secondary && group[1].device !== item.secondary)) done("conflict");
+}
 let owner = ap ? policy(network(ap)) : null;
 let current = owner ? network(ap) : "", target = req.target;
 if ((req.toggle || req.bands) && current && referenced(cfg, current, group)) done("conflict");
@@ -176,10 +181,6 @@ function verifyTarget() {
         p.internet !== access.internet || p.lan !== access.lan || p.admin !== access.admin) done("conflict");
 }
 if (req.delete) {
-    // 预检和提交都核对弹窗中的全部网卡, 频段增减或替换时保留原配置.
-    if (length(req.expectedRadios) !== length(group)) done("conflict");
-    for (let s in group)
-        if (index(req.expectedRadios, s.device) < 0) done("conflict");
     // 只为最后一个使用独立网段的热点准备清理记录. 双频接口作为一个整体检查.
     if (current && referenced(cfg, current, group)) current = "";
     if (req.check) {

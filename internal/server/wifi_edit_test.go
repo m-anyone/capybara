@@ -13,16 +13,15 @@ import (
 )
 
 func (r *wifiRouter) EditWiFi(_ context.Context, ref openwrt.WiFiRef, newSSID, password string) error {
-	for i, n := range r.config.Networks {
-		if n.ID == ref.ID && n.Radio == ref.Radio && n.SSID == ref.SSID {
-			r.config.Networks[i].SSID = newSSID
-			if password != "" {
-				r.password = password
-			}
-			return nil
-		}
+	n := r.target(ref)
+	if n == nil {
+		return openwrt.ErrWiFiConflict
 	}
-	return openwrt.ErrWiFiConflict
+	n.SSID = newSSID
+	if password != "" {
+		r.password = password
+	}
+	return nil
 }
 
 func TestWiFiEdit(t *testing.T) {
@@ -39,9 +38,9 @@ func TestWiFiEdit(t *testing.T) {
 	for _, tc := range []struct{ body, ssid, wantKey string }{
 		{passwordOnly, " 书房 🙂 ", " example-789 "},
 		{wifiEdit, " 楼上 🙂 ", password},
-		{strings.TrimSuffix(strings.Replace(wifiTarget, "书房", "楼上", 1), "}") + `,"newSSID":"客厅"}`, "客厅", password},
+		{strings.Replace(wifiTarget, "书房", "楼上", 1) + `,"newSSID":"客厅"}`, "客厅", password},
 	} {
-		w := wifiRequest(h, c, "PATCH", tc.body, nil)
+		w := wifiRequest(h, c, "PATCH", dualWiFiBody(tc.body), nil)
 		network.SSID = tc.ssid
 		var cfg openwrt.WiFiConfig
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &cfg) != nil || len(cfg.Networks) != 1 ||
@@ -50,7 +49,7 @@ func TestWiFiEdit(t *testing.T) {
 			t.Fatalf("invalid edit or public response: HTTP %d", w.Code)
 		}
 	}
-	if got := wifiRequest(h, c, "PATCH", wifiEdit, nil); got.Code != 409 || got.Body.Len() != 0 {
+	if got := wifiRequest(h, c, "PATCH", dualWiFiBody(wifiEdit), nil); got.Code != 409 || got.Body.Len() != 0 {
 		t.Fatalf("stale SSID: HTTP %d", got.Code)
 	}
 }
@@ -61,7 +60,7 @@ func TestWiFiEditValidation(t *testing.T) {
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 	check := func(extra string) {
 		t.Helper()
-		body := strings.TrimSuffix(wifiTarget, "}") + "," + extra + "}"
+		body := wifiTarget + "," + extra + "}"
 		if got := wifiRequest(h, c, "PATCH", body, nil); got.Code != 400 || got.Body.Len() != 0 || r.writes != 0 {
 			t.Fatalf("invalid edit: HTTP %d, writes %d", got.Code, r.writes)
 		}

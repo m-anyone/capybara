@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	wifiUpdateStart  = `{"id":"default_radio0","radio":"radio0","ssid":" 书房 🙂 ","update":`
+	wifiUpdateStart  = wifiTarget + `,"update":`
 	wifiUpdateRights = `{"internet":true,"lan":false,"admin":false,"expectedAccess":{"gateway":"192.168.45.1","internet":false,"lan":true,"admin":true}}`
 	wifiUpdateBody   = wifiUpdateStart + `{"newSSID":" 楼上 \ud83d\ude42 ","password":" example-456 ","encryption":"sae","enabled":false,"radios":["radio1","radio0"],"access":` + wifiUpdateRights + `}}`
 )
@@ -52,6 +52,12 @@ func TestWiFiUpdate(t *testing.T) {
 			strings.TrimSpace(w.Body.String()) != `{"radios":[],"networks":[]}` {
 			t.Fatalf("update %d: HTTP %d, writes %d, reads %d", i, w.Code, r.writes, r.reads)
 		}
+	}
+	// 双频改为单频时, 原始网卡与目标网卡分别传入路由器.
+	ref.Secondary = "radio1"
+	w := wifiRequest(h, c, "PATCH", dualWiFiBody(wifiUpdateStart+`{"radios":["radio0"]}}`), nil)
+	if w.Code != 200 || r.wifiRef != ref || !reflect.DeepEqual(r.wifiUpdate.Radios, []string{"radio0"}) {
+		t.Fatalf("unexpected source or target radios: %+v, %v", r.wifiRef, r.wifiUpdate.Radios)
 	}
 }
 

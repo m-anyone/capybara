@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"regexp"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -73,10 +72,12 @@ type WiFiAccessSnapshot struct {
 	Internet, LAN, Admin bool
 }
 
+// WiFiRef 只标识打开弹窗时的热点. 单频时 Secondary 为空, 目标频段由 WiFiUpdate.Radios 指定.
 type WiFiRef struct {
-	ID    string `json:"id"`
-	Radio string `json:"radio"`
-	SSID  string `json:"ssid"`
+	ID        string `json:"id"`
+	Radio     string `json:"radio"`
+	SSID      string `json:"ssid"`
+	Secondary string `json:"secondary,omitempty"`
 }
 
 // SSID 的最大长度按 UTF-8 字节数计算, 保留合法的前后空格.
@@ -97,14 +98,14 @@ func validWiFiPassword(password string) bool {
 	return true
 }
 
+func validWiFiRadios(primary, secondary string) bool {
+	return wifiSection.MatchString(primary) &&
+		(secondary == "" || secondary != primary && wifiSection.MatchString(secondary))
+}
+
 func ValidWiFiInput(input WiFiInput) bool {
-	if !wifiSection.MatchString(input.Radio) || !validSSID(input.SSID) || !validWiFiPassword(input.Password) {
-		return false
-	}
-	if input.Secondary != "" && (!wifiSection.MatchString(input.Secondary) || input.Radio == input.Secondary) {
-		return false
-	}
-	return validWiFiEncryption(input.Encryption)
+	return validWiFiRadios(input.Radio, input.Secondary) && validSSID(input.SSID) &&
+		validWiFiPassword(input.Password) && validWiFiEncryption(input.Encryption)
 }
 
 func validWiFiEncryption(mode string) bool {
@@ -127,7 +128,7 @@ func (c *Client) SetWiFiBands(ctx context.Context, ref WiFiRef, radios []string)
 }
 
 func ValidWiFiRef(ref WiFiRef) bool {
-	return wifiSection.MatchString(ref.ID) && wifiSection.MatchString(ref.Radio) && validSSID(ref.SSID)
+	return wifiSection.MatchString(ref.ID) && validWiFiRadios(ref.Radio, ref.Secondary) && validSSID(ref.SSID)
 }
 
 func (c *Client) AddWiFi(ctx context.Context, input WiFiInput) error {
@@ -137,16 +138,11 @@ func (c *Client) AddWiFi(ctx context.Context, input WiFiInput) error {
 	return c.changeWiFi(ctx, wifiChange{Add: &input})
 }
 
-// 删除范围来自用户确认的无线设备集合, 其中必须包含原主接口所在的网卡.
-func ValidWiFiDelete(ref WiFiRef, expectedRadios []string) bool {
-	return ValidWiFiRef(ref) && ValidWiFiBands(expectedRadios) && slices.Contains(expectedRadios, ref.Radio)
-}
-
-func (c *Client) DeleteWiFi(ctx context.Context, ref WiFiRef, expectedRadios []string) error {
-	if !ValidWiFiDelete(ref, expectedRadios) {
+func (c *Client) DeleteWiFi(ctx context.Context, ref WiFiRef) error {
+	if !ValidWiFiRef(ref) {
 		return ErrInvalidWiFi
 	}
-	return c.changeWiFi(ctx, wifiChange{Delete: &ref, ExpectedRadios: expectedRadios})
+	return c.changeWiFi(ctx, wifiChange{Delete: &ref})
 }
 
 func (c *Client) SetWiFiAccess(ctx context.Context, ref WiFiRef, internet bool, lan, admin *bool, expected *WiFiAccessSnapshot) error {
