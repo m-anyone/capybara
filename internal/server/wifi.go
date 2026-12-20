@@ -177,14 +177,21 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 	return a.wifiWriteOK(w, err)
 }
 
-// 热点和网卡写入共用恢复流程. 恢复完成后由前端刷新配置并重新确认本次操作.
-func (a *api) wifiWriteOK(w http.ResponseWriter, err error) bool {
-	// 成功写入后也可能留下待清理的记录. 统一核对新增、编辑、删除和关联的网卡操作.
+// 热点, 网卡和拉黑名单共用恢复流程. 成功写入或遇到冲突时也可能留下待清理的记录.
+func (a *api) trackWiFiRecovery(err error) {
 	if errors.Is(err, openwrt.ErrWiFiEditPending) || errors.Is(err, openwrt.ErrWiFiRollback) {
 		a.scheduleWiFiRecovery()
 	} else if a.runtime.WiFiRecoveryStatus != nil {
 		a.checkWiFiRecovery()
 	}
+}
+
+func (a *api) wifiWriteOK(w http.ResponseWriter, err error) bool {
+	a.trackWiFiRecovery(err)
+	return wifiResultOK(w, err)
+}
+
+func wifiResultOK(w http.ResponseWriter, err error) bool {
 	switch {
 	case err == nil:
 		return true

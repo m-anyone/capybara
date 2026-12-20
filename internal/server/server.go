@@ -31,6 +31,8 @@ type router interface {
 	SetTimezone(context.Context, string, string) error
 	RecoverTimezone(context.Context) error
 	Devices(context.Context) ([]openwrt.Device, error)
+	DeviceBlocks(context.Context) ([]openwrt.DeviceBlock, error)
+	SetDeviceBlocked(context.Context, openwrt.DeviceBlock, bool, bool) ([]openwrt.DeviceBlock, error)
 	DeviceHostname(context.Context, string) (openwrt.DeviceHostnameState, error)
 	SetDeviceHostname(context.Context, string, string, string) (openwrt.DeviceHostnameState, error)
 	RecoverDeviceHostname(context.Context) error
@@ -110,6 +112,7 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/timezone", origin.Handler(a.setting(a.timezone)))
 	mux.Handle(sessionPath+"/hosts", origin.Handler(a.setting(a.hosts)))
 	mux.Handle(sessionPath+"/devices", origin.Handler(a.setting(a.devices)))
+	mux.Handle(sessionPath+"/device-blocks", origin.Handler(a.setting(a.deviceBlocks)))
 	mux.Handle(sessionPath+"/device-hostname", origin.Handler(a.setting(a.deviceHostname)))
 	mux.Handle(sessionPath+"/device-ip", origin.Handler(a.setting(a.deviceIP)))
 	mux.Handle(sessionPath+"/device-limits", origin.Handler(a.setting(a.deviceLimits)))

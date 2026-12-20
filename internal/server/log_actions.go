@@ -14,6 +14,7 @@ var operations = map[string]string{
 	"GET /hosts": "hosts.list", "PUT /hosts": "hosts.save", "GET /devices": "devices.list", "PUT /devices": "devices.note",
 	"GET /device-hostname": "devices.hostname_read", "PUT /device-hostname": "devices.hostname",
 	"GET /device-ip": "devices.ip_read", "PUT /device-ip": "devices.ip",
+	"GET /device-blocks": "devices.blocks", "PUT /device-blocks": "devices.block",
 	"GET /device-limits": "devices.limits", "PUT /device-limits": "devices.limit", "GET /device-traffic": "traffic.read",
 	"GET /traffic-reset":   "traffic.baseline",
 	"POST /traffic-reset":  "traffic.reset",
@@ -46,6 +47,8 @@ func setAction(w http.ResponseWriter, action string) {
 func failureReason(action string, status int) string {
 	traffic := action == "traffic.read" || action == "traffic.reset"
 	deviceIP := action == "devices.ip" || action == "devices.ip_read"
+	blocks := action == "devices.blocks" || action == "devices.block" || action == "devices.unblock"
+	wireless := strings.HasPrefix(action, "wifi.") || blocks
 	switch status {
 	case 401:
 		return "unauthorized"
@@ -84,6 +87,9 @@ func failureReason(action string, status int) string {
 			return "device_ip_subnet"
 		}
 	case 422:
+		if blocks {
+			return "mac_filter"
+		}
 		if strings.HasPrefix(action, "wifi.") {
 			return "shared"
 		}
@@ -100,7 +106,7 @@ func failureReason(action string, status int) string {
 		if action == "devices.hostname" || action == "devices.hostname_read" {
 			return "device_hostname_pending"
 		}
-		if strings.HasPrefix(action, "wifi.") {
+		if wireless {
 			return "config_changed"
 		}
 		if traffic {
@@ -113,7 +119,7 @@ func failureReason(action string, status int) string {
 		if traffic {
 			return "database"
 		}
-		if strings.HasPrefix(action, "wifi.") || action == "reboot.save" {
+		if wireless || action == "reboot.save" {
 			return "rollback"
 		}
 		return "unknown"

@@ -21,6 +21,7 @@ var actions = map[string]string{
 	"devices.list": "读取连接设备", "devices.note": "修改设备备注", "devices.limits": "查询设备限速", "devices.limit": "设置设备限速", "devices.refresh": "同步限速规则",
 	"devices.hostname_read": "读取连接设备主机名", "devices.hostname": "修改连接设备主机名", "devices.hostname_recovery": "连接设备主机名配置",
 	"devices.ip_read": "读取设备固定 IP", "devices.ip": "设置设备固定 IP", "devices.ip_recovery": "设备固定 IP 配置",
+	"devices.blocks": "读取拉黑名单", "devices.block": "拉黑设备", "devices.unblock": "取消拉黑设备",
 	"wifi.ap": "WiFi 热点启动", "wifi.ap_2g": "2.4 GHz WiFi 启动", "wifi.ap_5g": "5 GHz WiFi 启动", "wifi.ap_6g": "6 GHz WiFi 启动",
 	"wifi.radio":         "修改无线网卡配置",
 	"wifi.health":        "WiFi 健康检查",
@@ -81,4 +82,5 @@ var reasons = map[string]string{
 	"device_ip_pending":       "设备固定 IP 待恢复",
 	"device_ip_subnet":        "固定 IP 超出可用网段",
 	"device_ip_conflict":      "固定 IP 地址冲突",
+	"mac_filter":              "WiFi MAC 过滤配置冲突",
 }

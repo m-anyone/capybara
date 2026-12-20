@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -90,11 +89,10 @@ func (a *api) setDeviceNote(w http.ResponseWriter, r *http.Request) {
 func parseDeviceNote(raw json.RawMessage) (string, bool) {
 	var note string
 	if len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &note) != nil || !validNoteEncoding(raw) ||
-		strings.IndexFunc(note, unicode.IsControl) >= 0 {
+		!openwrt.ValidDeviceNote(note) {
 		return "", false
 	}
-	note = strings.TrimSpace(note)
-	return note, utf8.RuneCountInString(note) <= 64
+	return strings.TrimSpace(note), true
 }
 
 // encoding/json 会将非法 UTF-8 和孤立代理项静默转为 U+FFFD.
