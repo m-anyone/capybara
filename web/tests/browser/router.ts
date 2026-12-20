@@ -40,6 +40,7 @@ const responses = {
   }] },
   timezone: { routerTime, current: "Asia/Shanghai", zones: ["Asia/Shanghai", "Asia/Tokyo"], revision: "a".repeat(32) },
   settings: { port: 8080, fixed: false },
+  recovery: { revision: "a".repeat(32), tasks: [] },
   update: { state: "ready", current: "1.0.0", latest: "1.0.1", supported: true },
 };
 
