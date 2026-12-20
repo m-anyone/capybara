@@ -37,9 +37,15 @@ export interface Session {
 
 type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
   | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup" | "trafficReset"
-  | "config" | "importConfig" | "wifi" | "wifiRadio" | "limits" | "logs" | "settings" | "update";
-type Endpoint = "/api/session" | "/api/session/hostname" | "/api/session/reboot-plan"
-  | "/api/session/reboot" | "/api/session/timezone" | "/api/session/hosts" | "/api/session/power-history"
+  | "config" | "importConfig" | "recoverConfig" | "wifi" | "wifiRadio" | "limits" | "logs" | "settings" | "update";
+type SystemSettings = {
+  "/api/session/hostname": HostnameUpdate;
+  "/api/session/hosts": HostList;
+  "/api/session/timezone": { zone: string };
+  "/api/session/reboot-plan": RebootPlan & { expected: RebootPlan };
+};
+type Endpoint = "/api/session" | keyof SystemSettings
+  | "/api/session/reboot" | "/api/session/power-history"
   | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup"
   | "/api/session/traffic-reset"
   | "/api/session/config" | "/api/session/wifi" | "/api/session/device-limits"
@@ -179,10 +185,11 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     507: "暂时无法确认 nlbwmon 已保存该设备的流量计数. 原统计已保留, 请稍后重试",
   },
   config: configErrors,
+  recoverConfig: { 503: "上次导入的这项配置仍待恢复, 请稍后重试" },
   importConfig: {
     ...configErrors,
     412: "系统配置与导入前的快照有冲突, 请核对系统日志后重试",
-    500: "部分配置回滚失败, 请检查系统配置和日志. 重新导入或服务启动时将重试恢复",
+    500: "部分配置回滚失败, 请检查系统配置和日志. 保存对应设置, 重新导入或服务启动时将重试恢复",
   },
 };
 
@@ -219,7 +226,7 @@ export function responseError(response: Response, action: Action = "session", st
 export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
-  body?: { password: string } | HostnameUpdate | (RebootPlan & { expected: RebootPlan }) | { zone: string } | HostList
+  body?: { password: string } | SystemSettings[keyof SystemSettings]
     | { mac: string; note?: string } | DeviceLimit | Blob | WiFiBody | { debug: boolean } | { port: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {
@@ -233,6 +240,16 @@ export async function request(
     body: body instanceof Blob ? body : JSON.stringify(body),
     signal: signal ?? AbortSignal.timeout(15_000),
   });
+}
+
+// 保存前可能先恢复上次导入的对应项. 为恢复和传输额外预留 30 秒, 由用户决定何时重试.
+export async function saveSystemSetting<K extends keyof SystemSettings>(path: K, body: SystemSettings[K]) {
+  const timeout = path === "/api/session/hostname" || path === "/api/session/hosts" ? 65_000 : 90_000;
+  const response = await request(path, "PUT", body, AbortSignal.timeout(timeout));
+  if (response.status === 503 && response.headers.get("X-Capybara-Import-Pending") === "1") {
+    throw responseError(response, "recoverConfig");
+  }
+  return response;
 }
 
 // JSON 格式异常使用本地状态 0, 保留 HTTP 状态用于判断服务运行情况.

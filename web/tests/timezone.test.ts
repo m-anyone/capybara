@@ -14,7 +14,7 @@ test("同源读取时区可取消, 保存只提交 zone 并使用路由器返回
   const { signal } = new AbortController();
   const saveSignal = new AbortController().signal;
   t.mock.method(AbortSignal, "timeout", (ms: number) => {
-    assert.equal(ms, 60_000);
+    assert.equal(ms, 90_000);
     return saveSignal;
   });
   t.mock.method(globalThis, "fetch", async (path: string, init: RequestInit) => {

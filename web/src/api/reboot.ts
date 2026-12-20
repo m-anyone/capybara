@@ -1,5 +1,5 @@
 import { samePlan } from "../reboot/plan.ts";
-import { readJSON, request, responseError, SessionError } from "./session.ts";
+import { readJSON, request, responseError, saveSystemSetting, SessionError } from "./session.ts";
 import { validClock, validRouterTime } from "./time.ts";
 
 export interface RebootPlan {
@@ -80,7 +80,7 @@ export async function savePlan(plan: RebootPlan, expected: RebootPlan): Promise<
   const submitted = { ...fields(plan), expected: fields(expected) };
   let actual: SavedPlan | null;
   try {
-    actual = await readPlan(await request(endpoint, "PUT", submitted, AbortSignal.timeout(60_000)));
+    actual = await readPlan(await saveSystemSetting(endpoint, submitted));
   } catch (cause) {
     if (cause instanceof SessionError && cause.status === 412) return checkPlan(submitted, true);
     // 超时, 连接中断或响应损坏时回读计划. 保留 cron 文件冲突和回滚错误.

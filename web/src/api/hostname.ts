@@ -1,4 +1,4 @@
-import { readJSON, request, responseError, SessionError, validHostname, type Session } from "./session.ts";
+import { readJSON, request, responseError, saveSystemSetting, SessionError, validHostname, type Session } from "./session.ts";
 
 export interface HostnameSnapshot {
   hostname: string;
@@ -34,7 +34,7 @@ export async function setHostname(hostname: string, expected: HostnameSnapshot):
   const body = { hostname, expectedHostname: expected.hostname, expectedConfigured: expected.configured };
   let response: Response | undefined;
   try {
-    response = await request(endpoint, "PUT", body, AbortSignal.timeout(35_000));
+    response = await saveSystemSetting(endpoint, body);
     if (response.status === 401) return null;
     if (!response.ok) throw responseError(response, "saveHostname");
     const session = await readJSON<Session>(response, "saveHostname");

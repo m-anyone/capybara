@@ -1,4 +1,4 @@
-import { readJSON, request, responseError, SessionError } from "./session.ts";
+import { readJSON, request, responseError, saveSystemSetting, SessionError } from "./session.ts";
 import { validRouterTime } from "./time.ts";
 
 export interface Timezones {
@@ -32,5 +32,5 @@ export async function loadTimezones(signal?: AbortSignal): Promise<Timezones | n
 
 export async function setTimezone(zone: string): Promise<Timezones | null> {
   if (!validZone(zone)) throw new SessionError(400, "saveTimezone");
-  return readTimezones(await request(endpoint, "PUT", { zone }, AbortSignal.timeout(60_000)), "saveTimezone");
+  return readTimezones(await saveSystemSetting(endpoint, { zone }), "saveTimezone");
 }
