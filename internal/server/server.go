@@ -75,6 +75,7 @@ type api struct {
 	planHandoff  sync.Mutex
 	pendingPlan  atomic.Pointer[store.RebootPlan]
 	migration    sync.RWMutex
+	importGate   chan struct{}
 }
 
 type Handler interface {
@@ -89,9 +90,10 @@ func New(client router, web fs.FS, db *store.Store) Handler {
 
 func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handler {
 	a := &api{
-		runtime: rt,
-		traffic: traffic.History{Resets: db},
-		router:  client, db: db, state: state{attempts: make(map[string][]time.Time)},
+		importGate: make(chan struct{}, 1),
+		runtime:    rt,
+		traffic:    traffic.History{Resets: db},
+		router:     client, db: db, state: state{attempts: make(map[string][]time.Time)},
 		logs: diagnostics.Default, readLogs: diagnostics.Read, reading: make(chan struct{}, 2),
 	}
 	a.updates.init(rt)

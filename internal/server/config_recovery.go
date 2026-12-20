@@ -11,17 +11,26 @@ import (
 	"capybara/internal/store"
 )
 
-// 运行时失败, 启动恢复和用户重试共用入口. 调用方在开放请求前或配置独占锁内执行.
+const (
+	importRecoveryTimeout = 25 * time.Second
+	allImportSteps        = 1<<importStepCount - 1
+)
+
+// 启动和导入期间持有配置独占锁, 按逆序处理整份记录.
 func (a *api) recoverConfigImport(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, importRecoveryTimeout)
 	defer cancel()
+	return a.recoverImportSteps(ctx, allImportSteps)
+}
+
+func (a *api) recoverImportSteps(ctx context.Context, selected int) error {
 	start := time.Now()
 	row, err := a.db.PendingConfigImport(ctx)
 	if err == nil {
-		if row == nil {
+		if row == nil || (selected != allImportSteps && row.Pending&selected == 0) {
 			return nil
 		}
-		err = a.rollbackImport(ctx, row)
+		err = a.rollbackImport(ctx, row, selected)
 	}
 	if err != nil {
 		diagnostics.Error(ctx, "system.rollback", "failed", diagnostics.Reason("rollback"), diagnostics.Elapsed(start))
@@ -31,7 +40,7 @@ func (a *api) recoverConfigImport(ctx context.Context) error {
 	return nil
 }
 
-func (a *api) rollbackImport(ctx context.Context, row *store.ConfigImport) error {
+func (a *api) rollbackImport(ctx context.Context, row *store.ConfigImport, selected int) error {
 	before, err := decodeImportSnapshot(row.Before)
 	if err != nil {
 		return err
@@ -46,12 +55,16 @@ func (a *api) rollbackImport(ctx context.Context, row *store.ConfigImport) error
 	steps := a.importSteps(target, before, true)
 	names := before.hostnameState()
 	pending := row.Pending
+	// 时区重载会从 UCI 重设运行名称. 原先单独设置了运行名称时, 先完成待处理的时区恢复.
+	separateName := names.Hostname != names.ConfiguredName()
+	if separateName && pending&selected&(1<<importHostnameStep) != 0 {
+		selected |= 1 << importTimezoneStep
+	}
 	for i, step := range slices.Backward(steps[:]) {
-		if pending&(1<<i) == 0 || !step.changed {
+		if pending&selected&(1<<i) == 0 || !step.changed {
 			continue
 		}
-		// 时区重载会从 UCI 重设运行名称. 等它恢复成功后, 再还原原先单独设置的运行名称.
-		if i == importHostnameStep && pending&(1<<importTimezoneStep) != 0 && names.Hostname != names.ConfiguredName() {
+		if i == importHostnameStep && separateName && pending&(1<<importTimezoneStep) != 0 {
 			continue
 		}
 		err := step.replace(ctx)
@@ -70,8 +83,11 @@ func (a *api) rollbackImport(ctx context.Context, row *store.ConfigImport) error
 			pending = remaining
 		}
 	}
-	if pending != 0 {
+	if pending&selected != 0 {
 		return errRollback
 	}
-	return a.db.FinishConfigImport(ctx, nil)
+	if pending == 0 {
+		return a.db.FinishConfigImport(ctx, nil)
+	}
+	return nil
 }

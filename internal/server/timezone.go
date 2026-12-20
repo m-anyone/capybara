@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"capybara/internal/openwrt"
@@ -19,8 +20,12 @@ func (a *api) timezone(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		// 由 OpenWrt 客户端匹配设备支持的时区, 客户端请求只传时区名.
-		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(60 * time.Second))
+		if !a.prepareConfigWrite(w, ctx, importTimezoneStep, 60*time.Second, func() (bool, error) {
+			zones, err := a.router.Timezones(ctx)
+			return slices.Contains(zones.Zones, zone), err
+		}) {
+			return
+		}
 		if err := a.timezoneResult(ctx, a.router.SetTimezone(ctx, zone)); err != nil {
 			switch {
 			case errors.Is(err, openwrt.ErrTimezonePending):
