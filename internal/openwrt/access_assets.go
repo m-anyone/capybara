@@ -1,7 +1,9 @@
 package openwrt
 
 import (
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"strconv"
 	"strings"
 )
@@ -24,22 +26,27 @@ var accessRuleCode string
 //go:embed access/apply.uc
 var accessApplyCode string
 
-// 初始链只拒绝管理端口. fw4 运行脚本后, 按有线桥成员和各独立 WiFi 的 UCI 权限放行.
 // 热插拔和防火墙重载均使用同一个系统脚本, 互斥锁覆盖读配置到 nft 原子提交.
-var accessHook = `#!/bin/sh
-# capybara-access-v1
-(
-    /usr/bin/ucode - <<'CAPYBARA_ACCESS'
-let fs = require("fs"), cfg = require("uci").cursor();
+var accessProgram = `let fs = require("fs"), cfg = require("uci").cursor();
 let lockPath = "/var/run/capybara-access.lock";
 let entry = fs.lstat(lockPath);
 if (entry && entry.type !== "file") exit(1);
 let lock = fs.open(lockPath, "a", 384);
 if (!lock || !lock.lock("x")) exit(1);
-` + wifiPolicyCode + accessRuleCode + accessApplyCode + `
+` + wifiPolicyCode + accessRuleCode + accessApplyCode
+
+var accessHook = `#!/bin/sh
+# capybara-access-v3
+(
+    /usr/bin/ucode - <<'CAPYBARA_ACCESS'
+let checkOnly = false;
+` + accessProgram + `
 CAPYBARA_ACCESS
-) || logger -t capybara-access 'Failed to apply management access'
+) || logger -t capybara-access 'Failed to apply management access or WiFi limits'
 `
+
+// 试运行通过 nft -c 校验同一份脚本, 真正完成预检后才输出成功值.
+var accessPreflight = "let checkOnly = true;\n" + accessProgram + "\nprint(true);"
 
 func accessInput(ports string) string {
 	return "tcp dport { " + strings.ReplaceAll(ports, " ", ", ") + inputSuffix
@@ -50,6 +57,18 @@ func accessFiles(ports string) map[string]string {
 		AccessTablePath: accessTable, accessInputPath: accessInput(ports),
 		accessHookPath: accessHook, AccessKeepPath: strings.Join(AccessAssetPaths, "\n") + "\n",
 	}
+}
+
+// 迁移仅接受发布过的完整脚本字节. 试运行按对应版本核对内核中的规则.
+func legacyAccessDeny(content []byte) string {
+	sum := sha256.Sum256(content)
+	switch hex.EncodeToString(sum[:]) {
+	case "a3b09d9a7a53b7224480732e8952c5671c6e0d19d601b194969f8497c624b80b":
+		return `drop comment "cb-deny"`
+	case "7afd96a8221b9f6c585a47c1e011b66a89a35cc2c00de627536a83bd2f74c1eb":
+		return `drop comment "cb-deny-v2"`
+	}
+	return ""
 }
 
 // 安装和更新时核对内置访问规则及管理端口, 保护管理员自行修改的文件.

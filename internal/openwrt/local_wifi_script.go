@@ -25,6 +25,10 @@ function sections(name, settings) {
     rule("lan", {src:name, dest:"lan", proto:"all", target:lan});
     rule("wan", {src:name, dest:"wan", proto:"all", target:settings.internet ? "ACCEPT" : "REJECT"});
     rule("block", {src:name, dest:"*", proto:"all", target:"REJECT"});
+    if (settings.limit?.upload || settings.limit?.download)
+        fw[name + "_limit"] = ["capybara_wifi_limit", {
+            upload:"" + settings.limit.upload, download:"" + settings.limit.download
+        }];
     return result;
 }
 function has(value, name) {
@@ -97,6 +101,7 @@ if (req.probe) {
     // 发布创建记录前确认所有目标段均为空, 防止把同名的旧配置认成本次写入.
     if (req.create) {
         let spec = sections(name, {});
+        if (cfg.get_all("firewall", name + "_limit")) conflict();
         for (let pkg, entries in spec)
             for (let id in keys(entries)) if (cfg.get_all(pkg, id)) conflict();
         cfg.foreach("wireless", null, function(s) { if (has(s.network, name)) conflict(); });
@@ -126,8 +131,10 @@ cfg.foreach("firewall", null, function(s) {
 // 正向仅改写完整匹配的受管段. 回滚也接受已部分恢复的段, 保护并发外部编辑.
 let changed = [];
 for (let pkg in old) {
-    let names = req.before ? old[pkg] : next[pkg], dirty = false;
-    for (let id, spec in names) {
+    // 限速段随首次限速和取消限速增删. 每次都核对保留的段名, 保护外部同名配置.
+    let names = { ...old[pkg], ...next[pkg] }, dirty = false;
+    if (pkg === "firewall") names[name + "_limit"] = true;
+    for (let id in keys(names)) {
         let s = cfg.get_all(pkg, id);
         if (!sameSection(s, old[pkg][id]) && !(req.undo && sameSection(s, next[pkg][id]))) conflict();
         if (sameSection(s, next[pkg][id])) continue;

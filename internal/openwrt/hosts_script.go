@@ -23,7 +23,38 @@ if (length(uci.cursor().changes("dhcp"))) { print("pending"); exit(0); }
 printf("%J", hosts);
 `
 
-const hostsWriteCode = hostsCursor + `
+// DNS 映射和设备主机名共用名称检查. 排除本次改写的记录, 同时检查短名称和本地域名.
+const reservedHostNames = `
+function reservedHostNames(config, excluded) {
+    let reserved = {}, domains = [], leases = [];
+    function reserve(names) {
+        if (type(names) == "array") names = join(" ", names);
+        if (type(names) != "string") return;
+        for (let key in split(names, /[ ,\t]+/))
+            if (length(key)) reserved[lc(replace(key, /\.$/, ""))] = true;
+    }
+    config.foreach("dhcp", null, function(s) {
+        if (index(excluded, s[".name"]) >= 0) return;
+        let kind = s[".type"];
+        if (kind == "domain" || kind == "hostrecord") reserve(s.name);
+        if (kind == "cname") reserve(s.cname);
+        if (kind == "dnsmasq" && s.domain) push(domains, lc(replace(s.domain, /\.$/, "")));
+        if (kind == "host" && s.name && s.enable !== "0") push(leases, s.name);
+    });
+    for (let name in leases) {
+        reserve(name);
+        for (let suffix in domains) reserve(name + "." + suffix);
+    }
+    for (let row in split(require("fs").readfile("/etc/hosts") || "", "\n")) {
+        let names = split(trim(split(row, "#")[0]), /[ \t]+/);
+        shift(names);
+        reserve(names);
+    }
+    return {reserved, domains};
+}
+`
+
+const hostsWriteCode = hostsCursor + reservedHostNames + `
 let update = json(require("fs").stdin.read("all"));
 if (length(uci.cursor().changes("dhcp"))) { print("pending"); exit(0); }
 // 写锁外的 UCI 修改也需要向页面报告版本变化.
@@ -32,32 +63,7 @@ for (let i = 0; i < length(hosts); i++) {
     let h = hosts[i], old = update.previous[i];
     if (h.name !== old.name || h.ip !== old.ip) { print("stale"); exit(0); }
 }
-
-// 比较已有 DNS 记录时忽略大小写和末尾的点. 一条记录可能包含多个名称.
-let reserved = {}, domains = [], leases = [];
-function reserve(names) {
-    if (type(names) == "array") names = join(" ", names);
-    if (type(names) != "string") return;
-    for (let key in split(names, /[ ,\t]+/))
-        if (length(key)) reserved[lc(replace(key, /\.$/, ""))] = true;
-}
-config.foreach("dhcp", null, function(s) {
-    let kind = s[".type"];
-    if (kind == "domain" && index(ids, s[".name"]) < 0) reserve(s.name);
-    if (kind == "hostrecord") reserve(s.name);
-    if (kind == "cname") reserve(s.cname);
-    if (kind == "dnsmasq" && s.domain) push(domains, s.domain);
-    if (kind == "host" && s.name && s.enable !== "0") push(leases, s.name);
-});
-for (let name in leases) {
-    reserve(name);
-    for (let suffix in domains) reserve(name + "." + suffix);
-}
-for (let row in split(require("fs").readfile("/etc/hosts") || "", "\n")) {
-    let names = split(trim(split(row, "#")[0]), /[ \t]+/);
-    shift(names);
-    reserve(names);
-}
+let reserved = reservedHostNames(config, ids).reserved;
 for (let h in update.next) {
     if (reserved[h.name]) { print("conflict"); exit(0); }
 }

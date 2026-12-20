@@ -27,6 +27,7 @@ type accessRegistration struct {
 type accessRequest struct {
 	Ports string              `json:"ports"`
 	Undo  *accessRegistration `json:"undo,omitempty"`
+	Check bool                `json:"check,omitempty"`
 }
 
 // 在提供 HTTP 服务前完成访问控制. 失败时保持管理程序关闭, 通过有线 SSH 处理冲突.
@@ -49,7 +50,7 @@ func (c *Client) ensureManagementAccess(ctx context.Context, root string) error 
 		return ErrManagementAccess
 	}
 	firewallChanged := len(reg.Added) != 0 || len(reg.Previous) != 0
-	changed := firewallChanged || len(assets.added) != 0 || assets.previousInput != ""
+	changed := firewallChanged || len(assets.added) != 0 || len(assets.previous) != 0
 	// 重复启动时直接复用已生效的防火墙. 首次安装或规则漂移时先预检再应用.
 	if !changed && c.checkManagement(ctx, "", false) == nil {
 		c.accessReady = true
@@ -113,19 +114,30 @@ func accessEntryMatches(input, ports string) bool {
 	return false
 }
 
-// 入口必须位于 established 之前. 逐次检查对应 WiFi 的授权, 使关闭开关也能撤回既有连接.
-func (c *Client) checkManagement(ctx context.Context, name string, admin bool) error {
+const accessDeny = `drop comment "cb-deny-v3"`
+
+// 入口必须位于 established 之前. 核对端口集合, 有线入口和当前脚本版本.
+func (c *Client) managementRules(ctx context.Context, deny string) (string, error) {
 	read := func(chain string) (string, error) {
 		return c.localCommand(ctx, "/usr/sbin/nft", "-n", "list", "chain", "inet", "fw4", chain)
 	}
 	input, err := read("input")
 	if err != nil || !accessEntryMatches(input, c.managementPorts) {
-		return ErrManagementAccess
+		return "", ErrManagementAccess
 	}
+	// 脚本已写入但 fw4 重载前中断时, 上版运行标记会触发重新加载.
 	rules, err := read("capybara_access")
-	if err != nil || !strings.Contains(rules, `accept comment "cb-wired"`) ||
-		!strings.Contains(rules, `drop comment "cb-deny"`) {
-		return ErrManagementAccess
+	if err != nil || !strings.Contains(rules, `accept comment "cb-wired"`) || !strings.Contains(rules, deny) {
+		return "", ErrManagementAccess
+	}
+	return rules, nil
+}
+
+// 逐次检查对应 WiFi 的授权, 使关闭开关也能撤回既有连接.
+func (c *Client) checkManagement(ctx context.Context, name string, admin bool) error {
+	rules, err := c.managementRules(ctx, accessDeny)
+	if err != nil {
+		return err
 	}
 	if name != "" && strings.Contains(rules, `accept comment "cb-wifi-br-`+name+`"`) != admin {
 		return ErrManagementAccess

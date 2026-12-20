@@ -62,6 +62,30 @@ test("新增双频 WiFi 从零台连接开始, 仅保存公开字段, 删除与�
   await assert.rejects(api.deleteWiFi(ref));
 });
 
+test("双频 WiFi 共用限速, 调整权限和频段后保留, 同时编辑按热点版本确认", async () => {
+  const api = simulateWiFi();
+  const access = { internet: true, lan: false, admin: false };
+  const limit = { upload: 1000, download: 12000 };
+  const original = (await api.addWiFi({ ...input, ...access, limit }))!.networks.at(-1)!;
+  assert.deepEqual(original.limit, limit);
+  const single = (await api.setWiFiBands(original, ["radio1"]))!.networks.at(-1)!;
+  const current = (await api.setWiFiAccess(single, true, true, false))!.networks.at(-1)!;
+  assert.deepEqual(current.limit, limit);
+  const oneWay = { ...limit, upload: 0 };
+  const edit = { access: { ...access, lan: true, limit: oneWay } };
+  const cancel = { access: { ...edit.access, limit: { upload: 0, download: 0 } } };
+  const updated = (await api.updateWiFi(current, edit))!;
+  const latest = updated.networks.at(-1)!;
+  assert.deepEqual(latest.limit, oneWay);
+  assert.notEqual(current.revision, latest.revision);
+  await assert.rejects(api.updateWiFi(current, cancel), { status: 409 });
+  assert.deepEqual(await api.loadWiFi(), updated);
+  await api.updateWiFi(updated.networks[0], edit);
+  const cleared = (await api.updateWiFi(latest, cancel))!.networks;
+  assert.equal(cleared.at(-1)!.limit, undefined);
+  assert.deepEqual(cleared[0].limit, oneWay);
+});
+
 test("删除需重新确认增减的频段, 运行状态和连接数变化允许继续删除", async () => {
   const api = simulateWiFi();
   const [home, iot] = (await api.loadWiFi())!.networks;

@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { after, before, test, type TestContext } from "node:test";
 import { chromium, type Browser } from "playwright";
-import { simulateWiFi } from "../../dev/wifiSimulation.ts";
+import { mt6000WithSharedWiFi, simulateWiFi } from "../../dev/wifiSimulation.ts";
 import { SessionError } from "../../src/api/session.ts";
 import { validRadios } from "../../src/api/wifiValidation.ts";
 import { openRouter } from "./router.ts";
@@ -32,6 +32,11 @@ async function wifi(t: TestContext, width = 375, api = simulateWiFi()) {
       const radio = (await api.loadWiFi())!.radios.find(r => r.id === body.id);
       if (!radio || radio.settings?.revision !== body.revision) return route.fulfill({ status: 409 });
       return route.fulfill({ json: await api.setWiFiRadio(radio, body) });
+    }
+    if (req.method() === "POST") {
+      const [radio, secondary] = Array.isArray(body.radio) ? body.radio : [body.radio];
+      const json = await api.addWiFi({ ...body, radio, secondary });
+      return route.fulfill({ json });
     }
     // 以请求中的原始频段还原弹窗快照, 让模拟器与最新分组核对. 目标频段单独交给编辑操作.
     const { id, revision, radio, ssid, expectedRadios } = body;
@@ -76,10 +81,11 @@ async function expandOnPhone(t: TestContext, api: ReturnType<typeof simulateWiFi
   assert.deepEqual(mobile.writes, [{ method: "PATCH", body: { ...single, update: { radios: ["radio0", "radio1"] } } }]);
 }
 
-test("WiFi 仅显示信息和编辑入口, 编辑多项设置只需一次保存", async t => {
+test("WiFi 显示健康检查和编辑入口, 编辑多项设置只需一次保存", async t => {
   const { rows, dialog, name, button, writes } = await wifi(t, 320);
   assert.equal(await rows.getByRole("switch").count(), 0);
-  assert.equal(await rows.getByRole("button").count(), 2);
+  assert.equal(await rows.getByRole("button", { name: /编辑 WiFi$/ }).count(), 2);
+  assert.equal(await rows.getByRole("button", { name: /健康检查$/ }).count(), 2);
   assert.equal(await rows.first().locator(".wifi-permissions .check").count(), 3);
   assert.equal(await rows.last().locator(".wifi-permissions .close").count(), 3);
   assert.match(await rows.last().textContent() ?? "", /管理页已关闭/);
@@ -105,9 +111,115 @@ test("WiFi 仅显示信息和编辑入口, 编辑多项设置只需一次保存"
   await rows.first().getByText("已停用").first().waitFor();
 });
 
+for (const width of [320, 1280]) {
+  test(`${width}px 添加开放 WiFi 清空密码, 切回加密时需重新填写`, async t => {
+    const { page, rows, dialog, name, button, writes } = await wifi(t, width);
+    const password = dialog.getByPlaceholder("8 到 63 个 ASCII 字符");
+    const trigger = dialog.locator(".select__trigger");
+    const save = button("保存并应用");
+    async function selectMode(mode: string) {
+      await trigger.tap();
+      await page.getByRole("option", { name: mode, exact: true }).tap();
+    }
+    await button("添加 WiFi").tap();
+    await name.fill("访客");
+    await trigger.getByText("WPA2+3", { exact: true }).waitFor();
+    assert.ok(await save.isDisabled());
+    await password.fill("example-123");
+    await selectMode("开放 (无密码)");
+    await password.waitFor({ state: "hidden" });
+    await selectMode("WPA2");
+    assert.equal(await password.inputValue(), "");
+    assert.ok(await save.isDisabled());
+    await selectMode("开放 (无密码)");
+    await dialog.getByText("开放网络允许附近的设备直接连接.").waitFor();
+    if (width === 320) await dialog.getByText("5 GHz", { exact: true }).tap();
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await save.tap();
+    const guest = rows.filter({ hasText: "访客" });
+    await guest.getByText("开放", { exact: true }).waitFor();
+    assert.equal(await guest.locator(".wifi-band").count(), width === 320 ? 1 : 2);
+    assert.deepEqual(writes, [{ method: "POST", body: {
+      radio: width === 320 ? "radio0" : ["radio0", "radio1"], ssid: "访客", encryption: "none",
+      enabled: true, internet: true, lan: false, admin: false,
+    } }]);
+  });
+
+  test(`${width}px 共享热点显示原管理规则, 启用独立网段后由用户选择管理权限`, async t => {
+    const api = simulateWiFi(mt6000WithSharedWiFi());
+    const { rows, dialog, button, writes } = await wifi(t, width, api);
+    const shared = rows.filter({ hasText: "书房" });
+    await shared.getByText("管理页沿用系统规则").waitFor();
+    assert.doesNotMatch(await shared.textContent() ?? "", /管理页已(开启|关闭)/);
+    assert.ok(await shared.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await button("书房 编辑 WiFi").tap();
+    await dialog.getByText(/管理页访问沿用 OpenWrt 防火墙规则/).waitFor();
+    assert.equal(await dialog.getByLabel("下载限速").count(), 0);
+    assert.ok(await button("保存").isDisabled());
+    await dialog.getByText("启用独立网段", { exact: true }).tap();
+    await dialog.getByLabel("下载限速").waitFor();
+    await dialog.getByText(/设备需重新获取 IP 地址/).waitFor();
+    await dialog.getByText(/如需继续通过此 WiFi/).waitFor();
+    await dialog.getByText("管理页访问将受影响").waitFor();
+    const admin = dialog.getByRole("switch", { name: "允许访问管理页" });
+    assert.equal(await admin.isChecked(), false);
+    const enable = width === 1280;
+    if (enable) await dialog.getByText("允许访问管理页", { exact: true }).tap();
+    assert.deepEqual(writes, []);
+    await button("保存").tap();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal((await api.loadWiFi())!.networks.at(-1)?.adminInherited, undefined);
+    assert.match(await shared.textContent() ?? "", enable ? /管理页已开启/ : /管理页已关闭/);
+    assert.equal(writes.length, 1);
+  });
+}
+
+test("手机添加双频 WiFi 时设置总限速, 电脑读取并单独取消限速", async t => {
+  const api = simulateWiFi();
+  const phone = await wifi(t, 320, api);
+  await phone.button("添加 WiFi").tap();
+  await phone.name.fill("访客");
+  await phone.dialog.getByPlaceholder("8 到 63 个 ASCII 字符").fill("example-123");
+  const download = phone.dialog.getByLabel("下载限速");
+  await download.fill("10000.001");
+  await phone.dialog.getByText(/限速范围/).waitFor();
+  assert.ok(await phone.button("保存并应用").isDisabled());
+  await download.fill("12.345");
+  await phone.dialog.getByLabel("上传限速").fill("0.001");
+  assert.ok(await phone.dialog.locator(".wifi-limit-fields").evaluate(el => el.scrollWidth <= el.clientWidth));
+  await phone.button("保存并应用").tap();
+  const guest = phone.rows.filter({ hasText: "访客" });
+  await guest.getByText("下载限速 12.345 Mbps").waitFor();
+  await guest.getByText("上传限速 0.001 Mbps").waitFor();
+  assert.ok(await guest.evaluate(el => el.scrollWidth <= el.clientWidth));
+  const access = { internet: true, lan: false, admin: false };
+  assert.deepEqual(phone.writes, [{ method: "POST", body: {
+    radio: ["radio0", "radio1"], ssid: "访客", encryption: "sae-mixed", password: "example-123",
+    enabled: true, ...access, limit: { download: 12345, upload: 1 },
+  } }]);
+
+  const desktop = await wifi(t, 1280, api);
+  await desktop.button("访客 编辑 WiFi").tap();
+  const down = desktop.dialog.getByLabel("下载限速");
+  const up = desktop.dialog.getByLabel("上传限速");
+  assert.equal(await down.inputValue(), "12.345");
+  assert.equal(await up.inputValue(), "0.001");
+  assert.ok(await desktop.button("保存").isDisabled());
+  await down.fill("");
+  await up.fill("0");
+  await desktop.button("保存").tap();
+  await desktop.dialog.waitFor({ state: "hidden" });
+  assert.equal(await desktop.rows.getByText(/限速/).count(), 0);
+  assert.deepEqual(desktop.writes, [{ method: "PATCH", body: {
+    ...ref, id: "ap1", ssid: "访客", update: { access: {
+      ...access, limit: { download: 0, upload: 0 }, expectedAccess: { ...access, gateway: "192.168.242.1" },
+    } },
+  } }]);
+});
+
 test("桌面编辑支持选择加密方式, 取消删除保留草稿, 确认删除使用原名称和频段", async t => {
   const { rows, page, dialog, name, button, writes } = await wifi(t, 1280);
-  assert.equal(await rows.getByRole("button").count(), 2);
+  assert.equal(await rows.getByRole("button", { name: /编辑 WiFi$/ }).count(), 2);
   await button("客厅 编辑 WiFi").tap();
   await dialog.locator(".select__trigger").tap();
   await page.getByRole("option", { name: "WPA3", exact: true }).tap();
@@ -292,6 +404,7 @@ test("添加 WiFi 时普通冲突可以继续编辑, 遇到恢复需要重新打
   const save = button("保存并应用");
   for (const [status, message] of recoverySteps) {
     await button("添加 WiFi").tap();
+    assert.equal(await dialog.getByRole("switch", { name: "允许访问管理页" }).isChecked(), false);
     await name.fill("访客");
     await dialog.getByPlaceholder("8 到 63 个 ASCII 字符").fill("example-123");
     if (status === 424) {

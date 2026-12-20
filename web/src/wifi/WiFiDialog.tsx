@@ -1,8 +1,8 @@
 import { Button, Form, Modal, Spinner } from "@heroui/react";
 import { useState } from "react";
 import { message, SessionError } from "../api/session";
-import { wiFiError, type WiFiAPI, type WiFiConfig } from "../api/wifi";
-import { connectionRisk, editChanges, editDraft, type WiFiAction, type WiFiDraft } from "./actions";
+import type { WiFiAPI, WiFiConfig } from "../api/wifi";
+import { addInput, connectionRisk, editChanges, editDraft, type WiFiAction, type WiFiDraft } from "./actions";
 import { bandIDs, initialInput } from "./bands";
 import { ConnectionWarning } from "./ConnectionWarning";
 import { WiFiConfirmation } from "./WiFiConfirmation";
@@ -25,11 +25,13 @@ export function WiFiDialog({ api, action, config, onClose, onSave }: Props) {
   const [reloadReason, setReloadReason] = useState<"recovery" | "conflict">();
   const stale = !!reloadReason;
   const locked = busy || stale;
+  const input = network ? undefined : addInput(draft, config);
   const changes = network ? editChanges(network, draft, config) : {};
   const update = typeof changes === "string" ? {} : changes;
-  const invalid = !network ? wiFiError(draft, config) : typeof changes === "string" ? changes : "";
+  const invalid = typeof input === "string" ? input : typeof changes === "string" ? changes : "";
   const unchanged = !!network && !Object.keys(update).length;
-  const showError = !!network || !!draft.password || !bandIDs(draft).length;
+  const showError = !!network || !!draft.password || draft.encryption === "none" || !bandIDs(draft).length
+    || !!draft.upload || !!draft.download;
   const risk = network ? connectionRisk(network, deleting ? "delete" : update) : null;
 
   function change(patch: Partial<WiFiDraft>) {
@@ -48,10 +50,8 @@ export function WiFiDialog({ api, action, config, onClose, onSave }: Props) {
     setError("");
     try {
       // 以打开弹窗时的网络标识提交. 删除始终针对原网络, 编辑只发送一次变更.
-      const result = !network ? await api.addWiFi(draft)
-        : deleting ? await api.deleteWiFi(network)
-        : await api.updateWiFi(network, update);
-      onSave(result);
+      if (network) onSave(deleting ? await api.deleteWiFi(network) : await api.updateWiFi(network, update));
+      else if (input && typeof input !== "string") onSave(await api.addWiFi(input));
       onClose(false);
     } catch (cause) {
       // 恢复会改变关联热点和网卡, 新增弹窗也要重载. 普通新增冲突允许直接调整草稿.

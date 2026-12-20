@@ -1,43 +1,14 @@
-import { Button, Chip } from "@heroui/react";
-import { useEffect, useState } from "react";
+import { Chip } from "@heroui/react";
+import { useState } from "react";
 import { modules, type LogEntry } from "../api/logs";
+import { CopyButton } from "../components/CopyButton";
 import { Icon } from "../components/Icon";
 import { logLines } from "./entries";
 
 const colors = { ERROR: "danger", WARN: "warning", INFO: "success", DEBUG: "default" } as const;
 const time = new Intl.DateTimeFormat("sv-SE", { dateStyle: "short", timeStyle: "medium", hourCycle: "h23" });
 
-async function copyLine(text: string) {
-  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text);
-  // 局域网 HTTP 环境可能仅提供传统的选区复制接口.
-  const area = document.createElement("textarea");
-  area.className = "sr-only";
-  area.value = text;
-  document.body.append(area);
-  try {
-    area.select();
-    if (!document.execCommand("copy")) throw new Error();
-  } finally {
-    area.remove();
-  }
-}
-
 function LogDetails({ row }: { row: LogEntry }) {
-  const [feedback, setFeedback] = useState("");
-  useEffect(() => {
-    if (!feedback) return;
-    const timer = setTimeout(() => setFeedback(""), 2000);
-    return () => clearTimeout(timer);
-  }, [feedback]);
-  async function copy() {
-    try {
-      await copyLine(logLines([row]));
-      setFeedback("已复制");
-    } catch {
-      setFeedback("复制失败");
-    }
-  }
-
   return (
     <div className="log-details">
       <dl>
@@ -53,7 +24,7 @@ function LogDetails({ row }: { row: LogEntry }) {
         {row.requestId && <div><dt>请求编号</dt><dd>{row.requestId}</dd></div>}
         <div><dt>原始时间</dt><dd>{row.time}</dd></div>
       </dl>
-      <Button size="sm" variant="secondary" onPress={copy}><Icon name="copy" />{feedback || "复制日志"}</Button>
+      <CopyButton text={logLines([row])} label="复制日志" />
     </div>
   );
 }

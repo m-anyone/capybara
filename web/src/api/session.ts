@@ -1,5 +1,6 @@
 import type { HostList } from "./hosts";
 import type { HostnameUpdate } from "./hostname";
+import type { DeviceHostname } from "./deviceHostname";
 import type { DeviceLimitUpdate } from "./limits";
 import type { RecoveryCommand } from "./recovery";
 import type { RebootPlan } from "./reboot";
@@ -37,26 +38,30 @@ export interface Session {
 }
 
 type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
-  | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
-  | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered"
+  | "hosts" | "saveHosts" | "devices" | "deviceHostname" | "saveDeviceNote"
+  | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
+  | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered" | "wifiHealth"
   | "limits" | "logs" | "settings" | "update" | "recovery";
 type SystemSettings = {
   "/api/session/hostname": HostnameUpdate;
   "/api/session/hosts": HostList;
+  "/api/session/device-hostname": DeviceHostname;
   "/api/session/timezone": { zone: string; revision: string };
   "/api/session/reboot-plan": RebootPlan & { expected: RebootPlan };
 };
 type Endpoint = "/api/session" | keyof SystemSettings
   | "/api/session/reboot" | "/api/session/power-history"
+  | `/api/session/device-hostname?mac=${string}`
   | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup" | "/api/session/traffic-archive"
   | "/api/session/traffic-reset" | `/api/session/traffic-reset?mac=${string}`
-  | "/api/session/recovery" | "/api/session/wifi" | "/api/session/device-limits"
+  | "/api/session/recovery" | "/api/session/wifi" | "/api/session/wifi-health" | "/api/session/device-limits"
   | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update";
 type WiFiUpdateBody = Omit<WiFiUpdate, "access"> & {
-  access?: WiFiAccess & { expectedAccess: WiFiAccess & { gateway: string } };
+  access?: WiFiUpdate["access"] & { expectedAccess: WiFiAccess & { gateway: string } };
 };
 type WiFiTarget = Omit<WiFiRef, "secondary"> & { expectedRadios: string[] };
 type WiFiBody = (Omit<WiFiInput, "radio" | "secondary"> & WiFiAccess & { radio: string | string[] })
+  | Pick<WiFiRef, "id" | "revision">
   | WiFiTarget | (WiFiTarget & WiFiAccess) | (WiFiTarget & { radios: string[] }) | (WiFiTarget & { enabled: boolean })
   | (WiFiTarget & { newSSID: string; password?: string })
   | (WiFiTarget & { update: WiFiUpdateBody })
@@ -137,6 +142,16 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     503: "主机记录保存失败, 请稍后重试",
   },
   devices: { 503: "连接设备加载失败, 请稍后重试" },
+  deviceHostname: {
+    0: "设备主机名响应异常, 请重新加载",
+    400: "MAC 地址或主机名无效",
+    409: "该主机名已被占用, 请使用其他名称",
+    412: "设备主机名配置已变化, 请核对后再次确认",
+    422: "请先在 LuCI 中检查该设备的 DHCP 静态租约, 确保它单独对应一个 MAC 地址",
+    423: "OpenWrt 有待应用的 DHCP 配置, 请先处理这些更改后重试",
+    424: "设备主机名配置等待恢复, 可在设置页查看进度",
+    503: "设备主机名暂时无法读取或更改, 请稍后重试",
+  },
   limits: {
     0: "设备限速数据格式异常, 请稍后重试",
     400: "MAC 地址或限速值无效",
@@ -155,6 +170,13 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     503: "WiFi 操作暂时失败, 请稍后重试",
   },
   wifiEdit: { 409: "WiFi 配置冲突, 本次修改已取消" },
+  wifiHealth: {
+    0: "健康检查结果不完整, 请重新检查",
+    400: "WiFi 信息无效, 请刷新列表后重试",
+    409: "WiFi 配置已变化, 请重新加载列表后再检查",
+    429: "路由器正在进行健康检查, 请稍后重试",
+    503: "暂时无法读取 WiFi 状态, 请稍后重试",
+  },
   wifiDelete: { 409: "WiFi 配置冲突, 已取消删除" },
   wifiRecovered: { 409: "上次 WiFi 编辑已恢复, 请刷新后重新确认本次操作" },
   wifiRadio: {

@@ -45,6 +45,10 @@ func isolatedWireless(t *testing.T, wireless string, reload func() error) *Clien
 	c := New()
 	c.wifiRoot = root
 	c.run = func(cmd *exec.Cmd) error {
+		if slices.Equal(cmd.Args, []string{"/usr/sbin/nft", "-n", "list", "chain", "inet", "fw4", "capybara_access"}) {
+			_, err := fmt.Fprint(cmd.Stdout, `iifname "br-lan" return comment "cb-lan-inherit"`)
+			return err
+		}
 		if slices.Equal(cmd.Args, []string{"/sbin/wifi", "reload"}) {
 			return reload()
 		}

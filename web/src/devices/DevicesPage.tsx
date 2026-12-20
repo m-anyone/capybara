@@ -2,6 +2,7 @@ import { Button, ButtonGroup, Card, InputGroup, Spinner, TextField } from "@hero
 import { useState } from "react";
 import type { Device } from "../api/devices";
 import { Icon } from "../components/Icon";
+import { DeviceHostnameDialog } from "./DeviceHostnameDialog";
 import { DeviceNote } from "./DeviceNote";
 import { DeviceRow } from "./DeviceRow";
 import type { DeviceList, SessionExpired } from "./useDeviceList";
@@ -24,7 +25,7 @@ export function DevicesPage({ list, onChange }: { list: DeviceList; onChange: Se
   const [filter, setFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState("");
-  const [editing, setEditing] = useState<Device>();
+  const [editing, setEditing] = useState<{ device: Device; field: "hostname" | "note" }>();
   const { rows, error } = list;
 
   if (!rows && !error) return <Spinner className="mx-auto my-10" />;
@@ -64,7 +65,7 @@ export function DevicesPage({ list, onChange }: { list: DeviceList; onChange: Se
           {visible.map(row => (
             <DeviceRow key={row.mac} device={row} expanded={expanded === row.mac}
               toggle={() => setExpanded(expanded === row.mac ? "" : row.mac)}
-              edit={() => setEditing(row)} onChange={onChange} />
+              edit={field => setEditing({ device: row, field })} onChange={onChange} />
           ))}
         </div>
       ) : (
@@ -72,7 +73,9 @@ export function DevicesPage({ list, onChange }: { list: DeviceList; onChange: Se
           <Icon name="devices" />{rows?.length ? "没有匹配的设备" : "暂无连接设备"}
         </div>
       ))}
-      {editing && <DeviceNote device={editing} onSave={list.saved} onChange={onChange}
+      {editing?.field === "note" && <DeviceNote device={editing.device} onSave={list.saved} onChange={onChange}
+        onClose={() => setEditing(undefined)} />}
+      {editing?.field === "hostname" && <DeviceHostnameDialog device={editing.device} onRefresh={list.refresh} onChange={onChange}
         onClose={() => setEditing(undefined)} />}
     </Card>
   );

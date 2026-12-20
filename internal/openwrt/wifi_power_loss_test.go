@@ -32,6 +32,8 @@ func TestWiFiPowerLoss(t *testing.T) {
 			t.Fatal(editPowerWiFi(t, c))
 		case "expand":
 			t.Fatal(expandPowerWiFi(t, c))
+		case "limit":
+			t.Fatal(limitPowerWiFi(t, c))
 		case "disable":
 			t.Fatal(c.SetWiFiEnabled(t.Context(), WiFiRef{ID: "iot", Radio: "radio0", SSID: "IoT"}, false))
 		case "recover":
@@ -234,7 +236,8 @@ func powerWiFiClient(t *testing.T, root, cut string) *Client {
 			return nil
 		}
 		if cmd.Path != "/usr/bin/ucode" {
-			if cmd.Path == "/usr/sbin/nft" && cmd.Args[len(cmd.Args)-1] == "forward" {
+			target := cmd.Args[len(cmd.Args)-1]
+			if cmd.Path == "/usr/sbin/nft" && (target == "forward" || target == "capybara_wire") {
 				// 模拟的运行规则来自临时 UCI 已提交的策略, 包括编辑时的过渡策略.
 				pending, err := c.wifiJournals()
 				// 无线写入可能在预检中触发之前的网段恢复. 仅网段记录持有防火墙策略.
@@ -244,7 +247,7 @@ func powerWiFiClient(t *testing.T, root, cut string) *Client {
 				}
 				z.name = pending[0].Name
 				probe, err := c.zoneScript(t.Context(), zoneChange{Name: z.name, Probe: true})
-				if err != nil || probe.Existing == nil {
+				if err != nil || target == "forward" && probe.Existing == nil {
 					t.Fatalf("failed to read temporary firewall rules: %v", err)
 				}
 				z.zone = probe.Existing

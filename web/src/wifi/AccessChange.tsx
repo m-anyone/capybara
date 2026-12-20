@@ -2,6 +2,7 @@ import { Label, Switch } from "@heroui/react";
 import type { WiFiNetwork } from "../api/wifi";
 import { permissions } from "./access";
 import type { WiFiDraft } from "./actions";
+import { WiFiLimitFields } from "./WiFiLimitFields";
 
 interface Props {
   draft: WiFiDraft;
@@ -27,21 +28,30 @@ export function AccessChange({ draft, network, busy, change }: Props) {
   return (
     <div className="wifi-switches">
       {toggle("enabled", "启用 WiFi")}
-      {network?.encryption === "none" && !draft.password && draft.enabled && (
+      {(network?.encryption ?? draft.encryption) === "none" && !draft.password && draft.enabled && (
         <p className="text-sm text-danger">开放网络允许附近的设备直接连接.</p>
       )}
       {shared && toggle("isolate", "启用独立网段")}
-      {shared && <p className="text-sm text-muted">{draft.isolate
-        ? "保存后将迁移到独立网段, 设备需重新获取 IP 地址."
-        : "当前使用共享网段. 启用独立网段后可设置访问权限."}</p>}
-      {network && !network.canToggle && <p className="text-sm text-muted">此 WiFi 的访问权限由系统管理.</p>}
+      {shared && <p className="text-sm text-muted">
+        {draft.isolate ? "迁移后设备需重新获取 IP 地址." : (
+          <>
+            {network.adminInherited ? "管理页访问沿用 OpenWrt 防火墙规则. " : "当前使用共享网段. "}
+            启用独立网段后可单独设置访问权限和限速.
+          </>
+        )}
+      </p>}
+      {network && !network.canToggle && <p className="text-sm text-muted">此 WiFi 的访问权限和限速由系统管理.</p>}
       {canEdit && permissions.map(({ key, title }) => toggle(key, title))}
+      {shared && network.adminInherited && draft.isolate && !draft.admin && (
+        <p className="text-sm text-muted">如需继续通过此 WiFi 访问卡皮巴拉和 LuCI, 请开启 "允许访问管理页".</p>
+      )}
       {canEdit && draft.admin && !network?.admin && (
         <p className="text-sm text-muted">此 WiFi 的设备将能打开卡皮巴拉和 LuCI 的登录页, 请仅对可信网络开启.</p>
       )}
       {canEdit && draft.lan && !network?.lan && (
         <p className="text-sm text-muted">此 WiFi 和有线 LAN 中的设备将可以互相访问.</p>
       )}
+      {canEdit && <WiFiLimitFields draft={draft} busy={busy} change={change} />}
     </div>
   );
 }

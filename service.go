@@ -99,8 +99,11 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 	device := openwrt.NewForListener(listener.Addr().String())
 	// 优先处理上次中断的网段, 再核验管理防火墙和当前端口.
 	device.RecoverWiFi(ctx)
-	if err := device.EnsureManagementAccess(ctx); err != nil {
-		return false, err
+	if s.trial != nil {
+		// 切换前预检新版规则, 保留原版回退和断电重启所需的管理脚本.
+		if err := device.CheckManagementUpgrade(ctx); err != nil {
+			return false, err
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -109,6 +112,9 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 	// 固定路径上的程序配合 SQLite 的事务恢复处理, 保留本机最新的已提交数据.
 	if err := s.trial.Activate(); err != nil {
 		return false, update.ErrStorage
+	}
+	if err := device.EnsureManagementAccess(ctx); err != nil {
+		return false, err
 	}
 	db, err := migration.Commit()
 	if err != nil {

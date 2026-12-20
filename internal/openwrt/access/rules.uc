@@ -1,5 +1,5 @@
-// 设备名只允许固定字符, WiFi 只接受受管网桥. 生成的整批规则由 nft 原子提交.
-function accessRules(lan, ports, wifi, management, bridgeMAC) {
+// 独立网桥按热点授权, 原生 LAN 按现有区域策略处理. 整批规则由 nft 原子提交.
+function accessRules(lan, ports, wifi, management, bridgeMAC, inheritLAN, limits) {
     function device(name) {
         if (type(name) !== "string" || name === "lo") exit(1);
         let m = match(name, /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,14}$/);
@@ -17,9 +17,12 @@ function accessRules(lan, ports, wifi, management, bridgeMAC) {
         device(dev);
         if (index(wired, dev) < 0) push(wired, dev);
     }
-    for (let dev in wifi) {
+    function checkWiFi(dev) {
         device(dev);
         if (!match(dev, /^br-cbw[0-9a-f]{8}$/) || dev === lan || index(wired, dev) >= 0) exit(1);
+    }
+    for (let dev in wifi) {
+        checkWiFi(dev);
         if (index(allowed, dev) < 0) push(allowed, dev);
     }
 
@@ -55,8 +58,29 @@ function accessRules(lan, ports, wifi, management, bridgeMAC) {
             result += '  iifname "' + lan + '" ' + marked + " " + original + " fib daddr type != local " + clear + "\n }\n";
         }
         rules += add + '"' + lan + '" ' + marked + " " + clear + ' accept comment "cb-wired"\n';
+        // 同桥 WiFi 与有线共用 iifname. 未命中有线标记的流量交还 fw4,
+        // 继续执行原 input 链上的拒绝规则、连接跟踪和 LAN 区域策略.
+        if (inheritLAN === true && !match(lan, /^br-cbw[0-9a-f]{8}$/))
+            rules += add + '"' + lan + '" return comment "cb-lan-inherit"\n';
     }
     for (let dev in allowed)
         rules += add + '"' + dev + '" meta nfproto ipv4 accept comment "cb-wifi-' + dev + '"\n';
-    return result + "}\n" + rules + "add rule " + chain + ' drop comment "cb-deny"\n';
+
+    // 双频共用独立网桥, 每桥每方向一个令牌桶. 通过接口名匹配, 开机时网桥可稍后上线.
+    for (let dir in ["upload", "download"]) {
+        let up = dir === "upload", body = "";
+        for (let name, limit in limits || {}) {
+            let dev = "br-" + name, rate = limit[dir];
+            checkWiFi(dev);
+            if (type(rate) !== "int" || rate < 0 || rate > 10000000) exit(1);
+            if (rate === 0) continue;
+            // 每 Kbps 为 125 字节每秒, 注释保留原始速率供系统核对.
+            body += sprintf('  %s "%s" limit rate over %d bytes/second burst 65536 bytes counter drop comment "cb-limit-%s-%s-%d"\n',
+                up ? "iifname" : "oifname", dev, rate * 125, dir, name, rate);
+        }
+        if (body)
+            result += sprintf(" chain wifi_%s {\n  type filter hook %s; policy accept;\n%s }\n",
+                dir, up ? "prerouting priority -310" : "postrouting priority 110", body);
+    }
+    return result + "}\n" + rules + "add rule " + chain + ' drop comment "cb-deny-v3"\n';
 }

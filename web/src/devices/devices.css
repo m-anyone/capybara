@@ -29,9 +29,12 @@
 }
 .device-summary small { @apply mt-1 block text-xs text-muted; }
 /* 两列主信息共用行高, 长设备名换行时箭头仍对齐首行. */
-.device-identity, .device-link { align-self: start; }
+.device-heading, .device-link { align-self: start; }
+.device-name { @apply -my-2.5 flex items-start; }
+.device-name > span { @apply flex shrink-0; }
+.device-name .button { @apply size-10 text-accent; }
 .device-identity, .device-link span { @apply flex gap-2 text-sm; }
-.device-identity { align-items: start; text-align: left; cursor: pointer; }
+.device-identity { @apply min-w-0 cursor-pointer items-start py-2.5 text-left; }
 .device-identity strong { display: block; font-weight: 600; }
 .device-identity .chevron { width: 16px; height: 1lh; flex-shrink: 0; color: var(--muted); transition: transform .16s; }
 .device-entry[data-expanded="true"] .chevron { transform: rotate(90deg); color: var(--accent); }

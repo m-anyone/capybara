@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { WiFiPage } from "../src/wifi/WiFiPage";
 import { runtimeLabels } from "../src/wifi/runtime";
-import { simulateWiFi } from "./wifiSimulation";
+import { mt6000WithSharedWiFi, simulateWiFi } from "./wifiSimulation";
 import type { FiveGHzState } from "./radioSimulation";
 import "../src/style.css";
 
@@ -13,7 +13,7 @@ const { disabled: _disabled, ...scenarios } = runtimeLabels;
 function Lab() {
   const [hardware, setHardware] = useState(true);
   const [fiveGHz, setFiveGHz] = useState<FiveGHzState>("running");
-  const api = useMemo(() => simulateWiFi(hardware), [hardware]);
+  const api = useMemo(() => simulateWiFi(hardware && mt6000WithSharedWiFi()), [hardware]);
 
   function switchHardware() {
     setFiveGHz("running");

@@ -31,10 +31,14 @@ type router interface {
 	SetTimezone(context.Context, string, string) error
 	RecoverTimezone(context.Context) error
 	Devices(context.Context) ([]openwrt.Device, error)
+	DeviceHostname(context.Context, string) (openwrt.DeviceHostnameState, error)
+	SetDeviceHostname(context.Context, string, string, string) (openwrt.DeviceHostnameState, error)
+	RecoverDeviceHostname(context.Context) error
 	DeviceLimits(context.Context) (openwrt.LimitConfig, error)
 	RefreshDeviceLimits(context.Context) error
 	SetDeviceLimit(context.Context, openwrt.DeviceLimit, openwrt.DeviceLimit) error
 	WiFi(context.Context) (openwrt.WiFiConfig, error)
+	WiFiHealth(context.Context, openwrt.WiFiHealthTarget) (openwrt.WiFiHealth, error)
 	AddWiFi(context.Context, openwrt.WiFiInput) error
 	EditWiFi(context.Context, openwrt.WiFiRef, string, string) error
 	UpdateWiFi(context.Context, openwrt.WiFiRef, openwrt.WiFiUpdate) error
@@ -53,21 +57,23 @@ type api struct {
 	reading  chan struct{}
 	repeats  repeats
 	http.Handler
-	runtime       Runtime
-	updates       updateTask
-	traffic       traffic.History
-	wifiFaults    wifiFaultLog
-	recovery      recoveryQueue
-	rebootPending atomic.Bool
-	updateBlocked atomic.Bool
-	zonePending   atomic.Uint64
-	limitPending  atomic.Uint64
-	setup         trafficTask
-	router        router
-	db            *store.Store
-	state         state
-	manual        rebootGuard
-	activity      sync.RWMutex
+	runtime           Runtime
+	updates           updateTask
+	traffic           traffic.History
+	wifiFaults        wifiFaultLog
+	checkingWiFi      atomic.Bool
+	recovery          recoveryQueue
+	rebootPending     atomic.Bool
+	updateBlocked     atomic.Bool
+	deviceNameBlocked atomic.Bool
+	zonePending       atomic.Uint64
+	limitPending      atomic.Uint64
+	setup             trafficTask
+	router            router
+	db                *store.Store
+	state             state
+	manual            rebootGuard
+	activity          sync.RWMutex
 }
 
 type Handler interface {
@@ -100,8 +106,10 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/timezone", origin.Handler(a.setting(a.timezone)))
 	mux.Handle(sessionPath+"/hosts", origin.Handler(a.setting(a.hosts)))
 	mux.Handle(sessionPath+"/devices", origin.Handler(a.setting(a.devices)))
+	mux.Handle(sessionPath+"/device-hostname", origin.Handler(a.setting(a.deviceHostname)))
 	mux.Handle(sessionPath+"/device-limits", origin.Handler(a.setting(a.deviceLimits)))
 	mux.Handle(sessionPath+"/wifi", origin.Handler(a.setting(a.wifi)))
+	mux.Handle(sessionPath+"/wifi-health", origin.Handler(http.HandlerFunc(a.wifiHealth)))
 	mux.Handle(sessionPath+"/wifi-radio", origin.Handler(a.setting(a.wifiRadio)))
 	mux.Handle(sessionPath+"/device-traffic", origin.Handler(http.HandlerFunc(a.deviceTraffic)))
 	mux.Handle(sessionPath+"/traffic-reset", origin.Handler(http.HandlerFunc(a.trafficReset)))

@@ -1,4 +1,5 @@
 import type { WiFiAccess, WiFiConfig, WiFiInput, WiFiNetwork, WiFiRef, WiFiUpdate } from "./wifi.ts";
+import { validRateLimit, type RateLimit } from "./limits.ts";
 import { isRevision } from "./revision.ts";
 
 const encoder = new TextEncoder();
@@ -83,6 +84,11 @@ export function validAccess(access: WiFiAccess) {
   return typeof access?.internet === "boolean" && typeof access.lan === "boolean" && typeof access.admin === "boolean";
 }
 
+// 创建和列表只保留生效的方向组合. 编辑时显式提交双向 0 来取消限速.
+export function activeLimit(limit?: RateLimit) {
+  return limit && (limit.upload || limit.download) ? { upload: limit.upload, download: limit.download } : undefined;
+}
+
 // 表单校验, 同源请求和模拟器共用变更筛选. 保留密码和名称的首尾空格.
 export function prepareWiFiUpdate(network: WiFiNetwork, update: WiFiUpdate, config?: WiFiConfig): WiFiUpdate | string {
   if (!validRef(network) || !update || typeof network.encryption !== "string") return "请重新加载 WiFi 列表";
@@ -133,10 +139,14 @@ export function prepareWiFiUpdate(network: WiFiNetwork, update: WiFiUpdate, conf
     if (!validAccess(access) || !validAccess(before) || (before.gateway && !validGateway(before.gateway))) {
       return "请核对 WiFi 访问权限";
     }
-    const { internet, lan, admin } = access;
+    const { internet, lan, admin, limit } = access;
+    if (limit !== undefined && !validRateLimit(limit)) return "请核对 WiFi 限速";
+    // 原速率由整个热点的 revision 核对, 只在实际调整时附带新值.
+    const changed = limit && (limit.upload !== (network.limit?.upload ?? 0) || limit.download !== (network.limit?.download ?? 0));
     // 旧共享网络即便保持原权限, 也要让路由器为其分配独立网段.
-    if (!before.gateway || internet !== before.internet || lan !== before.lan || admin !== before.admin) {
+    if (changed || !before.gateway || internet !== before.internet || lan !== before.lan || admin !== before.admin) {
       fields.access = { internet, lan, admin };
+      if (changed) fields.access.limit = { upload: limit.upload, download: limit.download };
     }
   }
   return fields;
@@ -149,13 +159,18 @@ export function wiFiError(input: WiFiInput, config?: WiFiConfig): string {
   const error = ssidError(input.ssid) || (config && wiFiBandError(radios, config, input.ssid));
   if (error) return error;
   const radio = config?.radios.find(row => row.id === input.radio);
-  if (!["psk2", "sae-mixed", "sae"].includes(input.encryption)) return "请选择加密方式";
   if (radio?.band === "6g" && input.encryption !== "sae") return "6 GHz 频段仅支持 WPA3";
-  const passwordIssue = passwordError(input.password);
-  if (passwordIssue) return passwordIssue;
+  if (input.encryption === "none") {
+    if (input.password !== undefined && input.password !== "") return "请清空开放 WiFi 的密码";
+  } else {
+    if (!["psk2", "sae-mixed", "sae"].includes(input.encryption)) return "请选择加密方式";
+    const passwordIssue = passwordError(input.password ?? "");
+    if (passwordIssue) return passwordIssue;
+  }
   if (input.enabled !== undefined && typeof input.enabled !== "boolean") return "请选择是否启用 WiFi";
   if (typeof input.internet !== "boolean") return "请选择是否允许访问公网";
   if (input.lan !== undefined && typeof input.lan !== "boolean") return "请选择是否允许与有线 LAN 互访";
   if (input.admin !== undefined && typeof input.admin !== "boolean") return "请选择是否允许访问管理页";
+  if (input.limit !== undefined && !validRateLimit(input.limit)) return "请核对 WiFi 限速";
   return "";
 }

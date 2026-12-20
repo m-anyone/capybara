@@ -9,6 +9,19 @@ import (
 )
 
 type wifiAccessSnapshot openwrt.WiFiAccessSnapshot
+type wifiLimit openwrt.WiFiLimit
+
+// 上传和下载按整个热点一起提交. 双向均为 0 表示取消限速, 省略 limit 则沿用原值.
+func (l *wifiLimit) UnmarshalJSON(data []byte) error {
+	var upload, download *int
+	if !decodeFields(json.NewDecoder(bytes.NewReader(data)), map[string]any{
+		"upload": &upload, "download": &download,
+	}) || upload == nil || download == nil {
+		return openwrt.ErrInvalidWiFi
+	}
+	l.Upload, l.Download = *upload, *download
+	return nil
+}
 
 // 老客户端可省略快照. 提供快照时逐字段校验, 区分缺失权限和已关闭的权限.
 func (s *wifiAccessSnapshot) UnmarshalJSON(data []byte) error {

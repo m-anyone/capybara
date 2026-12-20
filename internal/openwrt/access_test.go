@@ -98,8 +98,7 @@ func TestAccessLifecycle(t *testing.T) {
 				io.WriteString(cmd.Stdout, accessInput(client.managementPorts)+"ct state established accept")
 			case "capybara_access":
 				io.WriteString(cmd.Stdout, `accept comment "cb-wired"
-accept comment "cb-wifi-br-cbw12345678"
-drop comment "cb-deny"`)
+accept comment "cb-wifi-br-cbw12345678"`+"\n"+accessDeny)
 			default:
 				t.Fatal("unexpected nft command")
 			}

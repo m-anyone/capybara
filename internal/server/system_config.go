@@ -27,6 +27,9 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 		a.scheduleRecovery(recoverZone)
 	}
 	stopZone()
+	if a.recoverDeviceName(ctx) {
+		a.scheduleRecovery(recoverDeviceName)
+	}
 	// 限速和流量归档独立核对, 各自处理启动失败.
 	check, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()

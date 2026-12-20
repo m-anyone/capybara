@@ -114,7 +114,7 @@ test("设备, 无线网卡和测速图标对齐主文案, 名称换行时保持�
   await page.locator(".device-identity").first().tap();
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
-    await checkAlignment(page, ".device-summary", ".device-identity strong", ".chevron", ".device-link svg");
+    await checkAlignment(page, ".device-summary", ".device-identity strong", ".chevron", ".device-name .edit", ".device-link svg");
     if (width <= 390) await checkAlignment(page, ".device-note", "span", ".button svg");
   }
   await page.setViewportSize({ width: 390, height: 844 });

@@ -1,34 +1,38 @@
-import { Card, Spinner } from "@heroui/react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Card } from "@heroui/react";
+import { lazy, startTransition, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { currentSession, message, type Session } from "./api/session";
 import { Login } from "./components/Login";
+import { SessionScreen } from "./components/SessionScreen";
 import stylesheet from "./style.css?url";
 
 // 通过会话校验后再加载状态页和设备编辑组件.
 const Overview = lazy(() => import("./components/Overview"));
 
 function App() {
-  // undefined 表示正在恢复会话, 避免已登录时短暂显示密码表单.
+  // undefined 表示会话待确认, null 表示已确认未登录.
   const [session, setSession] = useState<Session | null>();
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    currentSession().then(setSession).catch((cause) => {
-      setError(message(cause));
-      setSession(null);
-    });
-  }, []);
+  function restoreSession() {
+    setError("");
+    // 加载管理页面时保留正在播放的动画, 连接失败时保留当前页面地址.
+    currentSession().then(data => startTransition(() => setSession(data)))
+      .catch(cause => setError(message(cause)));
+  }
+
+  useEffect(restoreSession, []);
 
   // 退出或会话过期后清除上次的页面地址, 下次登录从状态页开始.
   useEffect(() => {
     if (session === null && location.hash) history.replaceState(null, "", location.pathname + location.search);
   }, [session]);
 
-  if (session) {
+  if (session !== null) {
+    const pending = <SessionScreen error={error} onRetry={restoreSession} />;
     return (
-      <Suspense fallback={<main className="login-page"><Spinner /></main>}>
-        <Overview session={session} onChange={setSession} />
+      <Suspense fallback={pending}>
+        {session ? <Overview session={session} onChange={setSession} /> : pending}
       </Suspense>
     );
   }
@@ -39,11 +43,7 @@ function App() {
         <div className="landscape" aria-hidden="true" />
         <Card.Content className="panel">
           <div className="brand"><img src="/capybara.svg" width="42" height="42" alt="" />卡皮巴拉</div>
-          {session === undefined ? (
-            <p className="flex items-center gap-2 text-muted" role="status">
-              <Spinner size="sm" aria-hidden />正在连接路由器...
-            </p>
-          ) : <Login initialError={error} onLogin={data => { setError(""); setSession(data); }} />}
+          <Login onLogin={setSession} />
         </Card.Content>
       </Card>
     </main>

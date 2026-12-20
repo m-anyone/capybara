@@ -42,12 +42,13 @@ function dual(a, b) {
     let first = devices[a]?.band, second = devices[b]?.band;
     return (first === "2g" && second === "5g") || (first === "5g" && second === "2g");
 }
-// 只复制可直接复用密钥的普通 AP. 自定义隔离、认证、VLAN 等设置交给原配置管理.
+// 开放热点按卡皮巴拉写入的分组标记识别, 保留已有同名开放热点各自的管理范围.
 function simple(s) {
     let radio = devices[s.device];
-    if (!radio || !managed(s) ||
-        index(["2g", "5g"], radio.band) < 0 ||
-        index(["psk2", "sae-mixed", "sae"], s.encryption) < 0 ||
+    if (!radio || !managed(s) || index(["2g", "5g"], radio.band) < 0) return false;
+    if (s.encryption === "none") {
+        if (!s.capybara_group || s.key != null || s.ieee80211w != null) return false;
+    } else if (index(["psk2", "sae-mixed", "sae"], s.encryption) < 0 ||
         type(s.key) != "string" || !match(s.key, /^[ -~]{8,63}$/)) return false;
     let allowed = ["device","mode","network","ssid","encryption","key","ieee80211w","disabled","capybara_group"];
     for (let key, value in s)
@@ -97,6 +98,7 @@ for (let s in interfaces) {
     }
     if (owner) {
         entry.gateway = owner.gateway;
+        if (owner.limit) entry.limit = owner.limit;
         if (referenced(cfg, network(s), groups[id])) {
             entry.canToggle = false;
             entry.canChangeBands = false;
@@ -107,7 +109,11 @@ for (let s in interfaces) {
 `
 
 const wifiReadCode = wifiCursor + wifiRevisionCode + wifiClientsCode + wifiRadioDetailsCode + `
-for (let entry in networks) entry.revision = apRevision(entry);
+for (let entry in networks) {
+    entry.revision = apRevision(entry);
+    // 仅给读取接口标出共享 LAN, 独立网段的 admin 仍由受管规则定义.
+    if (network(groups[entry.id][0]) === "lan") entry.adminInherited = true;
+}
 let wireless = wirelessData();
 let config = {radios, networks, details:radioDetails(null, wireless)};
 addRuntime(config, wireless);
@@ -117,7 +123,11 @@ printf("%J", config);
 const wifiWritePrelude = wifiCursor + `
 let req = json(fs.stdin.read("all"));
 function done(state) { printf("%J", {state}); exit(0); }
-function pending() { return length(uci.cursor().changes("wireless")) > 0; }
+function pending() {
+    let staged = uci.cursor();
+    return length(staged.changes("wireless")) > 0 ||
+        ((req.add || req.toggle || req.delete) && length(staged.changes("firewall")) > 0);
+}
 function set(id, key, value) {
     if (!cfg.set("wireless", id, key, value)) exit(1);
 }
@@ -170,6 +180,8 @@ if (!req.expect && item.revision && apRevision(filter(networks, n => n.id === it
     done("conflict");
 let owner = ap ? policy(network(ap)) : null;
 let current = owner ? network(ap) : "", target = req.target;
+if (current && (req.toggle || req.delete) && cfg.get_all("firewall", current + "_limit") && !owner.limit)
+    done("conflict");
 if ((req.toggle || req.bands) && current && referenced(cfg, current, group)) done("conflict");
 // 网段配置分两步执行. 在写入无线前核实原配置、目标权限和网络归属.
 function verifyTarget() {
@@ -191,6 +203,9 @@ function verifyTarget() {
         (current && current !== target)) done("conflict");
     let p = policy(target), access = req.add || req;
     if (!p || referenced(cfg, target, group) ||
+        (cfg.get_all("firewall", target + "_limit") && !p.limit) ||
+        (p.limit?.upload || 0) !== (access.limit?.upload || 0) ||
+        (p.limit?.download || 0) !== (access.limit?.download || 0) ||
         p.internet !== access.internet || p.lan !== access.lan || p.admin !== access.admin) done("conflict");
 }
 if (req.delete) {

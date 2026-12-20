@@ -53,7 +53,7 @@ func (j wifiJournal) valid() bool {
 
 func validJournalZone(zone wifiZone) bool {
 	ip, err := netip.ParseAddr(zone.Gateway)
-	if err != nil || !ip.Is4() || !ip.IsPrivate() {
+	if err != nil || !ip.Is4() || !ip.IsPrivate() || !ValidWiFiLimit(zone.Limit) {
 		return false
 	}
 	ports := zone.Ports

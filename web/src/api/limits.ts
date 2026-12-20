@@ -1,14 +1,17 @@
 import { validMAC } from "./devices.ts";
 import { readJSON, request, responseError, SessionError } from "./session.ts";
 
-export interface DeviceLimit {
-  mac: string;
+export interface RateLimit {
   upload: number;
   download: number;
 }
 
+export interface DeviceLimit extends RateLimit {
+  mac: string;
+}
+
 export interface DeviceLimitUpdate extends DeviceLimit {
-  expected: Pick<DeviceLimit, "upload" | "download">;
+  expected: RateLimit;
 }
 
 export interface DeviceLimits {
@@ -21,6 +24,10 @@ const endpoint = "/api/session/device-limits";
 
 function validKbps(value: number): boolean {
   return Number.isInteger(value) && value >= 0 && value <= 10_000_000;
+}
+
+export function validRateLimit(limit: RateLimit): boolean {
+  return validKbps(limit?.upload) && validKbps(limit.download);
 }
 
 // 输入单位为 Mbps. 分别换算整数和小数部分, 保证 0.001 Mbps 正好对应 1 Kbps.
@@ -38,7 +45,7 @@ export function formatMbps(kbps: number): string {
 }
 
 function checkedLimit(row: DeviceLimit, response?: Response): DeviceLimit {
-  if (!validMAC(row?.mac) || !validKbps(row.upload) || !validKbps(row.download)) {
+  if (!validMAC(row?.mac) || !validRateLimit(row)) {
     throw response ? responseError(response, "limits", 0) : new SessionError(400, "limits");
   }
   return { mac: row.mac.toLowerCase(), upload: row.upload, download: row.download };

@@ -81,7 +81,9 @@ func TestWiFiRuntimeUCI(t *testing.T) {
 	})
 	run, bus := c.run, runtimeBus
 	c.run = func(cmd *exec.Cmd) error {
-		cmd.Args[2] = bus + strings.ReplaceAll(cmd.Args[2], `require("ubus").connect(null, 1)`, "mockBus")
+		if cmd.Path == "/usr/bin/ucode" {
+			cmd.Args[2] = bus + strings.ReplaceAll(cmd.Args[2], `require("ubus").connect(null, 1)`, "mockBus")
+		}
 		return run(cmd)
 	}
 	check := func(high WiFiBandRuntime) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os/exec"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -11,7 +12,7 @@ var wifiWrites = make(chan struct{}, 1)
 var wifiManagedName = regexp.MustCompile(`^cbw[0-9a-f]{8}$`)
 
 type wifiNetworkManager interface {
-	prepareWiFiNetwork(context.Context, string, bool, *bool, *bool, *WiFiAccessSnapshot) (wifiProvision, error)
+	prepareWiFiNetwork(context.Context, string, bool, *bool, *bool, *WiFiLimit, *WiFiAccessSnapshot) (wifiProvision, error)
 	removeWiFiNetwork(context.Context, string, wifiZone) error
 }
 
@@ -32,6 +33,7 @@ type wifiChange struct {
 	Internet bool            `json:"internet"`
 	LAN      *bool           `json:"lan,omitempty"`
 	Admin    *bool           `json:"admin,omitempty"`
+	Limit    *WiFiLimit      `json:"limit,omitempty"`
 	Target   string          `json:"target,omitempty"`
 	GroupTag string          `json:"groupTag,omitempty"`
 	Expect   string          `json:"expect,omitempty"`
@@ -64,6 +66,20 @@ func (c *Client) WiFi(ctx context.Context) (WiFiConfig, error) {
 	}
 	if cfg.Radios == nil || cfg.Networks == nil {
 		return WiFiConfig{}, errResponse
+	}
+	// 以正在运行的 fw4 为准. 同一轮只查询一次, 规则暂不可读时仍可管理 WiFi.
+	checked, inherited := false, false
+	for i := range cfg.Networks {
+		n := &cfg.Networks[i]
+		if !n.AdminInherited {
+			continue
+		}
+		if !checked {
+			rules, err := c.localCommand(ctx, "/usr/sbin/nft", "-n", "list", "chain", "inet", "fw4", "capybara_access")
+			inherited = err == nil && strings.Contains(rules, `return comment "cb-lan-inherit"`)
+			checked = true
+		}
+		n.AdminInherited = n.Gateway == "" && inherited
 	}
 	// 所有热点共用一次控制口查询的时间预算, 避免接口重载时逐个累加超时.
 	probe, cancel := context.WithTimeout(ctx, 250*time.Millisecond)

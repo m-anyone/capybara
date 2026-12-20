@@ -65,26 +65,28 @@ function sampleBand(bus, status, section, report, seen) {
     if (!report.status && !report.cac && !report.setupFailed) report.ifname = dev;
     return collectClients(bus, dev, seen);
 }
+function sampleNetwork(entry, wireless) {
+    let seen = {}, complete = true, reports = {};
+    for (let section in groups[entry.id]) {
+        // 单个接口重载或 ubus 查询出错时继续采集其他频段.
+        let report = {};
+        reports[section.device] = report;
+        try {
+            if (!sampleBand(wireless.bus, wireless.status, section, report, seen)) complete = false;
+        } catch (e) {
+            complete = false;
+        }
+    }
+    // 任一频段在重载或无法查询时返回空值, 下次刷新重新采样.
+    entry.connected = complete ? length(seen) : null;
+    return {reports, seen};
+}
 function addRuntime(config, wireless) {
     config.runtime = {};
     for (let entry in config.networks) {
         entry.connected = entry.disabled ? 0 : null;
         if (entry.disabled) continue;
-        let seen = {}, complete = true;
-        let reports = {};
-        config.runtime[entry.id] = reports;
-        for (let section in groups[entry.id]) {
-            // 单个接口重载或 ubus 查询出错时继续采集其他频段.
-            let report = {};
-            reports[section.device] = report;
-            try {
-                if (!sampleBand(wireless.bus, wireless.status, section, report, seen)) complete = false;
-            } catch (e) {
-                complete = false;
-            }
-        }
-        // 任一频段在重载或无法查询时返回空值, 下次刷新重新采样.
-        if (complete) entry.connected = length(seen);
+        config.runtime[entry.id] = sampleNetwork(entry, wireless).reports;
     }
 }
 `

@@ -24,6 +24,7 @@ type WiFiUpdate struct {
 
 type WiFiUpdateAccess struct {
 	Internet, LAN, Admin bool
+	Limit                *WiFiLimit
 	ExpectedAccess       WiFiAccessSnapshot
 }
 
@@ -31,6 +32,7 @@ func ValidWiFiUpdate(update WiFiUpdate) bool {
 	if update.NewSSID != "" && !validSSID(update.NewSSID) ||
 		update.Password != "" && !validWiFiPassword(update.Password) ||
 		update.Encryption != "" && !validWiFiEncryption(update.Encryption) ||
+		update.Access != nil && update.Access.Limit != nil && !ValidWiFiLimit(*update.Access.Limit) ||
 		update.Radios != nil && !ValidWiFiBands(update.Radios) {
 		return false
 	}
@@ -60,6 +62,7 @@ func (c *Client) UpdateWiFi(ctx context.Context, ref WiFiRef, update WiFiUpdate)
 	if a := update.Access; a != nil {
 		change.Toggle, change.expectedAccess = &ref, &a.ExpectedAccess
 		change.Internet, change.LAN, change.Admin = a.Internet, &a.LAN, &a.Admin
+		change.Limit = a.Limit
 	}
 	return c.changeWiFi(ctx, change)
 }

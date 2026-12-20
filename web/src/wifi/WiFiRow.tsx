@@ -1,4 +1,5 @@
 import { Button, Chip } from "@heroui/react";
+import { formatMbps } from "../api/limits";
 import type { WiFiNetwork, WiFiRadio } from "../api/wifi";
 import { Icon } from "../components/Icon";
 import { permissions } from "./access";
@@ -12,6 +13,7 @@ const colors = {
 interface Props {
   network: WiFiNetwork;
   radios: WiFiRadio[];
+  onCheck: () => void;
   onEdit: () => void;
 }
 
@@ -27,11 +29,14 @@ function AccessSummary({ network }: { network: WiFiNetwork }) {
           {label}<span className="sr-only">{network[key] ? "已开启" : "已关闭"}</span>
         </Chip>
       ))}
+      {!network.gateway && network.adminInherited && (
+        <Chip size="sm" variant="soft">管理页沿用系统规则</Chip>
+      )}
     </div>
   );
 }
 
-export function WiFiRow({ network, radios, onEdit }: Props) {
+export function WiFiRow({ network, radios, onEdit, onCheck }: Props) {
   const { bands, partial, details } = networkRuntime(network, radios);
   return (
     <article className="wifi-row wifi-network">
@@ -61,15 +66,26 @@ export function WiFiRow({ network, radios, onEdit }: Props) {
         <span className="wifi-encryption">{encryptionName(network.encryption)}</span>
         <AccessSummary network={network} />
       </div>
-      <Button size="sm" variant="secondary" className="wifi-edit" aria-label={network.ssid + " 编辑 WiFi"} onPress={onEdit}>
-        <Icon name="edit" />编辑
-      </Button>
+      {network.limit && (
+        <div className="col-span-full flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted tabular-nums">
+          {network.limit.download > 0 && <span>下载限速 {formatMbps(network.limit.download)} Mbps</span>}
+          {network.limit.upload > 0 && <span>上传限速 {formatMbps(network.limit.upload)} Mbps</span>}
+        </div>
+      )}
       {(partial || details.length > 0) && (
         <div className="wifi-runtime-detail">
           {partial && <Chip size="sm" color="warning" variant="soft">部分异常</Chip>}
           {details.map(detail => <span key={detail}>{detail}</span>)}
         </div>
       )}
+      <div className="wifi-actions">
+        <Button size="sm" variant="secondary" className="wifi-edit" aria-label={network.ssid + " 编辑 WiFi"} onPress={onEdit}>
+          <Icon name="edit" />编辑
+        </Button>
+        <Button size="sm" variant="secondary" className="wifi-health" aria-label={network.ssid + " 健康检查"} onPress={onCheck}>
+          <Icon name="activity" />健康检查
+        </Button>
+      </div>
     </article>
   );
 }

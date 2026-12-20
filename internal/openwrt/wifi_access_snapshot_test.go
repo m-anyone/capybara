@@ -44,7 +44,7 @@ func TestWiFiAccessSnapshot(t *testing.T) {
 	// 刷新弹窗后可以只修改公网, 此前撤销的管理页权限保持关闭.
 	z := testZones{name: testWiFiName, zone: &current}
 	expected := WiFiAccessSnapshot{Gateway: gateway, Internet: true, LAN: true}
-	if _, err := z.fake(t).prepareWiFiNetwork(t.Context(), z.name, false, nil, nil, &expected); err != nil || z.zone.Admin || z.zone.Internet || !z.zone.LAN {
+	if _, err := z.fake(t).prepareWiFiNetwork(t.Context(), z.name, false, nil, nil, nil, &expected); err != nil || z.zone.Admin || z.zone.Internet || !z.zone.LAN {
 		t.Fatalf("refresh: %v, %+v", err, z.zone)
 	}
 }
