@@ -1,4 +1,4 @@
-import type { Host } from "./hosts";
+import type { HostList } from "./hosts";
 import type { DeviceLimit } from "./limits";
 import type { RebootPlan } from "./reboot";
 import type { UpdateCommand } from "./update";
@@ -113,7 +113,11 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     503: "时区保存失败, 请稍后重试",
   },
   hosts: { ...hostErrors, 503: "主机记录加载失败, 请稍后重试" },
-  saveHosts: { ...hostErrors, 503: "主机记录保存失败, 请稍后重试" },
+  saveHosts: {
+    ...hostErrors,
+    412: "域名映射已发生变化, 请重新加载后再确认",
+    503: "主机记录保存失败, 请稍后重试",
+  },
   devices: { 503: "连接设备加载失败, 请稍后重试" },
   limits: {
     0: "设备限速数据格式异常, 请稍后重试",
@@ -206,7 +210,7 @@ export function responseError(response: Response, action: Action = "session", st
 export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
-  body?: { password: string } | { hostname: string } | RebootPlan | { zone: string } | { hosts: Host[] }
+  body?: { password: string } | { hostname: string } | RebootPlan | { zone: string } | HostList
     | { mac: string; note?: string } | DeviceLimit | Blob | WiFiBody | { debug: boolean } | { port: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {

@@ -20,7 +20,9 @@ export const session = {
 const responses = {
   "reboot-plan": { routerTime, time: "04:00", enabled: true, days: [1, 3, 5] },
   "power-history": { history: [{ started: routerTime, stopped: null, current: true }] },
-  hosts: { hosts: [{ name: "home.lan", ip: "192.168.1.1" }, { name: "a".repeat(63) + ".lan", ip: ipv6 }] },
+  hosts: { revision: "a".repeat(32), hosts: [
+    { name: "home.lan", ip: "192.168.1.1" }, { name: "a".repeat(63) + ".lan", ip: ipv6 },
+  ] },
   devices: { devices: [{
     mac, connection: "wifi", ssid: "客厅", band: "5g", interface: "phy1-ap0", signal: -54,
     connectedSeconds: 7560, addresses: ["192.168.1.104", ipv6], hostname: "Living-Room", note: "客厅电视",

@@ -5,8 +5,17 @@ export interface Host {
   ip: string;
 }
 
+export interface HostList {
+  hosts: Host[];
+  revision: string;
+}
+
 const endpoint = "/api/session/hosts";
 const limit = 256;
+
+function validRevision(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
+}
 
 function canonicalName(input: string): string {
   if (typeof input !== "string") return "";
@@ -64,17 +73,20 @@ function checkedHosts(hosts: Host[], response?: Response): Host[] {
   return rows;
 }
 
-async function readHosts(response: Response, action: "hosts" | "saveHosts"): Promise<Host[] | null> {
+async function readHosts(response: Response, action: "hosts" | "saveHosts"): Promise<HostList | null> {
   if (response.status === 401) return null;
   if (!response.ok) throw responseError(response, action);
-  return checkedHosts((await readJSON<{ hosts: Host[] }>(response, action))?.hosts, response);
+  const list = await readJSON<HostList>(response, action);
+  if (!validRevision(list?.revision)) throw responseError(response, action, 502);
+  return { hosts: checkedHosts(list.hosts, response), revision: list.revision };
 }
 
-export async function loadHosts(signal?: AbortSignal): Promise<Host[] | null> {
+export async function loadHosts(signal?: AbortSignal): Promise<HostList | null> {
   return readHosts(await request(endpoint, "GET", undefined, signal), "hosts");
 }
 
-export async function saveHosts(hosts: Host[]): Promise<Host[] | null> {
-  const body = { hosts: checkedHosts(hosts) };
+export async function saveHosts({ hosts, revision }: HostList): Promise<HostList | null> {
+  if (!validRevision(revision)) throw new SessionError(400, "saveHosts");
+  const body = { hosts: checkedHosts(hosts), revision };
   return readHosts(await request(endpoint, "PUT", body), "saveHosts");
 }
