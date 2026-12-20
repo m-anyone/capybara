@@ -14,7 +14,7 @@ interface Props<T extends ServiceSetupStatus> {
   onChange: (session: null) => void;
 }
 
-interface SetupButtonProps extends Pick<ButtonProps, "onPress" | "size" | "type" | "isDisabled"> {
+interface SetupButtonProps extends Pick<ButtonProps, "onPress" | "size" | "type" | "isDisabled" | "variant"> {
   action: string;
   busy: boolean;
 }

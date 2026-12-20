@@ -22,6 +22,9 @@ async function transfer(method: "GET" | "POST" | "PUT", file?: Blob, revision?: 
   const signal = method === "PUT" ? AbortSignal.timeout(120_000) : undefined;
   const response = await request("/api/session/config", method, file, signal, revision);
   if (response.status === 401) return null;
+  if (response.status === 503 && response.headers.get("X-Capybara-Import-Pending") === "1") {
+    throw responseError(response, "pendingImport");
+  }
   if (response.status !== (method === "PUT" ? 204 : 200)) {
     throw responseError(response, method === "PUT" ? "importConfig" : "config");
   }

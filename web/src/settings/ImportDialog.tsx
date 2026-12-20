@@ -1,5 +1,5 @@
 import { Button, Modal, Spinner } from "@heroui/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { importConfig, previewConfig, type ConfigPreview } from "../api/config";
 import { message, SessionError } from "../api/session";
 import { weekdays } from "../reboot/plan";
@@ -14,6 +14,8 @@ interface Props {
   selection: Selection;
   onClose: () => void;
   onChange: (session: null) => void;
+  pending: boolean;
+  onPending: (cause?: SessionError) => void;
 }
 
 function idleTimeout(seconds: number) {
@@ -39,7 +41,7 @@ function Summary({ summary }: Pick<Selection, "summary">) {
   );
 }
 
-export function ImportDialog({ selection: { file, summary: initial }, onClose, onChange }: Props) {
+export function ImportDialog({ selection: { file, summary: initial }, onClose, onChange, pending, onPending }: Props) {
   const [summary, setSummary] = useState(initial);
   const [phase, setPhase] = useState<"ready" | "saving" | "done" | "check" | "stale" | "preview">("ready");
   const [error, setError] = useState("");
@@ -47,9 +49,14 @@ export function ImportDialog({ selection: { file, summary: initial }, onClose, o
   const saving = phase === "saving" || phase === "preview";
   const finished = phase === "done" || phase === "check";
 
+  // 其他浏览器触发恢复时, 仅撤回尚未提交的预览. 已提交的请求先等服务端返回结果.
+  useEffect(() => {
+    if (pending && !saving && !finished) onPending();
+  }, [pending, saving, finished, onPending]);
+
   // 冲突后只允许重新预览同一文件. 重新确认时使用新版本, 失败时保持旧提交失效.
   async function reload() {
-    if (phase !== "stale") return;
+    if (pending || phase !== "stale") return;
     setPhase("preview");
     setError("");
     try {
@@ -58,13 +65,14 @@ export function ImportDialog({ selection: { file, summary: initial }, onClose, o
       setSummary(current);
       setPhase("ready");
     } catch (cause) {
+      if (cause instanceof SessionError && cause.action === "pendingImport") return onPending(cause);
       setError(message(cause));
       setPhase("stale");
     }
   }
 
   async function apply() {
-    if (phase !== "ready") return;
+    if (pending || phase !== "ready") return;
     setPhase("saving");
     setError("");
     try {
@@ -79,6 +87,7 @@ export function ImportDialog({ selection: { file, summary: initial }, onClose, o
         setPhase("check");
         return;
       }
+      if (cause.action === "pendingImport") return onPending(cause);
       setError(message(cause));
       if (cause.status === 412) return setPhase("stale");
       setPhase(cause.status === 500 ? "check" : "ready");

@@ -1,6 +1,7 @@
 import type { HostList } from "./hosts";
 import type { HostnameUpdate } from "./hostname";
 import type { DeviceLimitUpdate } from "./limits";
+import type { RecoveryCommand } from "./recovery";
 import type { RebootPlan } from "./reboot";
 import type { UpdateCommand } from "./update";
 import type { WiFiAccess, WiFiInput, WiFiRadioInput, WiFiRef, WiFiUpdate } from "./wifi";
@@ -38,7 +39,7 @@ export interface Session {
 type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
   | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
   | "config" | "importConfig" | "recoverConfig" | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered"
-  | "limits" | "logs" | "settings" | "update";
+  | "limits" | "logs" | "settings" | "update" | "recovery" | "pendingImport";
 type SystemSettings = {
   "/api/session/hostname": HostnameUpdate;
   "/api/session/hosts": HostList;
@@ -49,7 +50,7 @@ type Endpoint = "/api/session" | keyof SystemSettings
   | "/api/session/reboot" | "/api/session/power-history"
   | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup" | "/api/session/traffic-archive"
   | "/api/session/traffic-reset" | `/api/session/traffic-reset?mac=${string}`
-  | "/api/session/config" | "/api/session/wifi" | "/api/session/device-limits"
+  | "/api/session/config" | "/api/session/recovery" | "/api/session/wifi" | "/api/session/device-limits"
   | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update";
 type WiFiUpdateBody = Omit<WiFiUpdate, "access"> & {
   access?: WiFiAccess & { expectedAccess: WiFiAccess & { gateway: string } };
@@ -74,6 +75,12 @@ const configErrors = {
   503: "暂时无法执行配置迁移, 请稍后重试",
 };
 const errors: Record<Action, Partial<Record<number, string>>> = {
+  recovery: {
+    0: "恢复状态响应异常, 请重新加载",
+    400: "恢复请求无效, 请重新加载",
+    412: "恢复状态已变化, 请核对后重新确认",
+    503: "系统繁忙, 请稍后重试",
+  },
   settings: {
     0: "运行端口响应异常, 请重新加载",
     400: "请选择 1 到 65535 之间且浏览器允许访问的端口",
@@ -206,11 +213,12 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     507: "暂时无法确认 nlbwmon 已保存该设备的流量计数. 原统计已保留, 请稍后重试",
   },
   config: configErrors,
+  pendingImport: { 503: "上次配置导入仍待恢复, 恢复完成后可继续导入和导出" },
   recoverConfig: { 503: "上次导入的这项配置仍待恢复, 请稍后重试" },
   importConfig: {
     ...configErrors,
     412: "配置已变化, 请重新预览并确认导入",
-    500: "部分配置回滚失败, 请检查系统配置和日志. 保存对应设置, 重新导入或服务启动时将重试恢复",
+    500: "部分配置回滚失败, 请检查系统配置和日志后重试恢复",
   },
 };
 
@@ -255,7 +263,7 @@ export async function request(
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | SystemSettings[keyof SystemSettings]
     | { mac: string; revision: string } | { mac: string; note: string; expectedNote: string }
-    | { expected: string }
+    | { expected: string } | RecoveryCommand
     | DeviceLimitUpdate | Blob | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
   signal?: AbortSignal,
   previewRevision?: string,
