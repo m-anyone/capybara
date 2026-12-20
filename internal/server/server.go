@@ -38,6 +38,7 @@ type router interface {
 	RefreshDeviceLimits(context.Context) error
 	SetDeviceLimit(context.Context, openwrt.DeviceLimit, openwrt.DeviceLimit) error
 	WiFi(context.Context) (openwrt.WiFiConfig, error)
+	WiFiHealth(context.Context, openwrt.WiFiHealthTarget) (openwrt.WiFiHealth, error)
 	AddWiFi(context.Context, openwrt.WiFiInput) error
 	EditWiFi(context.Context, openwrt.WiFiRef, string, string) error
 	UpdateWiFi(context.Context, openwrt.WiFiRef, openwrt.WiFiUpdate) error
@@ -60,6 +61,7 @@ type api struct {
 	updates           updateTask
 	traffic           traffic.History
 	wifiFaults        wifiFaultLog
+	checkingWiFi      atomic.Bool
 	recovery          recoveryQueue
 	rebootPending     atomic.Bool
 	updateBlocked     atomic.Bool
@@ -107,6 +109,7 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/device-hostname", origin.Handler(a.setting(a.deviceHostname)))
 	mux.Handle(sessionPath+"/device-limits", origin.Handler(a.setting(a.deviceLimits)))
 	mux.Handle(sessionPath+"/wifi", origin.Handler(a.setting(a.wifi)))
+	mux.Handle(sessionPath+"/wifi-health", origin.Handler(http.HandlerFunc(a.wifiHealth)))
 	mux.Handle(sessionPath+"/wifi-radio", origin.Handler(a.setting(a.wifiRadio)))
 	mux.Handle(sessionPath+"/device-traffic", origin.Handler(http.HandlerFunc(a.deviceTraffic)))
 	mux.Handle(sessionPath+"/traffic-reset", origin.Handler(http.HandlerFunc(a.trafficReset)))
