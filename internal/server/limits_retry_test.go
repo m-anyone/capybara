@@ -84,6 +84,42 @@ func TestDeviceLimitRetryOnPending(t *testing.T) {
 	})
 }
 
+func TestDeviceLimitConflictRequiresReload(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		current := openwrt.DeviceLimit{MAC: "02:ab:cd:ef:12:34", Upload: 5000, Download: 2000}
+		r := &limitRouter{fakeRouter: &fakeRouter{}, config: openwrt.LimitConfig{
+			Active: true, Limits: []openwrt.DeviceLimit{current},
+		}}
+		h := newHandler(t, r.fakeRouter).(*api)
+		h.router = r
+		defer h.WaitForSetup()
+		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+		r.reads = 0
+		// 手机已将下载从 20 Mbps 调整为 2 Mbps. 电脑用旧值提交修改或取消都需重新确认.
+		for _, body := range []string{
+			limitsBody,
+			`{"mac":"02:AB:CD:EF:12:34","upload":1000,"download":20000,"expected":{"upload":5000,"download":20000}}`,
+			`{"mac":"02:AB:CD:EF:12:34","upload":0,"download":0,"expected":{"upload":5000,"download":20000}}`,
+		} {
+			w := settingRequest(h, c, limitsPath, "PUT", body, nil)
+			if w.Code != http.StatusPreconditionFailed || w.Body.Len() != 0 || failureReason("devices.limit", w.Code) != "conflict" {
+				t.Fatalf("stale limit: HTTP %d %s", w.Code, w.Body.String())
+			}
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if r.reads != 0 || r.writes != 0 || r.limitMigrations != 0 || h.limitPending.Load() != 0 {
+			t.Fatalf("reads %d, writes %d, syncs %d", r.reads, r.writes, r.limitMigrations)
+		}
+		const confirmed = `{"mac":"02:AB:CD:EF:12:34","upload":1000,"download":2000,"expected":{"upload":5000,"download":2000}}`
+		w := settingRequest(h, c, limitsPath, "PUT", confirmed, nil)
+		current.Upload = 1000
+		if w.Code != http.StatusOK || r.writes != 1 || !slices.Equal(r.config.Limits, []openwrt.DeviceLimit{current}) {
+			t.Fatalf("confirmed limit: HTTP %d %s", w.Code, w.Body.String())
+		}
+	})
+}
+
 func TestDeviceLimitRetryWhenInactive(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &limitRouter{fakeRouter: &fakeRouter{}}
