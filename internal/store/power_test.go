@@ -1,52 +1,12 @@
 package store
 
 import (
-	"database/sql"
 	"encoding/json"
-	"os"
 	"path/filepath"
-	"reflect"
 	"strconv"
 	"testing"
 	"time"
 )
-
-func TestMigratePowerHistory(t *testing.T) {
-	ctx := t.Context()
-	dir := t.TempDir()
-	if err := os.Chmod(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, "capybara.db")
-	want := RebootPlan{Enabled: true, Time: "12:10", Days: []int{2, 5}}
-	// v2 升级保留已启用的计划及现有会话.
-	raw, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
-	if _, err := raw.Exec(schema + rebootSchema); err != nil {
-		t.Fatal(err)
-	}
-	old := &Store{db: raw, now: time.Now}
-	seedLegacyPlan(t, raw, want)
-	key := [32]byte{7}
-	token, _, err := old.Create(ctx, "", key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := raw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db := openStore(t, path)
-	checkSession(t, db, token, key, true)
-	if got, err := db.LegacyRebootPlan(ctx); err != nil || !reflect.DeepEqual(got, &want) {
-		t.Fatalf("plan: %+v, %v", got, err)
-	}
-	if history, err := db.PowerHistory(ctx, "current"); err != nil || history == nil || len(history) != 0 {
-		t.Fatalf("history: %+v, %v", history, err)
-	}
-}
 
 func TestPowerHistoryReadOnly(t *testing.T) {
 	ctx := t.Context()

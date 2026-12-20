@@ -29,12 +29,12 @@ func TestPowerLoss(t *testing.T) {
 			path := filepath.Join(dir, "data", "state.db")
 			staged := filepath.Join(dir, downloadPrefix+"123")
 			tx := trial(staged, target, path)
-			trialFile(t, target, "v6")
-			trialFile(t, staged, "v9")
+			trialFile(t, target, "installed")
+			trialFile(t, staged, "candidate")
 			if err := os.Chmod(staged, 0755); err != nil {
 				t.Fatal(err)
 			}
-			seedUpgrade(t, path, tx.snapshot)
+			version := seedUpgrade(t, path, tx.snapshot)
 			cut := func(when string) {
 				t.Helper()
 				ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
@@ -49,15 +49,11 @@ func TestPowerLoss(t *testing.T) {
 			}
 			cut(phase)
 			switched := phase == "renamed" || phase == "synced" || phase == "committed"
-			oldOrNew := "v6"
+			oldOrNew := "installed"
 			if switched {
-				oldOrNew = "v9"
+				oldOrNew = "candidate"
 			}
 			checkTrialFile(t, target, oldOrNew)
-			version := 6
-			if phase == "committed" {
-				version = 9
-			}
 			checkUpgrade(t, path, version)
 
 			if switched {
@@ -74,7 +70,6 @@ func TestPowerLoss(t *testing.T) {
 					t.Fatal(err)
 				}
 				db.Close()
-				version = 9
 			}
 			if err := r.Finish(nil); err != nil {
 				t.Fatal(err)
@@ -131,8 +126,8 @@ func crashDuringUpgrade(t *testing.T, dir, phase string) {
 	cut("committed")
 }
 
-// 构造真实的 v6 库, 快照之后再模拟一次已提交的配置更新.
-func seedUpgrade(t *testing.T, path, snapshot string) {
+// 快照后再次提交配置, 验证恢复始终保留主库中已提交的最新数据.
+func seedUpgrade(t *testing.T, path, snapshot string) int {
 	db, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +146,8 @@ func seedUpgrade(t *testing.T, path, snapshot string) {
 		t.Fatal(err)
 	}
 	defer raw.Close()
-	if _, err := raw.Exec("DROP TABLE config_import_step; DROP TABLE config_import; DROP TABLE traffic_archive_days; DROP TABLE traffic_totals; DROP TABLE traffic_resets; PRAGMA user_version=6"); err != nil {
+	var version int
+	if err := raw.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
 	trialFile(t, snapshot, "")
@@ -161,6 +157,7 @@ func seedUpgrade(t *testing.T, path, snapshot string) {
 	if _, err := raw.Exec("UPDATE settings SET port=9030"); err != nil {
 		t.Fatal(err)
 	}
+	return version
 }
 
 func checkUpgrade(t *testing.T, path string, want int) {

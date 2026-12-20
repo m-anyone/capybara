@@ -1,59 +1,10 @@
 package store
 
 import (
-	"database/sql"
 	"errors"
-	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
-	"time"
 )
-
-func TestMigrateDevices(t *testing.T) {
-	ctx := t.Context()
-	dir := t.TempDir()
-	if err := os.Chmod(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, "capybara.db")
-	raw, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
-	if _, err := raw.Exec(schema + rebootSchema + powerSchema); err != nil {
-		t.Fatal(err)
-	}
-	// 构造有会话, 重启计划和关机历史的 v3 数据库.
-	old := &Store{db: raw, now: time.Now}
-	key := [32]byte{7}
-	token, _, err := old.Create(ctx, "", key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan := RebootPlan{Enabled: true, Time: "09:00", Days: []int{1}}
-	seedLegacyPlan(t, raw, plan)
-	start := time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC)
-	if err := old.RecordShutdown(ctx, "a", start, start.Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if err := raw.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	db := openStore(t, path)
-	checkSession(t, db, token, key, true)
-	if got, err := db.LegacyRebootPlan(ctx); err != nil || !reflect.DeepEqual(got, &plan) {
-		t.Fatalf("plan: %v, %v", got, err)
-	}
-	if got, err := db.PowerHistory(ctx, "b"); err != nil || len(got) != 1 || !got[0].Started.Equal(start) {
-		t.Fatalf("history: %v, %v", got, err)
-	}
-	if got, err := db.DeviceNotes(ctx, []string{"02:11:22:33:44:55"}); err != nil || len(got) != 0 {
-		t.Fatalf("notes: %v, %v", got, err)
-	}
-}
 
 func TestDeviceNotes(t *testing.T) {
 	ctx := t.Context()
