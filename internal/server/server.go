@@ -30,7 +30,6 @@ type router interface {
 	Reboot(context.Context) error
 	RebootPlan(context.Context) (store.RebootPlan, error)
 	SetRebootPlan(context.Context, store.RebootPlan, store.RebootPlan) error
-	MigrateRebootPlan(context.Context, store.RebootPlan) error
 	BootInfo(context.Context) (openwrt.BootInfo, error)
 	Timezones(context.Context) (openwrt.Timezones, error)
 	SetTimezone(context.Context, string, string) error
@@ -72,8 +71,6 @@ type api struct {
 	db           *store.Store
 	state        state
 	manual       rebootGuard
-	planHandoff  sync.Mutex
-	pendingPlan  atomic.Pointer[store.RebootPlan]
 	migration    sync.RWMutex
 	importGate   chan struct{}
 }

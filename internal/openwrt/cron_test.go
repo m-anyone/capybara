@@ -80,11 +80,11 @@ func newTestCron(t *testing.T) *testCron {
 	return s
 }
 
-func TestCronMigrationAndService(t *testing.T) {
+func TestCronService(t *testing.T) {
 	ctx := t.Context()
 	s := newTestCron(t)
 	p := store.DefaultRebootPlan()
-	if err := s.save(ctx, p, true); err != nil {
+	if err := s.edit(ctx, store.DefaultRebootPlan(), p); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(s.path); !errors.Is(err, os.ErrNotExist) {
@@ -95,7 +95,7 @@ func TestCronMigrationAndService(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Enabled, p.Time, p.Days = true, "23:59", []int{4, 7}
-	if err := s.save(ctx, p, true); err != nil {
+	if err := s.edit(ctx, store.DefaultRebootPlan(), p); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(s.changes, []string{"enable", "start"}) {
@@ -104,7 +104,7 @@ func TestCronMigrationAndService(t *testing.T) {
 	if got, err := s.read(ctx); err != nil || !reflect.DeepEqual(got, p) {
 		t.Fatal(got, err)
 	}
-	if err := s.save(ctx, p, false); err != nil || len(s.changes) != 2 {
+	if err := s.edit(ctx, p, p); err != nil || len(s.changes) != 2 {
 		t.Fatal("unchanged plan", err, s.changes)
 	}
 	if err := s.reloadTimezone(ctx); err != nil || s.changes[2] != "restart" {
@@ -112,27 +112,25 @@ func TestCronMigrationAndService(t *testing.T) {
 	}
 
 	s.running = false
-	if err := s.save(ctx, store.DefaultRebootPlan(), true); err != nil {
-		t.Fatal(err)
-	}
 	if got, err := s.read(ctx); !errors.Is(err, ErrCronStopped) || !reflect.DeepEqual(got, p) {
-		t.Fatal("migration overwrote system edit", got, err)
+		t.Fatal("lost stored plan", got, err)
 	}
 	if err := s.reloadTimezone(ctx); err != nil || len(s.changes) != 3 {
 		t.Fatal("started stopped cron")
 	}
-	if err := s.save(ctx, p, false); err != nil || !s.running {
+	if err := s.edit(ctx, p, p); err != nil || !s.running {
 		t.Fatal("retry", err)
 	}
 	s.enabled = false
 	if _, err := s.read(ctx); !errors.Is(err, ErrCronStopped) {
 		t.Fatal("autostart", err)
 	}
-	if err := s.save(ctx, p, false); err != nil || !s.enabled {
+	if err := s.edit(ctx, p, p); err != nil || !s.enabled {
 		t.Fatal("repair autostart", err)
 	}
+	original := p
 	p.Enabled = false
-	if err := s.save(ctx, p, false); err != nil || !s.running || !s.enabled || s.changes[len(s.changes)-1] != "reload" {
+	if err := s.edit(ctx, original, p); err != nil || !s.running || !s.enabled || s.changes[len(s.changes)-1] != "reload" {
 		t.Fatal("disabled unrelated tasks", err, s.changes)
 	}
 	got, err := os.ReadFile(s.path)
@@ -149,14 +147,15 @@ func TestCronMissing(t *testing.T) {
 	ctx := t.Context()
 	s.missing = true
 	p := store.RebootPlan{Time: "08:05", Days: []int{7}}
-	if err := s.save(ctx, p, true); err != nil {
+	if err := s.edit(ctx, store.DefaultRebootPlan(), p); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.read(ctx); err != nil || !reflect.DeepEqual(got, p) {
 		t.Fatal(got, err)
 	}
+	paused := p
 	p.Enabled = true
-	if err := s.save(ctx, p, false); err != ErrCronMissing {
+	if err := s.edit(ctx, paused, p); err != ErrCronMissing {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(s.path, []byte(cronBlock(p)), 0600); err != nil {
@@ -165,8 +164,7 @@ func TestCronMissing(t *testing.T) {
 	if got, err := s.read(ctx); err != ErrCronMissing || !reflect.DeepEqual(got, p) {
 		t.Fatal(got, err)
 	}
-	p.Enabled = false
-	if err := s.save(ctx, p, false); err != nil {
+	if err := s.edit(ctx, p, paused); err != nil {
 		t.Fatal("disable with missing cron", err)
 	}
 }
@@ -177,20 +175,21 @@ func TestCronRollback(t *testing.T) {
 	p.Enabled = true
 	s := newTestCron(t)
 	s.fail = func(action string) bool { return action == "start" }
-	if err := s.save(ctx, p, true); err != ErrCronStopped || s.running || s.enabled {
+	if err := s.edit(ctx, store.DefaultRebootPlan(), p); err != ErrCronStopped || s.running || s.enabled {
 		t.Fatal("startup rollback", err, s.changes)
 	}
 	if _, err := os.Stat(s.path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("rollback left new crontab")
 	}
 	s.fail = nil
-	if err := s.save(ctx, p, true); err != nil {
+	if err := s.edit(ctx, store.DefaultRebootPlan(), p); err != nil {
 		t.Fatal(err)
 	}
+	original := p
 	prev := cronBlock(p)
 	p.Time = "17:17"
 	s.fail = func(action string) bool { s.fail = nil; return action == "reload" }
-	if err := s.save(ctx, p, false); err != ErrCronStopped {
+	if err := s.edit(ctx, original, p); err != ErrCronStopped {
 		t.Fatal("reload failure", err)
 	}
 	if got, err := os.ReadFile(s.path); err != nil || string(got) != prev {
@@ -202,7 +201,7 @@ func TestCronRollback(t *testing.T) {
 		}
 		return true
 	}
-	if err := s.save(ctx, p, false); err != ErrCronRollback {
+	if err := s.edit(ctx, original, p); err != ErrCronRollback {
 		t.Fatal("missing conflict", err)
 	}
 	if got, err := os.ReadFile(s.path); err != nil || string(got) != "# concurrent edit\n" {
@@ -213,12 +212,12 @@ func TestCronRollback(t *testing.T) {
 func TestCronSafety(t *testing.T) {
 	s := newTestCron(t)
 	ctx := t.Context()
-	if err := s.save(ctx, store.RebootPlan{Enabled: true, Time: "04:00\n", Days: []int{1}}, false); err != ErrCronConflict {
+	if err := s.edit(ctx, store.DefaultRebootPlan(), store.RebootPlan{Enabled: true, Time: "04:00\n", Days: []int{1}}); err != ErrCronConflict {
 		t.Fatal("invalid time", err)
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if err := s.save(canceled, store.DefaultRebootPlan(), false); err != context.Canceled {
+	if err := s.edit(canceled, store.DefaultRebootPlan(), store.DefaultRebootPlan()); err != context.Canceled {
 		t.Fatal("canceled", err)
 	}
 	if err := os.Symlink(filepath.Join(filepath.Dir(s.path), "fake-service"), s.path); err != nil {
@@ -231,8 +230,8 @@ func TestCronSafety(t *testing.T) {
 	if err := os.WriteFile(s.path, []byte(cronBegin+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.save(ctx, store.DefaultRebootPlan(), true); err != ErrCronConflict {
-		t.Fatal("migration failed to protect malformed schedule", err)
+	if err := s.edit(ctx, store.DefaultRebootPlan(), store.DefaultRebootPlan()); err != ErrCronConflict {
+		t.Fatal("write accepted malformed schedule", err)
 	}
 	if err := s.reloadTimezone(ctx); err != nil || len(s.changes) != 0 {
 		t.Fatal("timezone change touched malformed schedule", err)

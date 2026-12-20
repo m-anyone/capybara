@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -49,7 +48,7 @@ func (a *api) rebootPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if write {
-		if err := a.saveRebootPlan(ctx, expected, target); err != nil {
+		if err := a.router.SetRebootPlan(ctx, expected, target); err != nil {
 			cronFailure(w, err)
 			return
 		}
@@ -70,35 +69,6 @@ func (a *api) rebootPlan(w http.ResponseWriter, r *http.Request) {
 		RouterTime time.Time `json:"routerTime"`
 		CronIssue  string    `json:"cronIssue,omitempty"`
 	}{plan, now, issue})
-}
-
-func (a *api) saveRebootPlan(ctx context.Context, expected, target store.RebootPlan) error {
-	if a.pendingPlan.Load() == nil {
-		return a.router.SetRebootPlan(ctx, expected, target)
-	}
-
-	// 首次交接时页面展示的是待迁移计划. 串行核对和清理它, 让并发请求使用交接后的实际值.
-	a.planHandoff.Lock()
-	defer a.planHandoff.Unlock()
-	if old := a.pendingPlan.Load(); old != nil {
-		current, _, err := a.systemRebootPlan(ctx)
-		if err != nil {
-			return err
-		}
-		if current.Equal(store.DefaultRebootPlan()) {
-			if !expected.Equal(*old) {
-				return openwrt.ErrRebootPlanChanged
-			}
-			expected = current
-		}
-	}
-	if err := a.router.SetRebootPlan(ctx, expected, target); err != nil {
-		return err
-	}
-	if a.pendingPlan.Swap(nil) != nil {
-		return a.db.ClearLegacyRebootPlan(context.WithoutCancel(ctx))
-	}
-	return nil
 }
 
 func cronFailure(w http.ResponseWriter, err error) {

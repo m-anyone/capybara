@@ -13,7 +13,6 @@ var (
 	ErrCronConflict      = errors.New("openwrt: conflicting cron schedule")
 	ErrCronMissing       = errors.New("openwrt: cron service unavailable")
 	ErrCronStopped       = errors.New("openwrt: cron inactive or autostart disabled")
-	ErrCronPending       = errors.New("openwrt: reboot guard migration pending")
 	ErrCronRollback      = errors.New("openwrt: failed to restore cron schedule")
 	cronWrites           = make(chan struct{}, 1)
 )
@@ -38,11 +37,6 @@ func (c *Client) ReplaceImportRebootPlan(ctx context.Context, expected, next sto
 	}
 	// 临时文件已同步, 确认原子替换的目录项落盘后才能推进导入进度.
 	return syncConfigDir(filepath.Dir(RootCrontabPath))
-}
-
-// MigrateRebootPlan 优先升级旧 cron 命令, 缺少受管段时使用待交接的 SQLite 计划.
-func (c *Client) MigrateRebootPlan(ctx context.Context, p store.RebootPlan) error {
-	return (cronManager{c, RootCrontabPath}).save(ctx, p, true)
 }
 
 // 改变系统时区后, 已运行的 crond 需要重新读取本地时间规则.
@@ -87,14 +81,7 @@ func (m cronManager) read(ctx context.Context) (store.RebootPlan, error) {
 	if err == nil && (!state.enabled || !state.running) {
 		err = ErrCronStopped
 	}
-	if err == nil && section.legacy {
-		err = ErrCronPending
-	}
 	return section.plan, err
-}
-
-func (m cronManager) save(ctx context.Context, p store.RebootPlan, migrate bool) error {
-	return m.savePlan(ctx, p, cronWriteOptions{migrate: migrate})
 }
 
 func (m cronManager) edit(ctx context.Context, expected, next store.RebootPlan) error {
@@ -105,7 +92,6 @@ func (m cronManager) edit(ctx context.Context, expected, next store.RebootPlan) 
 }
 
 type cronWriteOptions struct {
-	migrate        bool
 	editExpected   *store.RebootPlan
 	importExpected *store.RebootPlan
 	rollback       bool
@@ -164,21 +150,9 @@ func (m cronManager) savePlan(ctx context.Context, p store.RebootPlan, opts cron
 }
 
 func (m cronManager) writePlan(ctx context.Context, old cronFile, section cronSection, p store.RebootPlan, opts cronWriteOptions) error {
-	upgrading := opts.migrate && section.present()
-	next := cronFile{exists: true}
-	if opts.editExpected != nil && !section.legacy && section.plan.Equal(p) {
-		next = old
-	} else if upgrading {
-		if !section.legacy {
-			return nil
-		}
-		p = section.plan
-		next.body = section.upgrade(old.body)
-	} else {
-		if !section.present() && !p.Enabled && p.Time == store.DefaultRebootPlan().Time && len(p.Days) == 7 {
-			return nil
-		}
-		next.body = section.replace(old.body, p)
+	next := old
+	if !section.plan.Equal(p) {
+		next = cronFile{exists: true, body: section.replace(old.body, p)}
 	}
 	if !section.plan.Enabled && !p.Enabled {
 		// 注释中的计划仅涉及文件, 让管理员决定其它 cron 任务的运行状态.
@@ -195,8 +169,8 @@ func (m cronManager) writePlan(ctx context.Context, old cronFile, section cronSe
 	if err != nil && (!errors.Is(err, ErrCronMissing) || p.Enabled && !opts.rollback) {
 		return err
 	}
-	// 还原计划和升级已有命令时仅重载运行中的服务, 保留管理员设置的自启和停用状态.
-	return m.commit(ctx, old, next, state, p.Enabled && !upgrading && !opts.rollback)
+	// 还原计划时仅重载运行中的服务, 保留管理员设置的自启和停用状态.
+	return m.commit(ctx, old, next, state, p.Enabled && !opts.rollback)
 }
 
 // 受管任务共用同一把写锁. 从替换任务表到服务核验和回滚全程持锁.

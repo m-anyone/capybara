@@ -54,7 +54,7 @@ func TestTrafficCronWithRebootPlan(t *testing.T) {
 	p := store.RebootPlan{Enabled: true, Time: "06:30", Days: []int{7}}
 	result := make(chan error, 2)
 	go func() { result <- s.ensureTraffic(ctx, store.DefaultPath) }()
-	go func() { result <- s.save(ctx, p, false) }()
+	go func() { result <- s.edit(ctx, store.DefaultRebootPlan(), p) }()
 	for range 2 {
 		if err := <-result; err != nil {
 			t.Fatal(err)
@@ -101,7 +101,7 @@ func TestTrafficCronSafety(t *testing.T) {
 func TestTrafficCronRollback(t *testing.T) {
 	s := newTestCron(t)
 	ctx := t.Context()
-	const original = "# user\n" + legacySchedule
+	original := "# user\n" + cronBlock(store.RebootPlan{Enabled: true, Time: "23:09", Days: []int{3, 7}})
 	if err := os.WriteFile(s.path, []byte(original), 0600); err != nil {
 		t.Fatal(err)
 	}

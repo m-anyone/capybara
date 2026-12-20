@@ -33,7 +33,7 @@ var actions = map[string]string{
 	"traffic.schedule": "设置流量归档计划", "traffic.compact": "归档过期流量",
 	"traffic.backlog": "检查流量归档进度", "traffic.space": "检查流量存储空间",
 	"traffic.install": "安装 nlbwmon", "traffic.update": "更新软件包索引", "traffic.configure": "配置 nlbwmon", "traffic.enable": "设置 nlbwmon 自启", "traffic.start": "启动 nlbwmon",
-	"reboot.manual": "请求立即重启", "reboot.save": "保存重启计划", "reboot.read": "读取重启计划", "reboot.history": "读取开关机记录", "reboot.migrate": "迁移重启计划到 cron", "reboot.scheduled": "定时重启", "reboot.check": "检查重启计划",
+	"reboot.manual": "请求立即重启", "reboot.save": "保存重启计划", "reboot.read": "读取重启计划", "reboot.history": "读取开关机记录", "reboot.scheduled": "定时重启", "reboot.check": "检查重启计划",
 	"http.request": "处理接口请求", "http.panic": "处理异常请求", "speed.test": "局域网测速",
 }
 var results = map[string]string{

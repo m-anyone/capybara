@@ -51,20 +51,11 @@ func (a *api) restoreConfig(ctx context.Context, current configSnapshot, next ba
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	pending := a.pendingPlan.Load() != nil
-	if pending {
-		// 旧版待迁移计划是期望值. 断电恢复需要保存系统真正执行的计划.
-		plan, _, err := a.systemRebootPlan(ctx)
-		if err != nil {
-			return err
-		}
-		current.App.RebootPlan = plan
-	}
 	if next.App.Port == 0 {
 		next.App.Port = current.App.Port
 	}
 	var app *store.Config
-	if pending || current.App.Port != next.App.Port || current.App.MaxSessions != next.App.MaxSessions ||
+	if current.App.Port != next.App.Port || current.App.MaxSessions != next.App.MaxSessions ||
 		current.App.SessionTTLSeconds != next.App.SessionTTLSeconds || !slices.Equal(current.App.DeviceNotes, next.App.DeviceNotes) {
 		app = &next.App
 	}
@@ -107,7 +98,6 @@ func (a *api) restoreConfig(ctx context.Context, current configSnapshot, next ba
 		if err := a.db.FinishConfigImport(write, app); err != nil {
 			return err
 		}
-		a.pendingPlan.Store(nil)
 		return nil
 	})
 	if err != nil && a.recoverConfigImport(context.WithoutCancel(ctx)) != nil {
