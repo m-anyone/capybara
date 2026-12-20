@@ -78,6 +78,7 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     0: "运行端口响应异常, 请重新加载",
     400: "请选择 1 到 65535 之间且浏览器允许访问的端口",
     409: "端口已被占用, 请选择其他端口",
+    412: "运行端口已变化, 请重新加载后再次确认",
     422: "启动参数已指定运行端口, 请检查 -listen 设置",
     503: "运行端口暂时无法读取或更改, 请检查防火墙和系统日志后重试",
   },
@@ -242,7 +243,7 @@ export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | SystemSettings[keyof SystemSettings]
-    | { mac: string; revision: string } | { mac: string; note: string; expectedNote: string } | DeviceLimitUpdate | Blob | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number } | UpdateCommand,
+    | { mac: string; revision: string } | { mac: string; note: string; expectedNote: string } | DeviceLimitUpdate | Blob | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {
   const headers = new Headers();

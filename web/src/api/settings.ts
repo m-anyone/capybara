@@ -24,7 +24,7 @@ export async function loadSettings(signal?: AbortSignal) {
   return readSettings(await request(endpoint, "GET", undefined, signal));
 }
 
-export async function savePort(port: number) {
-  if (!validPort(port)) throw new SessionError(400, "settings");
-  return readSettings(await request(endpoint, "PUT", { port }, AbortSignal.timeout(120_000)), port);
+export async function savePort(port: number, expectedPort: number) {
+  if (!validPort(port) || !validPort(expectedPort)) throw new SessionError(400, "settings");
+  return readSettings(await request(endpoint, "PUT", { port, expectedPort }, AbortSignal.timeout(120_000)), port);
 }

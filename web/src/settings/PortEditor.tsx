@@ -7,13 +7,14 @@ import { PortResult } from "./PortResult";
 
 interface Props {
   port: number;
+  onReload: () => void;
   onChange: (session: null) => void;
 }
 
-export function PortEditor({ port, onChange }: Props) {
+export function PortEditor({ port, onChange, onReload }: Props) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(String(port));
-  const [phase, setPhase] = useState<"edit" | "saving" | "done" | "check">("edit");
+  const [phase, setPhase] = useState<"edit" | "stale" | "saving" | "done" | "check">("edit");
   const [error, setError] = useState("");
   const next = Number(draft);
   const invalid = !/^\d{1,5}$/.test(draft) || !validPort(next);
@@ -26,6 +27,7 @@ export function PortEditor({ port, onChange }: Props) {
       setDraft(String(port));
       setError("");
     }
+    if (!value && phase === "stale") onReload();
     setOpen(value);
   }
 
@@ -35,13 +37,13 @@ export function PortEditor({ port, onChange }: Props) {
     setPhase("saving");
     setError("");
     try {
-      if (!await savePort(next)) return onChange(null);
+      if (!await savePort(next, port)) return onChange(null);
       setPhase("done");
     } catch (cause) {
       // 服务切换可能提前断开旧连接. 结果未知时引导用户核对地址.
       if (!(cause instanceof SessionError) || cause.status === 0) return setPhase("check");
       setError(message(cause));
-      setPhase("edit");
+      setPhase(cause.status === 412 ? "stale" : "edit");
     }
   }
 
@@ -56,7 +58,7 @@ export function PortEditor({ port, onChange }: Props) {
               <Modal.Body className="flex flex-col gap-3">
                 {finished ? <PortResult port={next} uncertain={phase === "check"} /> : (
                   <>
-                    <TextField aria-label="运行端口" fullWidth autoFocus value={draft} isReadOnly={saving}
+                    <TextField aria-label="运行端口" fullWidth autoFocus value={draft} isReadOnly={saving || phase === "stale"}
                       isInvalid={invalid} onChange={value => { setDraft(value); setError(""); }}>
                       <Input inputMode="numeric" autoComplete="off" />
                       {invalid && <FieldError>请输入 1 到 65535 之间的整数</FieldError>}
@@ -67,7 +69,8 @@ export function PortEditor({ port, onChange }: Props) {
                 )}
               </Modal.Body>
               <Modal.Footer>
-                {finished ? <Button type="button" onPress={() => location.reload()}>刷新原页面</Button> : (
+                {finished ? <Button type="button" onPress={() => location.reload()}>刷新原页面</Button> :
+                  phase === "stale" ? <Button type="button" onPress={() => changeOpen(false)}>重新加载</Button> : (
                   <>
                     <Button type="button" variant="secondary" isDisabled={saving} onPress={() => changeOpen(false)}>取消</Button>
                     <Button type="submit" isPending={saving} isDisabled={next === port || invalid}>

@@ -43,11 +43,11 @@ func (a *api) settings(w http.ResponseWriter, r *http.Request) {
 		preview(w, serviceSettings{a.runtime.Port(), fixed})
 		return
 	}
-	var port int
-	if !readObject(w, r, 128, map[string]any{"port": &port}) {
+	var port, expected int
+	if !readObject(w, r, 128, map[string]any{"port": &port, "expectedPort": &expected}) {
 		return
 	}
-	if !store.ValidPort(port) {
+	if !store.ValidPort(port) || expected < 1 || expected > 65535 {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -62,6 +62,16 @@ func (a *api) settings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer finish()
+	// 在管理端口和防火墙共用的独占锁内核对. 已经切换成功的重试直接确认.
+	current := a.runtime.Port()
+	if port == current {
+		preview(w, serviceSettings{current, false})
+		return
+	}
+	if expected != current {
+		w.WriteHeader(http.StatusPreconditionFailed)
+		return
+	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(100 * time.Second))
 	save := func(ctx context.Context) error { return a.db.SetPort(ctx, port) }
 	err := a.applyPort(r.Context(), w, port, save)
