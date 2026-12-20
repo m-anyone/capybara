@@ -1,9 +1,13 @@
 .PHONY: build web test dev dev-wifi deploy-dev ssh logs copy-password
 
+# 开发部署始终构建开发版, 包括带发布标签的提交和与 build 一起执行的情况.
+ifneq ($(filter deploy-dev,$(MAKECMDGOALS)),)
+override VITE_CAPYBARA_VERSION :=
+else ifndef VITE_CAPYBARA_VERSION
 # 发布流程传入触发构建的标签. 本地构建选取当前提交上最高的 x.y.z 标签.
-ifndef VITE_CAPYBARA_VERSION
-export VITE_CAPYBARA_VERSION := $(shell git tag --points-at HEAD --sort=-version:refname 2>/dev/null | grep -E '^[0-9]+[.][0-9]+[.][0-9]+$$' | head -n 1)
+VITE_CAPYBARA_VERSION := $(shell git tag --points-at HEAD --sort=-version:refname 2>/dev/null | grep -E '^[0-9]+[.][0-9]+[.][0-9]+$$' | head -n 1)
 endif
+export VITE_CAPYBARA_VERSION
 
 platform := linux-arm64
 bin := build/$(platform)/capybara
