@@ -58,5 +58,5 @@ func (r *fakeRouter) ReplaceImportRebootPlan(ctx context.Context, expected, next
 	if !plan.Equal(expected) {
 		return openwrt.ErrImportConflict
 	}
-	return r.SetRebootPlan(ctx, next)
+	return r.SetRebootPlan(ctx, expected, next)
 }

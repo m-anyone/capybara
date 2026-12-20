@@ -248,15 +248,22 @@ func TestCronSafety(t *testing.T) {
 func TestCronConcurrentSave(t *testing.T) {
 	s := newTestCron(t)
 	ctx := t.Context()
+	original := store.DefaultRebootPlan()
 	plans := []store.RebootPlan{{Enabled: true, Time: "23:00", Days: []int{4}}, {Enabled: true, Time: "01:30", Days: []int{2, 7}}}
 	results := make(chan error, len(plans))
 	for _, p := range plans {
-		go func() { results <- s.save(ctx, p, false) }()
+		go func() { results <- s.edit(ctx, original, p) }()
 	}
+	conflicts := 0
 	for range plans {
-		if err := <-results; err != nil {
+		if err := <-results; errors.Is(err, ErrRebootPlanChanged) {
+			conflicts++
+		} else if err != nil {
 			t.Fatal(err)
 		}
+	}
+	if conflicts != 1 || !slices.Equal(s.changes, []string{"enable", "start"}) {
+		t.Fatalf("expected one successful edit, conflicts=%d, actions=%v", conflicts, s.changes)
 	}
 	got, err := s.read(ctx)
 	if err != nil || (!reflect.DeepEqual(got, plans[0]) && !reflect.DeepEqual(got, plans[1])) {

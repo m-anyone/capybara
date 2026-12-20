@@ -9,12 +9,13 @@ import (
 )
 
 var (
-	ErrCronConflict = errors.New("openwrt: conflicting cron schedule")
-	ErrCronMissing  = errors.New("openwrt: cron service unavailable")
-	ErrCronStopped  = errors.New("openwrt: cron inactive or autostart disabled")
-	ErrCronPending  = errors.New("openwrt: reboot guard migration pending")
-	ErrCronRollback = errors.New("openwrt: failed to restore cron schedule")
-	cronWrites      = make(chan struct{}, 1)
+	ErrRebootPlanChanged = errors.New("openwrt: reboot plan changed")
+	ErrCronConflict      = errors.New("openwrt: conflicting cron schedule")
+	ErrCronMissing       = errors.New("openwrt: cron service unavailable")
+	ErrCronStopped       = errors.New("openwrt: cron inactive or autostart disabled")
+	ErrCronPending       = errors.New("openwrt: reboot guard migration pending")
+	ErrCronRollback      = errors.New("openwrt: failed to restore cron schedule")
+	cronWrites           = make(chan struct{}, 1)
 )
 
 type cronManager struct {
@@ -26,12 +27,12 @@ func (c *Client) RebootPlan(ctx context.Context) (store.RebootPlan, error) {
 	return (cronManager{c, RootCrontabPath}).read(ctx)
 }
 
-func (c *Client) SetRebootPlan(ctx context.Context, p store.RebootPlan) error {
-	return (cronManager{c, RootCrontabPath}).save(ctx, p, false)
+func (c *Client) SetRebootPlan(ctx context.Context, expected, next store.RebootPlan) error {
+	return (cronManager{c, RootCrontabPath}).edit(ctx, expected, next)
 }
 
 func (c *Client) ReplaceImportRebootPlan(ctx context.Context, expected, next store.RebootPlan, rollback bool) error {
-	opts := cronWriteOptions{expected: &expected, rollback: rollback}
+	opts := cronWriteOptions{importExpected: &expected, rollback: rollback}
 	if err := (cronManager{c, RootCrontabPath}).savePlan(ctx, next, opts); err != nil {
 		return err
 	}
@@ -96,10 +97,18 @@ func (m cronManager) save(ctx context.Context, p store.RebootPlan, migrate bool)
 	return m.savePlan(ctx, p, cronWriteOptions{migrate: migrate})
 }
 
+func (m cronManager) edit(ctx context.Context, expected, next store.RebootPlan) error {
+	if !expected.Valid() {
+		return ErrCronConflict
+	}
+	return m.savePlan(ctx, next, cronWriteOptions{editExpected: &expected})
+}
+
 type cronWriteOptions struct {
-	migrate  bool
-	expected *store.RebootPlan
-	rollback bool
+	migrate        bool
+	editExpected   *store.RebootPlan
+	importExpected *store.RebootPlan
+	rollback       bool
 }
 
 func (m cronManager) savePlan(ctx context.Context, p store.RebootPlan, opts cronWriteOptions) error {
@@ -111,7 +120,7 @@ func (m cronManager) savePlan(ctx context.Context, p store.RebootPlan, opts cron
 		return err
 	}
 	defer unlock()
-	expected := opts.expected
+	expected := opts.importExpected
 	old, section, err := m.load()
 	if err != nil {
 		if expected != nil && errors.Is(err, ErrCronConflict) {
@@ -120,7 +129,6 @@ func (m cronManager) savePlan(ctx context.Context, p store.RebootPlan, opts cron
 		}
 		return err
 	}
-	// 只比较卡皮巴拉管理的计划, 保留管理员对其它任务的修改.
 	if expected != nil {
 		if section.plan.Equal(p) {
 			// 进程可能在原子替换任务表之后, 通知运行中的 cron 之前退出.
@@ -140,9 +148,27 @@ func (m cronManager) savePlan(ctx context.Context, p store.RebootPlan, opts cron
 			return ErrImportConflict
 		}
 	}
+	// 在写锁内只比较受管计划. 已达到目标的重试保留原文件格式, 继续核对 cron 状态.
+	original := opts.editExpected
+	if original != nil && !section.plan.Equal(*original) && !section.plan.Equal(p) {
+		return ErrRebootPlanChanged
+	}
+	err = m.writePlan(ctx, old, section, p, opts)
+	if original != nil && errors.Is(err, ErrCronConflict) {
+		// SSH 可能在读取和原子替换之间改写文件. 只把可解析的新计划识别为表单过期.
+		if _, current, checkErr := m.load(); checkErr == nil && !current.plan.Equal(*original) {
+			return ErrRebootPlanChanged
+		}
+	}
+	return err
+}
+
+func (m cronManager) writePlan(ctx context.Context, old cronFile, section cronSection, p store.RebootPlan, opts cronWriteOptions) error {
 	upgrading := opts.migrate && section.present()
 	next := cronFile{exists: true}
-	if upgrading {
+	if opts.editExpected != nil && !section.legacy && section.plan.Equal(p) {
+		next = old
+	} else if upgrading {
 		if !section.legacy {
 			return nil
 		}

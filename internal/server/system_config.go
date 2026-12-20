@@ -63,7 +63,8 @@ func (a *api) adoptRebootPlan(ctx context.Context) error {
 // 读取和导出使用同一份系统计划. 执行服务异常时仍可查看、恢复或关闭已有计划.
 func (a *api) readRebootPlan(ctx context.Context) (store.RebootPlan, string, error) {
 	plan, issue, err := a.systemRebootPlan(ctx)
-	if old := a.pendingPlan.Load(); old != nil && !plan.Enabled && err == nil && issue == "" {
+	// 系统里已另存的停用计划也有自己的时间和星期, 作为下一次编辑的原值.
+	if old := a.pendingPlan.Load(); old != nil && err == nil && issue == "" && plan.Equal(store.DefaultRebootPlan()) {
 		return *old, "pending", nil
 	}
 	return plan, issue, err

@@ -24,7 +24,14 @@ func (r *fakeRouter) RebootPlan(context.Context) (store.RebootPlan, error) {
 	return r.plan, r.cronErr
 }
 
-func (r *fakeRouter) SetRebootPlan(_ context.Context, p store.RebootPlan) error {
+func (r *fakeRouter) SetRebootPlan(ctx context.Context, expected, p store.RebootPlan) error {
+	current, _ := r.RebootPlan(ctx)
+	if r.cronErr == nil && current.Equal(p) {
+		return nil
+	}
+	if !current.Equal(expected) {
+		return openwrt.ErrRebootPlanChanged
+	}
 	r.writes++
 	if r.cronErr != nil {
 		return r.cronErr
@@ -38,7 +45,7 @@ func (r *fakeRouter) MigrateRebootPlan(ctx context.Context, p store.RebootPlan) 
 	if r.plan.Time != "" {
 		return nil
 	}
-	return r.SetRebootPlan(ctx, p)
+	return r.SetRebootPlan(ctx, store.DefaultRebootPlan(), p)
 }
 
 func (r *fakeRouter) RefreshDeviceLimits(context.Context) error {
@@ -102,11 +109,36 @@ func TestPendingPlanRepairedBySave(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 	r.cronErr = nil
-	if w := planRequest(a, c, "PUT", planBody, nil); w.Code != 200 || strings.Contains(w.Body.String(), "pending") {
+	if w := planRequest(a, c, "PUT", planBody, nil); w.Code != 412 || a.pendingPlan.Load() == nil {
+		t.Fatalf("stale edit during migration: %d", w.Code)
+	}
+	body := planChange(`{"time":"05:07","days":[1,7],"enabled":true}`, enabledPlanJSON)
+	if w := planRequest(a, c, "PUT", body, nil); w.Code != 200 || strings.Contains(w.Body.String(), "pending") {
 		t.Fatal(w.Code)
 	}
 	if p, err := a.db.LegacyRebootPlan(t.Context()); p != nil || err != nil {
 		t.Fatal("old plan still pending")
+	}
+}
+
+func TestPendingPlanRespectsNewPausedSchedule(t *testing.T) {
+	r := &fakeRouter{cronErr: openwrt.ErrCronStopped}
+	a := pendingFixture(t, r)
+	a.AdoptSystemConfig(t.Context())
+	c := request(a, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+	// 旧计划待迁移期间, 管理员另外保存了一个停用的计划.
+	paused := store.RebootPlan{Time: "01:20", Days: []int{4}}
+	r.plan, r.cronErr = paused, nil
+	body := planChange(`{"time":"05:07","days":[1,7],"enabled":true}`, enabledPlanJSON)
+	if w := planRequest(a, c, "PUT", body, nil); w.Code != 412 || !r.plan.Equal(paused) || a.pendingPlan.Load() == nil {
+		t.Fatalf("stale migration: %d, plan=%+v", w.Code, r.plan)
+	}
+	if got, issue, err := a.readRebootPlan(t.Context()); err != nil || issue != "" || !got.Equal(paused) {
+		t.Fatalf("latest plan: %+v, issue=%s, err=%v", got, issue, err)
+	}
+	body = planChange(`{"time":"01:20","days":[4],"enabled":false}`, enabledPlanJSON)
+	if w := planRequest(a, c, "PUT", body, nil); w.Code != 200 || a.pendingPlan.Load() != nil {
+		t.Fatalf("confirmed update: %d, plan=%+v", w.Code, r.plan)
 	}
 }
 
@@ -142,7 +174,8 @@ func TestSystemPlanIsSourceOfTruth(t *testing.T) {
 		} else if w.Code != tc.code {
 			t.Fatal("cron error", w.Code)
 		}
-		if w := planRequest(h, c, "PUT", planBody, nil); w.Code != tc.code {
+		body := planChange(`{"time":"03:00","days":[7],"enabled":true}`, enabledPlanJSON)
+		if w := planRequest(h, c, "PUT", body, nil); w.Code != tc.code {
 			t.Fatal("write error", w.Code)
 		}
 	}

@@ -94,7 +94,7 @@ func TestCronUpgradeRollbackAndRepair(t *testing.T) {
 	if err != ErrCronPending || !p.Enabled || p.Time != "23:09" || !slices.Equal(p.Days, []int{3, 7}) {
 		t.Fatal("missing repair state", err, p)
 	}
-	if err := s.save(ctx, p, false); err != nil {
+	if err := s.edit(ctx, p, p); err != nil {
 		t.Fatal("repair failed", err)
 	}
 	if got, err := s.read(ctx); err != nil || !reflect.DeepEqual(p, got) {

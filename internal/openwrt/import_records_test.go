@@ -78,7 +78,7 @@ func TestReplaceImportRebootPlan(t *testing.T) {
 		}
 	}
 	write(other)
-	restore := cronWriteOptions{expected: &imported, rollback: true}
+	restore := cronWriteOptions{importExpected: &imported, rollback: true}
 	if err := s.savePlan(ctx, original, restore); !errors.Is(err, ErrImportConflict) || len(s.changes) != 0 {
 		t.Fatalf("overwrote external plan: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestReplaceImportRebootPlan(t *testing.T) {
 	}
 	// 原来已有启用的条目, 管理员停用了 cron. 还原条目后保持该服务状态.
 	s.running, s.enabled, s.changes = false, false, nil
-	if err := s.savePlan(ctx, imported, cronWriteOptions{expected: &original, rollback: true}); err != nil {
+	if err := s.savePlan(ctx, imported, cronWriteOptions{importExpected: &original, rollback: true}); err != nil {
 		t.Fatal(err)
 	}
 	_, section, err = s.load()
@@ -120,7 +120,7 @@ func TestImportCronConcurrentEdit(t *testing.T) {
 		}
 		return run(cmd)
 	}
-	restore := cronWriteOptions{expected: &imported, rollback: true}
+	restore := cronWriteOptions{importExpected: &imported, rollback: true}
 	if err := s.savePlan(t.Context(), store.DefaultRebootPlan(), restore); !errors.Is(err, ErrCronConflict) {
 		t.Fatalf("expected retryable file conflict: %v", err)
 	}

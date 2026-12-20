@@ -20,20 +20,21 @@ func (a *api) rebootPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write := r.Method == http.MethodPut
-	var plan store.RebootPlan
+	var expected, target store.RebootPlan
 	if write {
-		// 指针区分显式关闭和 JSON null, 避免错误请求把计划关闭.
+		// 原计划与目标都要求显式提供启用状态. 原计划沿用备份中单个计划的严格解码.
 		var enabled *bool
 		if !readObject(w, r, 512, map[string]any{
-			"enabled": &enabled, "time": &plan.Time, "days": &plan.Days,
+			"enabled": &enabled, "time": &target.Time, "days": &target.Days,
+			"expected": (*backupPlan)(&expected),
 		}) {
 			return
 		}
-		if enabled == nil || !plan.Valid() {
+		if enabled == nil || !target.Valid() || !expected.Valid() {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		plan.Enabled = *enabled
+		target.Enabled = *enabled
 		// 首次启用计划需要启动 cron 并核对自启和运行状态, 为完整操作预留响应时间.
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(45 * time.Second))
 	}
@@ -46,21 +47,19 @@ func (a *api) rebootPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if write {
-		if err := a.router.SetRebootPlan(ctx, plan); err != nil {
+		if err := a.saveRebootPlan(ctx, expected, target); err != nil {
 			cronFailure(w, err)
 			return
-		}
-		// 手动保存成功也完成旧计划的交接. 管理请求断开时仍清理待迁移记录.
-		if a.pendingPlan.Swap(nil) != nil {
-			if err := a.db.ClearLegacyRebootPlan(context.WithoutCancel(ctx)); err != nil {
-				failure(w, err)
-				return
-			}
 		}
 	}
 	plan, issue, err := a.readRebootPlan(ctx)
 	if err != nil {
 		cronFailure(w, err)
+		return
+	}
+	// 释放 cron 写锁后可能已有另一端完成保存. 仅确认仍与本次目标一致的结果.
+	if write && !plan.Equal(target) {
+		w.WriteHeader(http.StatusPreconditionFailed)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -71,8 +70,39 @@ func (a *api) rebootPlan(w http.ResponseWriter, r *http.Request) {
 	}{plan, now, issue})
 }
 
+func (a *api) saveRebootPlan(ctx context.Context, expected, target store.RebootPlan) error {
+	if a.pendingPlan.Load() == nil {
+		return a.router.SetRebootPlan(ctx, expected, target)
+	}
+
+	// 首次交接时页面展示的是待迁移计划. 串行核对和清理它, 让并发请求使用交接后的实际值.
+	a.planHandoff.Lock()
+	defer a.planHandoff.Unlock()
+	if old := a.pendingPlan.Load(); old != nil {
+		current, _, err := a.systemRebootPlan(ctx)
+		if err != nil {
+			return err
+		}
+		if current.Equal(store.DefaultRebootPlan()) {
+			if !expected.Equal(*old) {
+				return openwrt.ErrRebootPlanChanged
+			}
+			expected = current
+		}
+	}
+	if err := a.router.SetRebootPlan(ctx, expected, target); err != nil {
+		return err
+	}
+	if a.pendingPlan.Swap(nil) != nil {
+		return a.db.ClearLegacyRebootPlan(context.WithoutCancel(ctx))
+	}
+	return nil
+}
+
 func cronFailure(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, openwrt.ErrRebootPlanChanged):
+		w.WriteHeader(http.StatusPreconditionFailed)
 	case errors.Is(err, openwrt.ErrCronConflict):
 		w.WriteHeader(http.StatusConflict)
 	case errors.Is(err, openwrt.ErrCronMissing):
