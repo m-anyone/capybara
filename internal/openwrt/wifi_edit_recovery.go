@@ -105,27 +105,3 @@ func (c *Client) completeWiFiRecovery(ctx context.Context, j wifiJournal, state 
 	diagnostics.Info(ctx, "wifi.edit_recovery", "recovered")
 	return nil
 }
-
-// RetryWiFiEdits 在服务启动和异步重试期间调用. 同一份记录始终只由一个写操作处理.
-func (c *Client) RetryWiFiEdits(ctx context.Context) bool {
-	select {
-	case wifiWrites <- struct{}{}:
-		defer func() { <-wifiWrites }()
-	default:
-		return true
-	}
-	entries, err := c.wifiJournals()
-	retry := err != nil
-	for _, j := range entries {
-		if j.Edit == nil {
-			continue
-		}
-		if ctx.Err() != nil {
-			return true
-		}
-		if err := c.resumeWiFiEdit(ctx, j); err != nil && !errors.Is(err, ErrWiFiConflict) {
-			retry = true
-		}
-	}
-	return retry
-}

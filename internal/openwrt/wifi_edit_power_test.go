@@ -107,16 +107,17 @@ func TestWiFiEditPowerLoss(t *testing.T) {
 			}
 			return run(cmd)
 		}
-		boot.RecoverWiFi(t.Context())
-		if !attempted {
+		if boot.RecoverWiFi(t.Context()) != WiFiRetry || !attempted {
 			t.Fatal("expected wireless reload")
 		}
 		checkPendingWiFi(t, boot, "edit")
 		checkPowerWiFiEdit(t, boot, powerWiFiPassword, restricted)
-		retry := powerWiFiClient(t, c.wifiRoot, "")
-		retry.RecoverWiFi(t.Context())
-		checkPendingWiFi(t, retry, "")
-		checkPowerWiFiEdit(t, retry, powerWiFiPassword, WiFiAccessSnapshot{Gateway: before.Gateway, LAN: true, Admin: true})
+		boot.run = run
+		if boot.RetryWiFi(t.Context()) != WiFiRecovered {
+			t.Fatal("expected background recovery")
+		}
+		checkPendingWiFi(t, boot, "")
+		checkPowerWiFiEdit(t, boot, powerWiFiPassword, WiFiAccessSnapshot{Gateway: before.Gateway, LAN: true, Admin: true})
 	})
 
 	for _, pkg := range []string{"wireless", "firewall"} {

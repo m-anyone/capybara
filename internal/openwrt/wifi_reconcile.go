@@ -1,7 +1,7 @@
 package openwrt
 
 // 以无线接口的实际引用为准. 新增在写入无线前中断, 或删除在移除无线后中断,
-// 都只需回收本次操作留下的独立网段. 每次启动均从正式 UCI 重新核对进度.
+// 都只需回收本次操作留下的独立网段. 每轮恢复均从正式 UCI 重新核对进度.
 const wifiReconcileCode = `
 let fs = require("fs"), uci = require("uci"), cfg = uci.cursor();
 let req = json(fs.stdin.read("all")), name = req.name, bridge = "br-" + name;
@@ -14,7 +14,7 @@ function read(pkg) {
     let path = "/etc/config/" + pkg;
     if (length(uci.cursor().changes(pkg))) done("conflict");
     let data = fs.readfile(path);
-    if (data == null) done("conflict");
+    if (data == null) exit(1);
     return data;
 }
 function verify() {
@@ -23,7 +23,7 @@ function verify() {
 }
 for (let pkg in packages) {
     original[pkg] = read(pkg);
-    if (!cfg.load("/etc/config/" + pkg)) done("conflict");
+    if (!cfg.load("/etc/config/" + pkg)) exit(1);
 }
 
 // 仅单独接入该网段的 AP 表示已完成新增或尚未提交删除. 站点、VLAN、共享接口

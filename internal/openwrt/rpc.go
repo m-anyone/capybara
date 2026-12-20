@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"sync/atomic"
 	"time"
 )
 
@@ -36,10 +37,13 @@ type Client struct {
 	wifiRoot             string
 	// wifiWrites 保护. 等待频段启动时只重查运行状态, 保留正在进行的 DFS 检测.
 	wifiWaiting map[string]string
-	http        *http.Client
-	shadowPath  string
-	run         func(*exec.Cmd) error
-	stat        func(string) (os.FileInfo, error)
+	// 仅同一进程复用已完成的核验. 服务重新启动时从正式 UCI 重新判断.
+	wifiCleanup  map[string]wifiJournal
+	wifiRecovery atomic.Uint32
+	http         *http.Client
+	shadowPath   string
+	run          func(*exec.Cmd) error
+	stat         func(string) (os.FileInfo, error)
 }
 
 func New() *Client {

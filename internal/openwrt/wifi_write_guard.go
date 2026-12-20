@@ -2,7 +2,6 @@ package openwrt
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -60,6 +59,8 @@ func (c *Client) recoverBeforeWiFiWrite(ctx context.Context, guarded, affected [
 	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
 	result := ErrWiFiEditRecovered
+	state := WiFiRecovered
+	var entries []wifiJournal
 	for _, name := range affected {
 		if !slices.Contains(guarded, name) {
 			return errResponse
@@ -67,18 +68,29 @@ func (c *Client) recoverBeforeWiFiWrite(ctx context.Context, guarded, affected [
 		if ctx.Err() != nil {
 			return ErrWiFiEditPending
 		}
+		if done, ok := c.wifiCleanup[name]; ok {
+			state = max(state, c.finishWiFiJournal(ctx, &done))
+			continue
+		}
 		j, err := c.pendingWiFiJournal(name)
 		switch {
 		case err != nil:
-			err = errUnavailable
-		case j == nil || j.Edit == nil:
-			err = ErrWiFiConflict
+			state = max(state, journalFailure(err))
+			result = errUnavailable
+		case j == nil:
+			result = ErrWiFiConflict
 		default:
-			err = c.resumeWiFiEdit(ctx, *j)
+			entries = append(entries, *j)
 		}
-		if errors.Is(err, ErrWiFiEditPending) || err != nil && result == ErrWiFiEditRecovered {
-			result = err
-		}
+	}
+	outcome, skipped := c.recoverWiFiEntries(ctx, entries)
+	state = max(state, outcome)
+	c.noteWiFiRecovery(state)
+	if state == WiFiRetry {
+		return ErrWiFiEditPending
+	}
+	if (state == WiFiBlocked || skipped) && result == ErrWiFiEditRecovered {
+		return ErrWiFiConflict
 	}
 	return result
 }

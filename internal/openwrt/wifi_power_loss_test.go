@@ -54,9 +54,29 @@ func TestWiFiPowerLoss(t *testing.T) {
 					checkPendingWiFi(t, c, action)
 				}
 				keep := action == "add" && at == "wireless" || action == "delete" && at == "before-wireless"
-				for range 2 {
+				for attempt := range 2 {
 					boot := powerWiFiClient(t, c.wifiRoot, "")
-					boot.RecoverWiFi(t.Context())
+					// 无线接口已提交后断电, 新增保留网段, 删除回收网段.
+					// 启动重载再失败一次, 由同一进程重新核对正式 UCI 并完成恢复.
+					if attempt == 0 && at == "wireless" {
+						run := boot.run
+						boot.run = func(cmd *exec.Cmd) error {
+							if cmd.Path == "/sbin/wifi" {
+								return errUnavailable
+							}
+							return run(cmd)
+						}
+						if boot.RecoverWiFi(t.Context()) != WiFiRetry {
+							t.Fatal("missing background retry")
+						}
+						checkPendingWiFi(t, boot, action)
+						boot.run = run
+						if boot.RetryWiFi(t.Context()) != WiFiRecovered {
+							t.Fatal("failed to resume after boot")
+						}
+					} else if boot.RecoverWiFi(t.Context()) != WiFiRecovered {
+						t.Fatal("startup recovery failed")
+					}
 					checkPendingWiFi(t, boot, "")
 					for _, pkg := range []string{"network", "dhcp", "firewall", "wireless"} {
 						data, err := os.ReadFile(filepath.Join(c.wifiRoot, "etc/config", pkg))

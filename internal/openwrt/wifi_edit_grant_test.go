@@ -73,13 +73,13 @@ func TestWiFiEditRetryWithoutRadioRestart(t *testing.T) {
 	if err := expandPowerWiFi(t, c); !errors.Is(err, ErrWiFiEditPending) {
 		t.Fatalf("expected pending recovery: %v", err)
 	}
-	if !c.RetryWiFiEdits(t.Context()) || reloads != 1 {
+	if c.RetryWiFi(t.Context()) != WiFiRetry || reloads != 1 {
 		t.Fatalf("reloaded while waiting: %d", reloads)
 	}
 	checkPowerWiFiEdit(t, c, powerWiFiPassword, old)
 	checkPendingWiFi(t, c, "edit")
 	ready = true
-	if c.RetryWiFiEdits(t.Context()) || reloads != 1 {
+	if c.RetryWiFi(t.Context()) != WiFiRecovered || reloads != 1 {
 		t.Fatalf("did not complete recovery: %d", reloads)
 	}
 	old.LAN, old.Admin = true, true
@@ -116,13 +116,13 @@ func TestWiFiEditRetryAfterFirewallFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if !c.RetryWiFiEdits(t.Context()) || reloads != 1 {
+		if c.RetryWiFi(t.Context()) != WiFiRetry || reloads != 1 {
 			t.Fatalf("reloaded radio during firewall retry: %d", reloads)
 		}
 		checkPowerWiFiEdit(t, c, powerWiFiPassword, old)
 	}
 	block = false
-	if c.RetryWiFiEdits(t.Context()) || reloads != 1 {
+	if c.RetryWiFi(t.Context()) != WiFiRecovered || reloads != 1 {
 		t.Fatal("firewall retry did not complete")
 	}
 	old.LAN, old.Admin = true, true

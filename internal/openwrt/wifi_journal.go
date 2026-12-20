@@ -186,12 +186,17 @@ func (c *Client) wifiJournals() ([]wifiJournal, error) {
 			continue
 		}
 		if !wifiManagedName.MatchString(name) {
-			err = os.ErrInvalid
+			if err == nil {
+				err = os.ErrInvalid
+			}
 			continue
 		}
 		j, readErr := readWiFiJournal(filepath.Join(dir, e.Name()))
 		if readErr != nil {
-			err = readErr
+			// 损坏记录和读取失败并存时, 优先让后台继续尝试读取.
+			if err == nil || err == os.ErrInvalid {
+				err = readErr
+			}
 			continue
 		}
 		journals = append(journals, j)

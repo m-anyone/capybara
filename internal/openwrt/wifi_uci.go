@@ -137,9 +137,21 @@ func (c *Client) applyWiFi(ctx context.Context, change wifiChange, manager wifiN
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// 请求结束后即可展示待恢复状态. 记录清理失败由 finishWiFiJournal 单独标记.
+	defer func() {
+		switch err {
+		case ErrWiFiEditPending, ErrWiFiRollback:
+			c.noteWiFiRecovery(WiFiRetry)
+		case ErrWiFiEditRecovered:
+			if pending, readErr := c.wifiJournals(); readErr == nil && len(pending) == 0 && len(c.wifiCleanup) == 0 {
+				c.wifiRecovery.Store(uint32(WiFiRecovered))
+			}
+		}
+	}()
 	// 在本次操作创建自己的恢复记录前取出已有网段, 直至写入完成一直持锁.
 	change.Guarded, err = c.guardedWiFiNetworks()
 	if err != nil {
+		c.noteWiFiRecovery(WiFiRetry)
 		return err
 	}
 	var setup wifiProvision
@@ -200,7 +212,7 @@ func (c *Client) commitWiFi(ctx context.Context, change wifiChange, manager wifi
 		}
 		err = manager.removeWiFiNetwork(ctx, result.Current, journal.Zone)
 		if err == ErrWiFiRollback {
-			// 网段只恢复了一部分时, 保留无线删除结果, 下次启动继续清理.
+			// 网段只恢复了一部分时, 保留无线删除结果, 交由后台继续清理.
 			return err
 		}
 	}

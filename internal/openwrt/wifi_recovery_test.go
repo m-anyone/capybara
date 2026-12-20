@@ -70,7 +70,9 @@ func TestRecoverWiFiIndependentJournals(t *testing.T) {
 
 	// 两个可恢复的网段共用一次系统重载. 冲突、读取失败和损坏记录分别保留.
 	ctx, logs := captureSteps(t, slog.LevelInfo)
-	c.RecoverWiFi(ctx)
+	if c.RecoverWiFi(ctx) != WiFiRetry || c.WiFiRecoveryStatus() != WiFiRetry {
+		t.Fatal("transient failure should take priority")
+	}
 	if got := strings.Join(z.events, " "); got != "conflict retained removed error check network firewall dnsmasq wifi" {
 		t.Fatal(got)
 	}
@@ -83,9 +85,26 @@ func TestRecoverWiFiIndependentJournals(t *testing.T) {
 		t.Fatalf("damaged journal changed: %v", err)
 	}
 	z.events = nil
-	c.RecoverWiFi(ctx)
+	if c.RetryWiFi(ctx) != WiFiRetry {
+		t.Fatal("temporary UCI failure")
+	}
 	if got := strings.Join(z.events, " "); got != "conflict error" {
 		t.Fatal(got)
+	}
+	z.events = nil
+	outcomes[failed] = "removed"
+	if c.RetryWiFi(ctx) != WiFiBlocked || c.WiFiRecoveryStatus() != WiFiBlocked {
+		t.Fatal("expected remaining conflicts")
+	}
+	if got := strings.Join(z.events, " "); got != "conflict removed check network firewall dnsmasq wifi" {
+		t.Fatal(got)
+	}
+	if pending, err := c.wifiJournals(); err == nil || !slices.Equal(pending, []wifiJournal{conflict}) {
+		t.Fatalf("recovery disturbed other records: %v %v", pending, err)
+	}
+	z.events = nil
+	if c.RetryWiFi(ctx) != WiFiBlocked || !slices.Equal(z.events, []string{"conflict"}) {
+		t.Fatal("reloaded a conflicted network", z.events)
 	}
 }
 
@@ -93,6 +112,8 @@ func TestRecoverWiFiRetry(t *testing.T) {
 	for _, tc := range []struct{ fail, want string }{
 		{"sync", "removed"},
 		{"network", "removed check network"},
+		{"firewall", "removed check network firewall"},
+		{"dnsmasq", "removed check network firewall dnsmasq"},
 		{"wifi", "removed check network firewall dnsmasq wifi"},
 	} {
 		t.Run(tc.fail, func(t *testing.T) {
@@ -108,7 +129,9 @@ func TestRecoverWiFiRetry(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			c.RecoverWiFi(t.Context())
+			if c.RecoverWiFi(t.Context()) != WiFiRetry || c.WiFiRecoveryStatus() != WiFiRetry {
+				t.Fatal("missing retry after start")
+			}
 			if got := strings.Join(z.events, " "); got != tc.want {
 				t.Fatalf("failed attempt: %s", got)
 			}
@@ -122,7 +145,9 @@ func TestRecoverWiFiRetry(t *testing.T) {
 				}
 			}
 			z.events = nil
-			c.RecoverWiFi(t.Context())
+			if c.RetryWiFi(t.Context()) != WiFiRecovered || c.WiFiRecoveryStatus() != WiFiRecovered {
+				t.Fatal("missed recovery")
+			}
 			if got := strings.Join(z.events, " "); got != "removed check network firewall dnsmasq wifi" {
 				t.Fatalf("retry: %s", got)
 			}
@@ -130,7 +155,9 @@ func TestRecoverWiFiRetry(t *testing.T) {
 				t.Fatalf("cleanup: %v %v", pending, err)
 			}
 			z.events = nil
-			c.RecoverWiFi(t.Context())
+			if c.RetryWiFi(t.Context()) != WiFiRecovered {
+				t.Fatal("retrying after recovery")
+			}
 			if len(z.events) != 0 {
 				t.Fatalf("unexpected reload on next boot: %v", z.events)
 			}
@@ -147,13 +174,15 @@ func TestRecoverWiFiBusy(t *testing.T) {
 			if err := c.saveWiFiJournal(j); err != nil {
 				t.Fatal(err)
 			}
-			// 模拟系统启动期间已有 WiFi 或 DHCP 写入, 等待超时后保留操作给下一次启动.
+			// 模拟系统启动期间已有 WiFi 或 DHCP 写入, 等待超时后交给后台恢复.
 			func() {
 				lock <- struct{}{}
 				defer func() { <-lock }()
 				ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 				defer cancel()
-				c.RecoverWiFi(ctx)
+				if c.RecoverWiFi(ctx) != WiFiRetry || c.WiFiRecoveryStatus() != WiFiRetry {
+					t.Fatal("no retry after startup timeout")
+				}
 				if ctx.Err() != context.DeadlineExceeded || len(z.events) != 0 {
 					t.Fatalf("busy: %v %v", ctx.Err(), z.events)
 				}
@@ -164,6 +193,10 @@ func TestRecoverWiFiBusy(t *testing.T) {
 			if pending, err := c.wifiJournals(); err != nil || !slices.Equal(pending, []wifiJournal{j}) {
 				t.Fatalf("pending: %v %v", pending, err)
 			}
+			if c.RetryWiFi(t.Context()) != WiFiRecovered {
+				t.Fatal("missing recovery after other write completed")
+			}
+			checkPendingWiFi(t, c, "")
 		})
 	}
 }
