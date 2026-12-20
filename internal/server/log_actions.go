@@ -12,6 +12,7 @@ var operations = map[string]string{
 	"GET /timezone": "system.zones", "PUT /timezone": "system.timezone",
 	"POST /reboot": "reboot.manual", "GET /reboot-plan": "reboot.read", "PUT /reboot-plan": "reboot.save", "GET /power-history": "reboot.history",
 	"GET /hosts": "hosts.list", "PUT /hosts": "hosts.save", "GET /devices": "devices.list", "PUT /devices": "devices.note",
+	"GET /device-hostname": "devices.hostname_read", "PUT /device-hostname": "devices.hostname",
 	"GET /device-limits": "devices.limits", "PUT /device-limits": "devices.limit", "GET /device-traffic": "traffic.read",
 	"GET /traffic-reset":   "traffic.baseline",
 	"POST /traffic-reset":  "traffic.reset",
@@ -83,6 +84,9 @@ func failureReason(action string, status int) string {
 		}
 		return "conflict"
 	case 424:
+		if action == "devices.hostname" || action == "devices.hostname_read" {
+			return "device_hostname_pending"
+		}
 		if strings.HasPrefix(action, "wifi.") {
 			return "config_changed"
 		}

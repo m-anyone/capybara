@@ -18,13 +18,15 @@ const (
 	recoverLimits
 	recoverArchive
 	recoverUpdate
+	recoverDeviceName
 	recoveryCount
 )
 
 var recoveryNames = [recoveryCount]string{
 	recoverWiFi: "wifi", recoverZone: "timezone",
 	recoverLimits: "limits", recoverReboot: "reboot", recoverArchive: "archive",
-	recoverUpdate: "update",
+	recoverUpdate:     "update",
+	recoverDeviceName: "device-hostname",
 }
 
 func (id recoveryKind) mode() activityMode {
@@ -55,6 +57,8 @@ func (a *api) retryRecovery(ctx context.Context, id recoveryKind) bool {
 		return a.recoverTimezone(ctx)
 	case recoverLimits:
 		return a.refreshDeviceLimits(ctx)
+	case recoverDeviceName:
+		return a.recoverDeviceName(ctx)
 	case recoverReboot:
 		return a.upgradeRebootGuard(ctx)
 	case recoverArchive:
@@ -63,6 +67,22 @@ func (a *api) retryRecovery(ctx context.Context, id recoveryKind) bool {
 		return a.cleanupUpdate(ctx, true)
 	}
 	return false
+}
+
+func (a *api) deviceNameResult(err error) {
+	// 写入前也会处理旧记录. 已暂停的任务由调度器再核对一次最终状态.
+	if errors.Is(err, openwrt.ErrDeviceHostnameRecovery) || a.deviceNameBlocked.Load() {
+		a.scheduleRecovery(recoverDeviceName)
+	}
+}
+
+func (a *api) recoverDeviceName(ctx context.Context) bool {
+	err := a.router.RecoverDeviceHostname(ctx)
+	blocked := errors.Is(err, openwrt.ErrDeviceHostnameBlocked)
+	if !a.deviceNameBlocked.Swap(blocked) && blocked {
+		diagnostics.Warn(ctx, "devices.hostname_recovery", "skipped", diagnostics.Reason("conflict"))
+	}
+	return err != nil && !blocked
 }
 
 func (a *api) cleanupUpdate(ctx context.Context, retry bool) bool {
