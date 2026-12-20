@@ -65,7 +65,7 @@ func (a *api) trafficSetup(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	status, ok := a.taskStatus(r.Context(), expected)
+	status, ok := a.taskStatus(w, r.Context(), expected)
 	if !ok {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -78,7 +78,7 @@ func (a *api) trafficSetup(w http.ResponseWriter, r *http.Request) {
 }
 
 // 所有登录会话共享一个安装任务. 状态切换和启动在同一把锁下完成.
-func (a *api) taskStatus(ctx context.Context, expected string) (setupStatus, bool) {
+func (a *api) taskStatus(w http.ResponseWriter, ctx context.Context, expected string) (setupStatus, bool) {
 	start := expected != ""
 	job := &a.setup
 	job.mu.Lock()
@@ -87,7 +87,7 @@ func (a *api) taskStatus(ctx context.Context, expected string) (setupStatus, boo
 		return setupStatus{}, false
 	}
 	if start && job.done == nil {
-		finish := a.beginActivity(sharedChange)
+		finish := a.beginActivity(w, sharedChange)
 		if finish == nil {
 			return setupStatus{}, false
 		}

@@ -14,7 +14,7 @@ func (a *api) setting(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPut, http.MethodPost, http.MethodPatch, http.MethodDelete:
-			finish := a.beginActivity(sharedChange)
+			finish := a.beginActivity(w, sharedChange)
 			if finish == nil {
 				w.WriteHeader(http.StatusServiceUnavailable)
 				return
@@ -44,7 +44,7 @@ func (a *api) configTransfer(w http.ResponseWriter, r *http.Request) {
 	if !a.authorized(w, r, sessionID(r)) {
 		return
 	}
-	finish := a.beginActivity(exclusiveChange)
+	finish := a.beginActivity(w, exclusiveChange)
 	if finish == nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return

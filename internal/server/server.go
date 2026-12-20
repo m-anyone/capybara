@@ -94,11 +94,11 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 		logs: diagnostics.Default, readLogs: diagnostics.Read, reading: make(chan struct{}, 2),
 	}
 	a.updates.init(rt)
-	a.traffic.BeginResetRecovery = func() func() { return a.beginActivity(exclusiveChange) }
+	a.traffic.BeginResetRecovery = func() func() { return a.beginActivity(nil, exclusiveChange) }
 	mux := http.NewServeMux()
 	origin := http.NewCrossOriginProtection()
 	mux.Handle(sessionPath, origin.Handler(http.HandlerFunc(a.handle)))
-	mux.Handle(sessionPath+"/logs", origin.Handler(http.HandlerFunc(a.logsPage)))
+	mux.Handle(sessionPath+"/logs", origin.Handler(a.setting(a.logsPage)))
 	mux.Handle(sessionPath+"/hostname", origin.Handler(a.setting(a.hostname)))
 	mux.Handle(sessionPath+"/reboot", origin.Handler(http.HandlerFunc(a.reboot)))
 	mux.Handle(sessionPath+"/reboot-plan", origin.Handler(a.setting(a.rebootPlan)))

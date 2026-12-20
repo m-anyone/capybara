@@ -86,6 +86,9 @@ func (a *api) record(ctx context.Context, r *http.Request, event *auditResponse,
 	}
 	if status >= 400 {
 		reason := failureReason(action, status)
+		if status == http.StatusServiceUnavailable && event.Header().Get("X-Capybara-Reboot-Pending") == "1" {
+			reason = "reboot_pending"
+		}
 		if action == "traffic.reset" && status == 412 && event.Header().Get("X-Capybara-Reset-Changed") == "1" {
 			reason = "conflict"
 		}

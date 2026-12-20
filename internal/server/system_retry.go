@@ -62,7 +62,7 @@ func (a *api) runRetries(ctx context.Context, job *systemRetries, retry func(con
 
 func (a *api) retrySystemChange(ctx context.Context, retry func(context.Context) bool) bool {
 	// 仅在实际核对和写入期间持有共享锁. 升级, 配置迁移或重启期间延后重试.
-	finish := a.beginActivity(sharedChange)
+	finish := a.beginActivity(nil, sharedChange)
 	if finish == nil {
 		return true
 	}

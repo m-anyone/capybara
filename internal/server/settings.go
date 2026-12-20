@@ -56,7 +56,7 @@ func (a *api) settings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 端口切换会更新管理防火墙, 与 WiFi 编辑, 配置迁移和服务重启互斥.
-	finish := a.beginActivity(exclusiveChange)
+	finish := a.beginActivity(w, exclusiveChange)
 	if finish == nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return

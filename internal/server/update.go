@@ -108,7 +108,7 @@ func (a *api) serviceUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setAction(w, "service."+action)
-	status, code := a.startUpdate(r.Context(), action, version)
+	status, code := a.startUpdate(w, r.Context(), action, version)
 	if code != http.StatusAccepted {
 		w.WriteHeader(code)
 		return
@@ -118,7 +118,7 @@ func (a *api) serviceUpdate(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(status)
 }
 
-func (a *api) startUpdate(ctx context.Context, action string, version *string) (updateStatus, int) {
+func (a *api) startUpdate(w http.ResponseWriter, ctx context.Context, action string, version *string) (updateStatus, int) {
 	u := &a.updates
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -135,20 +135,21 @@ func (a *api) startUpdate(ctx context.Context, action string, version *string) (
 			return updateStatus{}, http.StatusConflict
 		}
 	}
+	// 检查版本也会清理上次下载的候选程序. 重启期间保留当前进度, 允许查询.
+	mode := sharedChange
+	if action == "restart" {
+		mode = exclusiveChange
+	}
+	if u.finishActivity = a.beginActivity(w, mode); u.finishActivity == nil {
+		return updateStatus{}, http.StatusServiceUnavailable
+	}
 	switch action {
 	case "check":
 		u.status = updateStatus{Current: u.status.Current, Supported: u.status.Supported, State: "checking"}
 		u.release = update.Release{}
 	case "download":
-		if u.finishActivity = a.beginActivity(sharedChange); u.finishActivity == nil {
-			return updateStatus{}, http.StatusServiceUnavailable
-		}
 		u.status.State = "downloading"
 	case "restart":
-		// 等配置写入和系统包操作完成后才允许切换进程.
-		if u.finishActivity = a.beginActivity(exclusiveChange); u.finishActivity == nil {
-			return updateStatus{}, http.StatusServiceUnavailable
-		}
 		u.status.State = "restarting"
 	}
 	u.done = make(chan struct{})

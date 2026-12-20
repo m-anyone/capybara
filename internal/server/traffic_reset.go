@@ -70,7 +70,7 @@ func (a *api) trafficReset(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 从实时采样到持久化基准共用独占锁, 与并发重置、安装服务和系统配置迁移互斥.
-	finish := a.beginActivity(exclusiveChange)
+	finish := a.beginActivity(w, exclusiveChange)
 	if finish == nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return

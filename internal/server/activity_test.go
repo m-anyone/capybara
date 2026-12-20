@@ -28,6 +28,14 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
+// 成功发出重启请求后, 标记会留到下次开机. 每个这类测试独立模拟一次开机.
+func isolateRebootGuard(t *testing.T) {
+	t.Helper()
+	previous := activityPath
+	activityPath = filepath.Join(t.TempDir(), "guard")
+	t.Cleanup(func() { activityPath = previous })
+}
+
 func assertBusy(t *testing.T, h http.Handler, c *http.Cookie) {
 	t.Helper()
 	if got := rebootRequest(h, c, nil); got.Code != http.StatusLocked || got.Header().Get("Retry-After") != "" {
@@ -45,6 +53,7 @@ func assertBusy(t *testing.T, h http.Handler, c *http.Cookie) {
 }
 
 func TestInstallationBlocksReboot(t *testing.T) {
+	isolateRebootGuard(t)
 	release := make(chan struct{})
 	calls := 0
 	h := newHandler(t, &fakeRouter{
