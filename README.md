@@ -60,6 +60,8 @@
 
 在 "连接设备" 中展开一台设备, 选择 "设置限速". 上传和下载分别填写 Mbps, 支持三位小数, 0 或留空表示该方向不限速. 点击 "取消限速" 清除两项设置.
 
+设置, 修改或取消限速时, 卡皮巴拉会核对这台设备原来的上传和下载限速. 如果另一台终端已经更改了其中一项, 页面会提示 "该设备的限速已变化". 点击 "重新加载" 查看最新值, 再确认本次操作. 其他设备的限速可独立修改.
+
 按 MAC 在 `/etc/config/capybara` 保存最多 256 条 UCI 限速设置. 使用 [nftables 的 netdev 钩子](https://netfilter.org/projects/nftables/manpage.html#lbAF) 在内网逻辑接口上对 IPv4 和 IPv6 合并限速, 单独维护 `netdev capybara_limits` 表. 第一次配置限速时, 卡皮巴拉会在 `/etc/config/firewall` 中登记受管的 fw4 脚本. 接口事件和防火墙共用 `/etc/hotplug.d/iface/95-capybara-limits`. OpenWrt 在开机, 防火墙重载和网络接口变化时按 UCI 重新计算内网接口及限速规则. 脚本使用系统自带的 ucode, ubus 和 nft, 卡皮巴拉停止后仍可独立运行.
 
 首次升级会为既有限速配置补齐这些系统入口. 清除最后一条限速时会移除受管的限速表, 防火墙引用和相关脚本. 可在路由器执行 `nft -n list table netdev capybara_limits` 查看当前规则, 或执行 `logread -e capybara-limits` 查看系统脚本报错. 设备随机更换 MAC 后视为新设备.
@@ -309,7 +311,7 @@ capybara config -session-ttl 72h -max-sessions 64
 - `GET /api/session/hostname` 返回运行名称 `hostname` 和已保存名称 `configured`. PUT 提交新名称 `hostname`, 并将读取的原值分别填入 `expectedHostname` 和 `expectedConfigured`. 409 表示结果待确认, 412 表示设备名已变化, 423 表示 OpenWrt 有待应用的系统配置.
 - `internal/openwrt` 先确认本机 root 已设置密码, 再由 `http://127.0.0.1:80/ubus` 上的 rpcd 校验. 登录时仅借助 rpcd 校验密码. 后续请求通过卡皮巴拉的持久会话校验后, 用本机 ucode 和 ubus 查询设备状态.
 - `GET /api/session/devices` 读取设备并合并备注, `PUT` 按 MAC 保存备注. `GET /api/session/device-traffic?mac=...` 读取流量汇总, `states` 分别标记五档数据的状态, `resetAt` 表示设备重置时间. `POST /api/session/traffic-reset` 提交单个 MAC, 需要确认头 `X-Capybara-Confirm: reset-device-traffic`. 204 表示完成, 202 表示等待有效采样. `POST /api/session/traffic-setup` 启动可选安装或启用任务, `GET` 查询进度.
-- `/api/session/device-limits` 通过 GET 查询限速列表及生效状态, PUT 按 MAC 写入一条规则. 速率使用整数 Kbps.
+- `/api/session/device-limits` 通过 GET 查询限速列表及生效状态. PUT 提交 `mac`, `upload`, `download` 和 `expected` 对象. `expected` 包含读取时该设备的 `upload` 和 `download`, 原来无限速时两项均填 0. 速率使用整数 Kbps. HTTP 412 表示原值已变化, 请重新读取并确认. HTTP 409 表示限速生效状态待确认, 由系统自动重试.
 - `/api/session/wifi` 通过 GET 读取, POST 新增, PATCH 编辑, PUT 更新访问权限, DELETE 删除.
   - PATCH, PUT 和 DELETE 均需在顶层提交原始 `id`, `radio`, `ssid` 和 `expectedRadios`. 数组 `expectedRadios` 包含打开弹窗时的全部网卡 ID, 可以按任意顺序提供. 缺失或格式无效时返回 400, 与当前分组冲突时返回 409.
   - 综合编辑用 `update` 携带变更字段, 其中 `access` 包含原权限快照. 例如从单频扩为双频时, `expectedRadios` 为 `["radio0"]`, `update.radios` 为 `["radio0","radio1"]`. 无线密码通过标准输入传给配置脚本.
