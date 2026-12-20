@@ -39,17 +39,6 @@ func (c *Client) editManagedWiFi(ctx context.Context, change wifiChange, check w
 	j := wifiJournal{Action: "edit", Name: name, Zone: old, Edit: &wifiEditJournal{
 		Target: next, Before: editDigest(check.Initial), After: editDigest(check.Planned),
 	}}
-	if previous, err := c.pendingWiFiJournal(name); err != nil {
-		return errUnavailable
-	} else if previous != nil {
-		// 先处理先前未完成的编辑. 重新读取页面后使用恢复后的权限快照.
-		if previous.Edit != nil {
-			if err := c.resumeWiFiEdit(ctx, *previous); err != nil {
-				return err
-			}
-		}
-		return ErrWiFiConflict
-	}
 	if next == old && j.Edit.Before == j.Edit.After {
 		return nil
 	}

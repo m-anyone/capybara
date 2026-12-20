@@ -37,6 +37,7 @@ type wifiChange struct {
 	Expect   string          `json:"expect,omitempty"`
 	Current  string          `json:"current,omitempty"`
 	Check    bool            `json:"check"`
+	Guarded  []string        `json:"guarded,omitempty"`
 
 	// 仅在持锁准备网段时使用浏览器快照.
 	expectedAccess *WiFiAccessSnapshot
@@ -75,14 +76,21 @@ func (c *Client) WiFi(ctx context.Context) (WiFiConfig, error) {
 }
 
 func (c *Client) writeWiFi(ctx context.Context, change wifiChange) (wifiResult, error) {
-	var result wifiResult
+	var reply struct {
+		wifiResult
+		Recover []string `json:"recover"`
+	}
 	script := wifiWriteCode
 	if change.Radio != nil {
 		script = wifiRadioWriteCode
 	}
-	if err := c.runUCIScript(ctx, script, change, &result); err != nil {
+	if err := c.runUCIScript(ctx, script, change, &reply); err != nil {
 		return wifiResult{}, err
 	}
+	if len(reply.Recover) > 0 {
+		return wifiResult{}, c.recoverBeforeWiFiWrite(ctx, change.Guarded, reply.Recover)
+	}
+	result := reply.wifiResult
 	if result.Current != "" && !wifiManagedName.MatchString(result.Current) {
 		return wifiResult{}, errResponse
 	}
@@ -129,10 +137,15 @@ func (c *Client) applyWiFi(ctx context.Context, change wifiChange, manager wifiN
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// 在本次操作创建自己的恢复记录前取出已有网段, 直至写入完成一直持锁.
+	change.Guarded, err = c.guardedWiFiNetworks()
+	if err != nil {
+		return err
+	}
 	var setup wifiProvision
 	switch {
 	case change.Radio != nil:
-		change.Expect, err = c.checkRadio(ctx, *change.Radio)
+		change.Expect, err = c.checkRadio(ctx, change)
 		if err != nil || change.Expect == "" {
 			return err
 		}
@@ -162,8 +175,9 @@ func (c *Client) applyWiFi(ctx context.Context, change wifiChange, manager wifiN
 func (c *Client) commitWiFi(ctx context.Context, change wifiChange, manager wifiNetworkManager, journal *wifiJournal) error {
 	start := time.Now()
 	result, err := c.writeWiFi(ctx, change)
-	if result.State == "same" {
-		return nil
+	// 预检转入恢复流程时没有提交新配置, 恢复结果由原操作记录.
+	if result.State == "same" || err == ErrWiFiEditPending || err == ErrWiFiEditRecovered {
+		return err
 	}
 	logStep(ctx, "wifi.commit", start, err)
 	if err != nil {

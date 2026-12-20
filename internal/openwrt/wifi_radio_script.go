@@ -48,8 +48,9 @@ function radioDetails(only, wireless) {
 `
 
 // 文件快照只在提交时通过子进程的管道传递. 常规读取返回公开字段.
-const wifiRadioCheckCode = wifiCursor + wifiBusCode + wifiRadioDetailsCode + `
-let id = json(fs.stdin.read("all"));
+const wifiRadioCheckCode = wifiCursor + wifiBusCode + wifiRadioDetailsCode + wifiWriteGuardCode + `
+let req = json(fs.stdin.read("all")), id = req.radio.id;
+guardWiFi(req.guarded, null, [id]);
 printf("%J", {radios, networks, details:radioDetails(id, wirelessData()), before:source ? b64enc(source) : ""});
 `
 

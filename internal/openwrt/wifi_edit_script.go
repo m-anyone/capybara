@@ -27,14 +27,8 @@ const wifiEditCode = `
     let fields = credentials(), ssid = req.edit?.newSSID || item.ssid;
     let rename = ap && ssid !== ap.ssid;
     if (req.add || rename) fields.ssid = ssid;
-    let off = req.add ? item.disabled : (req.power ? !req.power.enabled : inactive(ap));
     let power = ap && off !== inactive(ap);
     if (power) fields.disabled = off ? "1" : "0";
-    let wanted = req.radios || map(group, s => s.device);
-    if (req.add) {
-        wanted = [item.radio];
-        if (item.secondary) push(wanted, item.secondary);
-    }
     if (req.bands && !byID[item.id]) done("conflict");
     if (req.toggle && !managed(ap)) done("conflict");
     for (let dev in wanted) if (!devices[dev]) done("conflict");

@@ -95,6 +95,7 @@ func TestWiFiRadioCapabilities(t *testing.T) {
 
 func TestWiFiRadioPreflight(t *testing.T) {
 	c := testClient(t)
+	testWiFiFiles(t, c)
 	// 模拟网卡状态读取成功但 iwinfo 暂不可用, 可以查看原配置和关联热点.
 	const snapshot = `{"radios":[{"id":"radio0","band":"2g"}],"networks":[],"details":{"radio0":{"channel":"auto","htmode":"HE20","txpower":"17"}},"before":"d2lmaQ=="}`
 	c.run = func(cmd *exec.Cmd) error {

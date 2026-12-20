@@ -122,7 +122,7 @@ function set(id, key, value) {
 }
 `
 
-const wifiWriteCode = wifiWritePrelude + wifiEditSnapshotCode + `
+const wifiWriteCode = wifiWritePrelude + wifiEditSnapshotCode + wifiWriteGuardCode + `
 let preview = null;
 function reportPlan() {
     preview.planned = editSnapshot(preview.current);
@@ -155,6 +155,15 @@ if (!req.add) {
     if (length(group) !== (item.secondary ? 2 : 1) ||
         (item.secondary && group[1].device !== item.secondary)) done("conflict");
 }
+let off = req.add ? item.disabled : (req.power ? !req.power.enabled : inactive(ap));
+let wanted = req.radios || map(group, s => s.device);
+if (req.add) {
+    wanted = [item.radio];
+    if (item.secondary) push(wanted, item.secondary);
+}
+// 预检先于网段和防火墙变更. 二次提交时由 expect 核对同一份无线文件.
+if (!req.expect)
+    guardWiFi(req.guarded, ap, req.delete || off ? [] : filter(wanted, dev => devices[dev]?.disabled));
 let owner = ap ? policy(network(ap)) : null;
 let current = owner ? network(ap) : "", target = req.target;
 if ((req.toggle || req.bands) && current && referenced(cfg, current, group)) done("conflict");

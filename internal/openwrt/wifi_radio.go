@@ -69,11 +69,18 @@ func (c *Client) SetWiFiRadio(ctx context.Context, v WiFiRadioInput) error {
 }
 
 // 与热点增删改共用写锁. 提交前重新获取能力和配置, 写入脚本还会逐字节比对这份快照.
-func (c *Client) checkRadio(ctx context.Context, v WiFiRadioInput) (string, error) {
-	var snapshot wifiSnapshot
-	if err := c.runUCIScript(ctx, wifiRadioCheckCode, v.ID, &snapshot); err != nil {
+func (c *Client) checkRadio(ctx context.Context, change wifiChange) (string, error) {
+	var snapshot struct {
+		wifiSnapshot
+		Recover []string `json:"recover"`
+	}
+	if err := c.runUCIScript(ctx, wifiRadioCheckCode, change, &snapshot); err != nil {
 		return "", err
 	}
+	if len(snapshot.Recover) > 0 {
+		return "", c.recoverBeforeWiFiWrite(ctx, change.Guarded, snapshot.Recover)
+	}
+	v := *change.Radio
 	for _, radio := range snapshot.config().Radios {
 		if radio.ID != v.ID || radio.Settings == nil {
 			continue
