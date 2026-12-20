@@ -21,7 +21,7 @@ type checkpointSource struct {
 
 func (s *checkpointSource) CommitTraffic(_ context.Context, day, mac string, baseline openwrt.Traffic) error {
 	s.commits++
-	if day != "2024-03-01" || mac != macA || baseline != s.rows[""][mac] {
+	if day != cycleStart(s.now).Format(time.DateOnly) || mac != macA || baseline != s.rows[""][mac] {
 		return errors.New("wrong checkpoint")
 	}
 	if s.fail {
@@ -102,7 +102,7 @@ func TestResetCheckpointFailurePreservesArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	counts := store.TrafficCounts{Upload: 123, Download: 456}
-	if err := db.ArchiveTrafficDay(ctx, "2024-01-02", "saved", start.AddDate(0, 0, 1), map[string]store.TrafficCounts{macA: counts}); err != nil {
+	if err := db.ArchiveTrafficDay(ctx, "2024-01-02", "saved", map[string]store.TrafficCounts{macA: counts}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.Report(ctx, s, macA); err != nil || s.commits != 0 {
@@ -123,9 +123,8 @@ func TestResetCheckpointFailurePreservesArchive(t *testing.T) {
 func TestResetCheckpointPendingRetry(t *testing.T) {
 	ctx := t.Context()
 	db := openArchive(t, filepath.Join(t.TempDir(), "data", "traffic.db"))
-	start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
 	counts := store.TrafficCounts{Download: 500}
-	if err := db.ArchiveTrafficDay(ctx, "2024-01-01", "saved", start, map[string]store.TrafficCounts{macA: counts, macB: counts}); err != nil {
+	if err := db.ArchiveTrafficDay(ctx, "2024-01-01", "saved", map[string]store.TrafficCounts{macA: counts, macB: counts}); err != nil {
 		t.Fatal(err)
 	}
 	h := &History{Resets: db}
@@ -136,7 +135,7 @@ func TestResetCheckpointPendingRetry(t *testing.T) {
 		t.Fatal(pending, err, s.commits)
 	}
 	old, err := db.TrafficReset(ctx, macA)
-	if err != nil || !old.Pending {
+	if err != nil || !old.Pending || old.Day != "2024-03-01" {
 		t.Fatal(old, err)
 	}
 	s.rows[""] = map[string]openwrt.Traffic{macA: {Upload: 10, Download: 20}}
@@ -150,11 +149,13 @@ func TestResetCheckpointPendingRetry(t *testing.T) {
 	if a, err := db.TrafficArchive(ctx); err != nil || a.Totals[macA] != counts || a.Totals[macB] != counts {
 		t.Fatal("lost totals before confirmation", a, err)
 	}
+	// 跨周期恢复后, 以第一份落盘成功的样本所在的文件日期为准.
+	s.now = s.now.Add(time.Second)
 	s.fail = false
 	if r, err := h.Report(ctx, s, macA); err != nil || r.Totals[0] != (openwrt.Traffic{}) || s.commits != 2 {
 		t.Fatal(r, err, s.commits)
 	}
-	if got, err := db.TrafficReset(ctx, macA); err != nil || got.Pending || got.Upload != 10 || got.Download != 20 {
+	if got, err := db.TrafficReset(ctx, macA); err != nil || got.Pending || got.Day != "2024-03-02" || got.Upload != 10 || got.Download != 20 {
 		t.Fatal(got, err)
 	}
 	if a, err := db.TrafficArchive(ctx); err != nil || len(a.Totals) != 1 || a.Totals[macB] != counts {

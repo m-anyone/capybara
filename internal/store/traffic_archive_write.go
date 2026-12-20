@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -11,10 +10,9 @@ import (
 
 var ErrTrafficArchiveConflict = errors.New("traffic archive fingerprint changed")
 
-// ArchiveTrafficDay 将一天内所有设备的增量与日期指纹一次提交. day 是路由器上的
-// 文件日期, start 是 nlbwmon 本周期起点 (UTC 零点). 事务成功后调用方可清理对应文件.
-func (s *Store) ArchiveTrafficDay(ctx context.Context, day, fingerprint string, start time.Time, rows map[string]TrafficCounts) error {
-	if _, err := time.Parse(time.DateOnly, day); err != nil || fingerprint == "" || start.IsZero() || !start.Equal(start.Truncate(24*time.Hour)) {
+// ArchiveTrafficDay 按路由器上的文件日期一次提交所有设备的增量与指纹. 事务成功后调用方可清理对应文件.
+func (s *Store) ArchiveTrafficDay(ctx context.Context, day, fingerprint string, rows map[string]TrafficCounts) error {
+	if _, err := time.Parse(time.DateOnly, day); err != nil || fingerprint == "" {
 		return errTrafficArchive
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -36,28 +34,24 @@ func (s *Store) ArchiveTrafficDay(ctx context.Context, day, fingerprint string, 
 		return err
 	}
 	for mac, counts := range rows {
-		if err := addTraffic(ctx, tx, mac, day, start.Unix(), counts); err != nil {
+		if err := addTraffic(ctx, tx, mac, day, counts); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
 
-func addTraffic(ctx context.Context, tx *sql.Tx, mac, day string, start int64, counts TrafficCounts) error {
+func addTraffic(ctx context.Context, tx *sql.Tx, mac, day string, counts TrafficCounts) error {
 	// 在写锁内读取最新基准. 重置之前的周期跳过, 重置当日按方向分别扣除基准.
 	reset, err := trafficReset(ctx, tx, mac)
 	if err != nil {
 		return err
 	}
 	// 以重置时的本地文件名为准, 防止后续调整时区将基准错扣到相邻日期.
-	order := cmp.Compare(day, reset.Day)
-	if reset.Day == "" {
-		order = cmp.Compare(start/86400, reset.At/86400)
-	}
-	if reset.Pending || order < 0 {
+	if reset.Pending || day < reset.Day {
 		return nil
 	}
-	if order == 0 {
+	if day == reset.Day {
 		counts.Upload -= min(reset.Upload, counts.Upload)
 		counts.Download -= min(reset.Download, counts.Download)
 	}

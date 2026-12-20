@@ -14,6 +14,7 @@ const trafficResetSchema = `
 CREATE TABLE traffic_resets (
   mac TEXT PRIMARY KEY CHECK (length(mac) = 17 AND mac = lower(mac)),
   reset_at INTEGER NOT NULL CHECK (reset_at > 0),
+  reset_day TEXT NOT NULL CHECK (length(reset_day) = 10),
   upload BLOB NOT NULL CHECK (length(upload) = 8),
   download BLOB NOT NULL CHECK (length(download) = 8),
   pending INTEGER NOT NULL CHECK (pending IN (0, 1))
@@ -23,7 +24,7 @@ PRAGMA user_version = 7;
 
 type TrafficReset struct {
 	At       int64  // 路由器确认重置时的 Unix 秒数. 零值表示使用完整统计周期.
-	Day      string // 重置周期在 nlbwmon 中的文件日期. 旧记录为空, 使用 At 推算周期.
+	Day      string // 重置周期在 nlbwmon 中的本地文件日期.
 	Upload   uint64
 	Download uint64
 	Pending  bool // 实时计数恢复时再建立基准.
@@ -34,9 +35,6 @@ var errTrafficReset = errors.New("invalid device traffic reset")
 func (r TrafficReset) valid() bool {
 	if r.At <= 0 {
 		return false
-	}
-	if r.Day == "" {
-		return true
 	}
 	_, err := time.Parse(time.DateOnly, r.Day)
 	return err == nil

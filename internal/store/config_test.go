@@ -59,10 +59,10 @@ func TestConfigMigration(t *testing.T) {
 	}
 	// 两台路由器拥有同一个 MAC 的不同统计基准, JSON 迁移后各自沿用本机值.
 	const mac = "02:11:22:33:44:01"
-	if err := source.SetTrafficReset(ctx, mac, TrafficReset{At: now.Unix(), Upload: 10}); err != nil {
+	if err := source.SetTrafficReset(ctx, mac, TrafficReset{At: now.Unix(), Day: now.Format(time.DateOnly), Upload: 10}); err != nil {
 		t.Fatal(err)
 	}
-	local := TrafficReset{At: now.Unix() - 3600, Download: 100}
+	local := TrafficReset{At: now.Unix() - 3600, Day: now.Add(-time.Hour).Format(time.DateOnly), Download: 100}
 	if err := target.SetTrafficReset(ctx, mac, local); err != nil {
 		t.Fatal(err)
 	}

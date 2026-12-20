@@ -49,11 +49,9 @@ func resetAge(start time.Time, reset store.TrafficReset) int {
 	if reset.At == 0 {
 		return math.MaxInt
 	}
-	// 重置时记录的原始文件日期在切换时区后仍有效. 旧版重置记录沿用 UTC 周期.
-	if date, err := time.Parse(time.DateOnly, reset.Day); err == nil {
-		return ageOf(start, date)
-	}
-	return int((start.Unix() - reset.At/86400*86400) / 86400)
+	// 重置时的文件日期由存储层校验, 切换时区后仍按原始日期统计.
+	date, _ := time.Parse(time.DateOnly, reset.Day)
+	return ageOf(start, date)
 }
 
 func ageOf(start, date time.Time) int {

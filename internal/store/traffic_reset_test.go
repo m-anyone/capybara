@@ -1,47 +1,21 @@
 package store
 
 import (
-	"database/sql"
 	"maps"
 	"math"
 	"path/filepath"
 	"testing"
 )
 
-func TestTrafficResetMigration(t *testing.T) {
+func TestTrafficResetPersistence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data", "capybara.db")
 	const mac = "02:ab:cd:ef:12:34"
 	const other = "aa:bb:cc:dd:ee:ff"
-	if err := prepareFile(path); err != nil {
-		t.Fatal(err)
-	}
-	t.Run("version6", func(t *testing.T) {
-		raw, err := sql.Open("sqlite", path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer raw.Close()
-		if _, err := raw.Exec(schema + rebootSchema + powerSchema + deviceNotesSchema + migrateCronSchema + portSchema); err != nil {
-			t.Fatal(err)
-		}
-		old := &Store{db: raw}
-		if err := old.SetDeviceNote(t.Context(), mac, "", "手机"); err != nil {
-			t.Fatal(err)
-		}
-		if err := old.SetPort(t.Context(), 9000); err != nil {
-			t.Fatal(err)
-		}
-	})
-
-	first := TrafficReset{At: 1760000000, Pending: true}
+	first := TrafficReset{At: 1760000000, Day: "2025-10-09", Pending: true}
 	next := TrafficReset{At: 1760000100, Day: "2025-10-09", Upload: math.MaxUint64, Download: 1 << 63}
-	t.Run("upgrade", func(t *testing.T) {
+	t.Run("write", func(t *testing.T) {
 		ctx := t.Context()
 		db := openStore(t, path)
-		checkMigrationVersion(t, db.db, 9)
-		if cfg := snapshot(t, db); cfg.Port != 9000 || len(cfg.DeviceNotes) != 1 || cfg.DeviceNotes[0] != (DeviceNote{mac, "手机"}) {
-			t.Fatalf("existing configuration changed: %+v", cfg)
-		}
 		if got, err := db.TrafficReset(ctx, mac); err != nil || got != (TrafficReset{}) {
 			t.Fatalf("missing reset: %+v, %v", got, err)
 		}
@@ -75,7 +49,7 @@ func TestTrafficResetCompareAndSwap(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data", "capybara.db")
 	db, other := openStore(t, path), openStore(t, path)
 	const mac = "02:ab:cd:ef:12:34"
-	pending := TrafficReset{At: 1760000000, Pending: true}
+	pending := TrafficReset{At: 1760000000, Day: "2025-10-09", Pending: true}
 	sample := TrafficReset{At: pending.At, Day: "2025-10-09", Upload: math.MaxUint64, Download: 1 << 63}
 	if err := db.SetTrafficReset(ctx, mac, pending); err != nil {
 		t.Fatal(err)
@@ -122,7 +96,7 @@ func TestTrafficResetValidation(t *testing.T) {
 	ctx := t.Context()
 	db := openStore(t, filepath.Join(t.TempDir(), "data", "capybara.db"))
 	const mac = "00:ab:cd:ef:12:34"
-	first := TrafficReset{At: 1}
+	first := TrafficReset{At: 1, Day: "1970-01-01"}
 	if err := db.SetTrafficReset(ctx, mac, first); err != nil {
 		t.Fatal(err)
 	}
@@ -138,11 +112,11 @@ func TestTrafficResetValidation(t *testing.T) {
 		}
 	}
 	for _, at := range []int64{0, -1} {
-		if err := db.SetTrafficReset(ctx, mac, TrafficReset{At: at}); err == nil {
+		if err := db.SetTrafficReset(ctx, mac, TrafficReset{At: at, Day: first.Day}); err == nil {
 			t.Errorf("accepted invalid time %d", at)
 		}
 	}
-	for _, day := range []string{"2025-10-9", "2025-02-29", "2025-10-09T00:00:00Z"} {
+	for _, day := range []string{"", "2025-10-9", "2025-02-29", "2025-10-09T00:00:00Z"} {
 		invalid := TrafficReset{At: first.At, Day: day}
 		if err := db.SetTrafficReset(ctx, mac, invalid); err == nil {
 			t.Errorf("accepted invalid day %q", day)
@@ -156,6 +130,9 @@ func TestTrafficResetValidation(t *testing.T) {
 	}
 	if rows, err := db.TrafficResets(ctx); err != nil || len(rows) != 1 || rows[mac] != first {
 		t.Fatalf("unexpected changes: %+v, %v", rows, err)
+	}
+	if _, err := db.db.Exec("UPDATE traffic_resets SET reset_day=''"); err == nil {
+		t.Fatal("database accepted an empty reset day")
 	}
 	if _, err := db.db.Exec("UPDATE traffic_resets SET reset_day='2025-02-29'"); err != nil {
 		t.Fatal(err)

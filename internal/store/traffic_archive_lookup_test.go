@@ -25,18 +25,18 @@ func TestTrafficArchiveLookup(t *testing.T) {
 	}
 	check("", 0)
 	// 累计写入失败时, 另一个进程看到的指纹和计数都应保持原样.
-	if err := writer.ArchiveTrafficDay(ctx, day, "first", start, map[string]TrafficCounts{"bad": {Upload: 1}}); err == nil {
+	if err := writer.ArchiveTrafficDay(ctx, day, "first", map[string]TrafficCounts{"bad": {Upload: 1}}); err == nil {
 		t.Fatal("accepted invalid MAC")
 	}
 	check("", 0)
 	for range 2 {
-		if err := writer.ArchiveTrafficDay(ctx, day, "first", start, nil); err != nil {
+		if err := writer.ArchiveTrafficDay(ctx, day, "first", nil); err != nil {
 			t.Fatal(err)
 		}
 		check("first", 1)
 	}
 	next := start.AddDate(0, 0, 1)
-	if err := writer.ArchiveTrafficDay(ctx, next.Format(time.DateOnly), "second", next, nil); err != nil {
+	if err := writer.ArchiveTrafficDay(ctx, next.Format(time.DateOnly), "second", nil); err != nil {
 		t.Fatal(err)
 	}
 	check("first", 2)
@@ -50,7 +50,7 @@ func TestTrafficArchiveLookup(t *testing.T) {
 	if _, err := reader.TrafficArchiveFingerprint(ctx, day); !errors.Is(err, errTrafficArchive) {
 		t.Fatal("empty fingerprint", err)
 	}
-	if err := writer.ArchiveTrafficDay(ctx, day, "first", start, nil); !errors.Is(err, errTrafficArchive) {
+	if err := writer.ArchiveTrafficDay(ctx, day, "first", nil); !errors.Is(err, errTrafficArchive) {
 		t.Fatal("damaged archive", err)
 	}
 }
@@ -67,7 +67,7 @@ func BenchmarkTrafficArchiveLookup(b *testing.B) {
 	for i := range 1000 {
 		rows[fmt.Sprintf("02:00:00:00:%02x:%02x", i>>8, i&255)] = TrafficCounts{Upload: 1}
 	}
-	if err := db.ArchiveTrafficDay(b.Context(), day, "file", start, rows); err != nil {
+	if err := db.ArchiveTrafficDay(b.Context(), day, "file", rows); err != nil {
 		b.Fatal(err)
 	}
 	b.Run("full", func(b *testing.B) {

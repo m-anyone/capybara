@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"time"
 
 	"capybara/internal/openwrt"
 	"capybara/internal/store"
@@ -27,7 +26,7 @@ type archiveSource interface {
 
 type archiveStore interface {
 	TrafficArchiveFingerprint(context.Context, string) (string, error)
-	ArchiveTrafficDay(context.Context, string, string, time.Time, map[string]store.TrafficCounts) error
+	ArchiveTrafficDay(context.Context, string, string, map[string]store.TrafficCounts) error
 }
 
 // Compact 每天由独立进程执行. 当前周期和之前 29 个周期仍由 nlbwmon 负责.
@@ -70,8 +69,7 @@ func Compact(ctx context.Context, src archiveSource, db archiveStore, syncDB fun
 		if err != nil {
 			return count, ErrArchiveWrite
 		}
-		at := start.UTC().AddDate(0, 0, -day.age)
-		err = compactDay(ctx, src, db, syncDB, day.name, at, saved)
+		err = compactDay(ctx, src, db, syncDB, day.name, saved)
 		if err == nil {
 			count++
 		} else if errors.Is(err, ErrArchiveWrite) {
@@ -83,7 +81,7 @@ func Compact(ctx context.Context, src archiveSource, db archiveStore, syncDB fun
 	return count, first
 }
 
-func compactDay(ctx context.Context, src archiveSource, db archiveStore, syncDB func() error, day string, at time.Time, saved string) error {
+func compactDay(ctx context.Context, src archiveSource, db archiveStore, syncDB func() error, day, saved string) error {
 	fingerprint, err := src.TrafficFingerprint(ctx, day)
 	if err != nil || fingerprint == "" || (saved != "" && fingerprint != saved) {
 		return ErrArchiveRead
@@ -101,7 +99,7 @@ func compactDay(ctx context.Context, src archiveSource, db archiveStore, syncDB 
 		for mac, row := range rows {
 			counts[mac] = store.TrafficCounts(row)
 		}
-		if err := db.ArchiveTrafficDay(ctx, day, fingerprint, at, counts); err != nil {
+		if err := db.ArchiveTrafficDay(ctx, day, fingerprint, counts); err != nil {
 			return ErrArchiveWrite
 		}
 	}

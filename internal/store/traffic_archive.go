@@ -10,7 +10,6 @@ import (
 
 // 每台设备只保留一对累计值. 每个已提交日期保留一条文件指纹, 支持断电重试和日期空洞.
 const trafficArchiveSchema = `
-ALTER TABLE traffic_resets ADD COLUMN reset_day TEXT NOT NULL DEFAULT '' CHECK (length(reset_day) IN (0, 10));
 CREATE TABLE traffic_totals (
   mac TEXT PRIMARY KEY CHECK (length(mac) = 17 AND mac = lower(mac)),
   upload BLOB NOT NULL CHECK (length(upload) = 8),
