@@ -2,12 +2,11 @@ package openwrt
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +20,7 @@ func TestValidHostname(t *testing.T) {
 	}
 	c := testClient(t)
 	for _, name := range []string{"", "-", "-abc", "abc-", "a.b", "a_b", "路由器", "a\n", " a", "a ", "a\x00b", "$(id)", strings.Repeat("a", 64)} {
-		if ValidHostname(name) || !errors.Is(c.SetHostname(t.Context(), name), ErrInvalidHostname) {
+		if ValidHostname(name) || !errors.Is(c.SetHostname(t.Context(), HostnameState{Hostname: "old"}, name), ErrInvalidHostname) {
 			t.Errorf("accepted %q", name)
 		}
 	}
@@ -44,73 +43,73 @@ func checkHostname(t *testing.T, path, want string) {
 	}
 }
 
-func TestSetHostname(t *testing.T) {
-	for _, tc := range []struct {
-		name, previous, want string
-		fail                 bool
-	}{
-		{"apply", "OpenWrt", "Flint-2", false},
-		{"already live", "Flint-2", "Flint-2", false},
-		{"rollback", "old-device", "old-device", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c := testClient(t)
-			path := hostnameFile(t, tc.previous)
-			calls := 0
-			c.run = func(cmd *exec.Cmd) error {
-				calls++
-				checkHostname(t, path, "Flint-2")
-				if cmd.Path != "/usr/bin/ucode" || !slices.Equal(cmd.Args, []string{cmd.Path, "-e", hostnameCode}) {
-					t.Fatal("unexpected ucode command")
-				}
-				input, err := io.ReadAll(cmd.Stdin)
-				if err != nil || string(input) != "Flint-2" {
-					t.Fatal("expected hostname on stdin")
-				}
-				if tc.fail {
-					return errors.New("commit failed")
-				}
-				return nil
-			}
-			err := c.setHostname(t.Context(), "Flint-2", path)
-			if calls != 1 || (tc.fail && err != errUnavailable) || (!tc.fail && err != nil) {
-				t.Fatalf("set hostname: %v, calls: %d", err, calls)
-			}
-			checkHostname(t, path, tc.want)
-		})
+func TestHostnameState(t *testing.T) {
+	for _, value := range []HostnameState{{"old.name", ""}, {"OpenWrt", "router.test"}, {"dev", "设备"}} {
+		if !value.Valid() {
+			t.Fatalf("valid existing hostname: %+v", value)
+		}
+	}
+	for _, value := range []HostnameState{{}, {"a\n", ""}, {"a", "a\x00b"}, {strings.Repeat("a", 65), ""}, {"a", strings.Repeat("a", 254)}} {
+		if value.Valid() {
+			t.Fatalf("accepted invalid snapshot: %+v", value)
+		}
+	}
+}
+
+func TestHostnameRead(t *testing.T) {
+	c := testClient(t)
+	for _, raw := range []string{"null", "{}", `{"hostname":"example","pending":false}`, `{"hostname":"a","configured":""}`, `{"hostname":"","configured":"","pending":false}`} {
+		c.run = func(cmd *exec.Cmd) error {
+			_, err := cmd.Stdout.Write([]byte(raw))
+			return err
+		}
+		if _, err := c.Hostname(t.Context()); err == nil {
+			t.Fatalf("accepted incomplete response %s", raw)
+		}
+	}
+	c.run = func(cmd *exec.Cmd) error {
+		if cmd.Path != "/usr/bin/ucode" || cmd.Args[2] != hostnameReadCode || cmd.Stdin != nil {
+			t.Fatal("unexpected command")
+		}
+		_, err := cmd.Stdout.Write([]byte(`{"hostname":"live","configured":"saved","pending":true}`))
+		return err
+	}
+	want := HostnameState{"live", "saved"}
+	if got, err := c.Hostname(t.Context()); err != nil || got != want {
+		t.Fatalf("read: %+v %v", got, err)
+	}
+	if err := c.SetHostname(t.Context(), want, "new"); !errors.Is(err, ErrHostnamePending) {
+		t.Fatalf("pending changes: %v", err)
 	}
 }
 
 func TestHostnameWriteSerialization(t *testing.T) {
-	path := hostnameFile(t, "original")
 	first, second := testClient(t), testClient(t)
 	started, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	first.run = func(*exec.Cmd) error {
-		close(started)
-		<-release
-		return errors.New("commit failed")
+	before := HostnameState{"original", "original"}
+	first.run = func(cmd *exec.Cmd) error {
+		if cmd.Args[2] == hostnameWriteCode {
+			close(started)
+			<-release
+			return context.DeadlineExceeded
+		}
+		return json.NewEncoder(cmd.Stdout).Encode(map[string]any{"hostname": "original", "configured": "original", "pending": false})
 	}
-	go func() { done <- first.setHostname(t.Context(), "first", path) }()
+	go func() { done <- first.SetHostname(t.Context(), before, "first") }()
 	select {
 	case <-started:
 	case err := <-done:
 		t.Fatalf("first write failed early: %v", err)
 	}
-	// 等待中的写入取消时, 第一次写入仍独占回滚所需的旧值.
+	// 等待中的读写取消时, 第一次写入仍独占核对所需的锁.
+	second.run = func(*exec.Cmd) error { t.Fatal("interleaved hostname command"); return nil }
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	err := second.setHostname(ctx, "second", path)
+	err := second.SetHostname(ctx, before, "second")
+	_, readErr := second.Hostname(ctx)
 	close(release)
 	firstErr := <-done
-	if !errors.Is(err, context.DeadlineExceeded) || firstErr != errUnavailable {
-		t.Fatalf("concurrent writes: %v, %v", firstErr, err)
-	}
-	checkHostname(t, path, "original")
-}
-
-func TestHostnameReadFailure(t *testing.T) {
-	c := testClient(t)
-	if err := c.setHostname(t.Context(), "test", filepath.Join(t.TempDir(), "missing")); err != errUnavailable {
-		t.Fatalf("missing hostname: %v", err)
+	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(readErr, context.DeadlineExceeded) || firstErr != errUnavailable {
+		t.Fatalf("concurrent access: %v, %v, %v", firstErr, err, readErr)
 	}
 }

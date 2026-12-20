@@ -25,7 +25,8 @@ type router interface {
 	Authenticate(context.Context, string) ([32]byte, error)
 	AccountVersion() ([32]byte, error)
 	Status(context.Context) (openwrt.System, error)
-	SetHostname(context.Context, string) error
+	Hostname(context.Context) (openwrt.HostnameState, error)
+	SetHostname(context.Context, openwrt.HostnameState, string) error
 	Reboot(context.Context) error
 	RebootPlan(context.Context) (store.RebootPlan, error)
 	SetRebootPlan(context.Context, store.RebootPlan) error

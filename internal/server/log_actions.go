@@ -8,7 +8,8 @@ import (
 // 仅使用固定动作名. 请求路径、查询串、正文和 Cookie 都留在业务处理函数内.
 var operations = map[string]string{
 	"GET ": "system.status", "POST ": "auth.login", "DELETE ": "auth.logout",
-	"PUT /hostname": "system.hostname", "GET /timezone": "system.zones", "PUT /timezone": "system.timezone",
+	"GET /hostname": "system.hostname_read", "PUT /hostname": "system.hostname",
+	"GET /timezone": "system.zones", "PUT /timezone": "system.timezone",
 	"POST /reboot": "reboot.manual", "GET /reboot-plan": "reboot.read", "PUT /reboot-plan": "reboot.save", "GET /power-history": "reboot.history",
 	"GET /hosts": "hosts.list", "PUT /hosts": "hosts.save", "GET /devices": "devices.list", "PUT /devices": "devices.note",
 	"GET /device-limits": "devices.limits", "PUT /device-limits": "devices.limit", "GET /device-traffic": "traffic.read",
@@ -49,6 +50,9 @@ func failureReason(action string, status int) string {
 	case 405:
 		return "method"
 	case 409:
+		if action == "system.hostname" {
+			return "hostname_unconfirmed"
+		}
 		if action == "system.timezone" {
 			return "timezone_pending"
 		}

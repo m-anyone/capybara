@@ -17,7 +17,7 @@ func (r *fakeRouter) ReplaceImportHostname(ctx context.Context, expected, next s
 	if status.Hostname != expected {
 		return openwrt.ErrImportConflict
 	}
-	return r.SetHostname(ctx, next)
+	return r.SetHostname(ctx, openwrt.HostnameState{Hostname: expected, Configured: expected}, next)
 }
 
 func (r *fakeRouter) ReplaceImportTimezone(ctx context.Context, expected, next string, rollback bool) error {
