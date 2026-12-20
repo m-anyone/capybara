@@ -114,6 +114,8 @@ test("关闭正在请求的自动刷新时清除刷新指示, 丢弃迟到的结
   assert.deepEqual(changes, []);
 });
 
+const original = { hostname: "OpenWrt", configured: "OpenWrt" };
+
 test("保存设备名时跳过轮询, 保存前发出的响应保持失效", async t => {
   const { service, api, state, changes } = setup(t);
   const poll = Promise.withResolvers<Response>();
@@ -121,7 +123,7 @@ test("保存设备名时跳过轮询, 保存前发出的响应保持失效", asy
   api.mock.mockImplementationOnce(() => poll.promise);
   api.mock.mockImplementationOnce(() => write.promise, 1);
   t.mock.timers.tick(5_000);
-  const pending = service.rename("router-a");
+  const pending = service.rename("router-a", original);
   t.mock.timers.tick(5_000);
   assert.equal(api.mock.callCount(), 2);
   assert.equal(state.refreshing, false);
@@ -138,10 +140,10 @@ test("保存设备名时跳过轮询, 保存前发出的响应保持失效", asy
 test("保存失败将原因交给弹窗, 会话过期则返回登录页", async t => {
   const { service, api, state, changes } = setup(t);
   api.mock.mockImplementationOnce(() => new Response(null, { status: 503 }));
-  await assert.rejects(service.rename("router-a"), /保存失败/);
+  await assert.rejects(service.rename("router-a", original), /保存失败/);
   assert.equal(state.error, "");
   api.mock.mockImplementationOnce(() => new Response(null, { status: 401 }));
-  await service.rename("router-a");
+  await service.rename("router-a", original);
   assert.deepEqual(changes, [null]);
 });
 

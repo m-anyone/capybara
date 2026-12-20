@@ -18,6 +18,7 @@ export const session = {
 
 // 覆盖窄屏上容易撑开布局的长文本, 双频网络和多地址设备.
 const responses = {
+  hostname: { hostname: session.system.hostname, configured: session.system.hostname },
   "reboot-plan": { routerTime, time: "04:00", enabled: true, days: [1, 3, 5] },
   "power-history": { history: [{ started: routerTime, stopped: null, current: true }] },
   hosts: { revision: "a".repeat(32), hosts: [

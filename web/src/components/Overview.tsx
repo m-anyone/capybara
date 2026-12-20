@@ -47,7 +47,7 @@ export default function Overview({ session, onChange }: Props) {
           {navigation.page === "speed" && <SpeedPage hostname={session.system.hostname} onChange={onChange} />}
           {navigation.page === "logs" && <LogsPage logs={logs} onChange={onChange} />}
           {navigation.page === "system" && (
-            <SystemPage hostname={session.system.hostname} onRename={status.rename} onChange={onChange} />
+            <SystemPage session={session} onRename={status.rename} onChange={onChange} />
           )}
           {navigation.page === "settings" && <SettingsPage onChange={onChange} />}
           {navigation.page === "reboot-plan" && <RebootPage onChange={onChange} />}

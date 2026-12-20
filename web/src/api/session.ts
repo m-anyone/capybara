@@ -1,4 +1,5 @@
 import type { HostList } from "./hosts";
+import type { HostnameUpdate } from "./hostname";
 import type { DeviceLimit } from "./limits";
 import type { RebootPlan } from "./reboot";
 import type { UpdateCommand } from "./update";
@@ -34,7 +35,7 @@ export interface Session {
   };
 }
 
-type Action = "session" | "hostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
+type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
   | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup" | "trafficReset"
   | "config" | "importConfig" | "wifi" | "wifiRadio" | "limits" | "logs" | "settings" | "update";
 type Endpoint = "/api/session" | "/api/session/hostname" | "/api/session/reboot-plan"
@@ -90,7 +91,14 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     429: "登录尝试过于频繁, 请稍后再试",
     503: "暂时无法连接 OpenWrt, 请稍后重试",
   },
-  hostname: { 400: "名称格式无效", 503: "保存失败, 请稍后重试" },
+  hostname: { 0: "设备名响应异常, 请重新加载", 503: "设备名加载失败, 请稍后重试" },
+  saveHostname: {
+    400: "名称格式无效",
+    409: "设备名保存结果待确认, 请重试",
+    412: "设备名已发生变化, 请重新加载后核对",
+    423: "OpenWrt 有待应用的系统配置, 请处理后重试",
+    503: "设备名保存失败, 请稍后重试",
+  },
   reboot: {
     400: "重启计划无效",
     409: "重启计划有冲突, 请检查 /etc/crontabs/root 中的卡皮巴拉任务",
@@ -211,7 +219,7 @@ export function responseError(response: Response, action: Action = "session", st
 export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
-  body?: { password: string } | { hostname: string } | RebootPlan | { zone: string } | HostList
+  body?: { password: string } | HostnameUpdate | RebootPlan | { zone: string } | HostList
     | { mac: string; note?: string } | DeviceLimit | Blob | WiFiBody | { debug: boolean } | { port: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {
@@ -262,14 +270,6 @@ export function validHostname(name: string): boolean {
   // 校验完整的单个主机名标签, 包括首尾空格和换行.
   return name.length >= 1 && name.length <= 63 && !/[^A-Za-z0-9-]/.test(name)
     && !name.startsWith("-") && !name.endsWith("-");
-}
-
-export async function setHostname(hostname: string): Promise<Session | null> {
-  if (!validHostname(hostname)) throw new SessionError(400, "hostname");
-  const response = await request("/api/session/hostname", "PUT", { hostname });
-  if (response.status === 401) return null;
-  if (!response.ok) throw responseError(response, "hostname");
-  return read(response);
 }
 
 export function message(error: unknown) {

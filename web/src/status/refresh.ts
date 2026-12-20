@@ -1,7 +1,8 @@
-import { currentSession, logout, message, setHostname, type Session } from "../api/session.ts";
+import { setHostname, type HostnameSnapshot } from "../api/hostname.ts";
+import { currentSession, logout, message, type Session } from "../api/session.ts";
 
 const preference = "capybara.status.auto";
-type Action = "poll" | "manual" | "logout" | { hostname: string };
+type Action = "poll" | "manual" | "logout" | { hostname: string; expected: HostnameSnapshot };
 
 export function initialStatus() {
   let auto = true;
@@ -42,7 +43,7 @@ export function createRefresh(
     try {
       let session = null;
       if (action === "logout") await logout();
-      else if (typeof action === "object") session = await setHostname(action.hostname);
+      else if (typeof action === "object") session = await setHostname(action.hostname, action.expected);
       else session = await currentSession(AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
       if (controller.signal.aborted) return;
       if (session) update({ updatedAt: new Date(), error: "" });
@@ -108,6 +109,6 @@ export function createRefresh(
 
   return {
     start, setAuto, setVisible, refresh: () => run("manual"), signOut: () => run("logout"),
-    rename: (hostname: string) => run({ hostname }),
+    rename: (hostname: string, expected: HostnameSnapshot) => run({ hostname, expected }),
   };
 }
