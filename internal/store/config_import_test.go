@@ -16,6 +16,9 @@ func checkConfigImport(t *testing.T, db *Store, want *ConfigImport) {
 	if got, err := db.PendingConfigImportSteps(t.Context()); err != nil || got != mask {
 		t.Fatalf("pending steps: %d, %v, want %d", got, err, mask)
 	}
+	if got, exists, err := db.ConfigImportStatus(t.Context()); err != nil || got != mask || exists != (want != nil) {
+		t.Fatalf("import status: mask=%d exists=%t err=%v", got, exists, err)
+	}
 	if got, err := db.PendingConfigImport(t.Context()); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("pending import: %+v, %v, want %+v", got, err, want)
 	}

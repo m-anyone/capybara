@@ -75,7 +75,7 @@ const importStepSelect = `SELECT pending, CASE WHEN length(digest)=32 THEN diges
 	CASE WHEN length(pending_digest)=32 THEN pending_digest END`
 const importStepFrom = ` FROM config_import FULL JOIN config_import_step USING(id)`
 
-var errConfigImport = errors.New("corrupt configuration import record")
+var ErrConfigImportCorrupt = errors.New("corrupt configuration import record")
 
 func validImportSteps(pending int, digest, pendingDigest []byte) bool {
 	return pending >= 0 && pending <= 0b1111 && len(digest) == sha256.Size &&
@@ -84,19 +84,25 @@ func validImportSteps(pending int, digest, pendingDigest []byte) bool {
 
 // PendingConfigImportSteps 供手动保存时只查恢复位和摘要. 命中待恢复项后再读取并核验完整快照.
 func (s *Store) PendingConfigImportSteps(ctx context.Context) (int, error) {
+	pending, _, err := s.ConfigImportStatus(ctx)
+	return pending, err
+}
+
+// ConfigImportStatus 区分已结束的导入和仍需清理的零进度记录, 仅读取进度与摘要.
+func (s *Store) ConfigImportStatus(ctx context.Context) (steps int, exists bool, err error) {
 	var pending int
 	var digest, pendingDigest []byte
-	err := s.db.QueryRowContext(ctx, importStepSelect+importStepFrom).Scan(&pending, &digest, &pendingDigest)
+	err = s.db.QueryRowContext(ctx, importStepSelect+importStepFrom).Scan(&pending, &digest, &pendingDigest)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
+		return 0, false, nil
 	}
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if !validImportSteps(pending, digest, pendingDigest) {
-		return 0, errConfigImport
+		return 0, false, ErrConfigImportCorrupt
 	}
-	return pending, nil
+	return pending, true, nil
 }
 
 func (s *Store) PendingConfigImport(ctx context.Context) (*ConfigImport, error) {
@@ -114,7 +120,7 @@ func (s *Store) PendingConfigImport(ctx context.Context) (*ConfigImport, error) 
 	}
 	if !validImportSteps(row.Pending, digest, pendingDigest) || !validConfigSnapshot(row.Before) ||
 		!validConfigSnapshot(row.Target) || !bytes.Equal(digest, snapshotDigest(row.Before, row.Target)) {
-		return nil, errConfigImport
+		return nil, ErrConfigImportCorrupt
 	}
 	return &row, nil
 }
