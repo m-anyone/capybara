@@ -44,10 +44,8 @@ func TestImportSnapshotFormat(t *testing.T) {
 			t.Errorf("accepted change %q -> %q", change[0], change[1])
 		}
 	}
-	// 旧版快照即使只有应用字段损坏也应保留现场.
-	legacy := strings.Replace(backupV1, `"maxSessions":64`, `"maxSessions":0`, 1)
-	if _, err := decodeImportSnapshot([]byte(legacy)); err == nil {
-		t.Fatal("accepted malformed legacy snapshot")
+	if _, err := decodeImportSnapshot([]byte(backupV1)); err == nil {
+		t.Fatal("accepted a public backup as a private recovery snapshot")
 	}
 }
 

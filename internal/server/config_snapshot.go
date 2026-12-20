@@ -20,7 +20,7 @@ type importSystem struct {
 	RebootPlan store.RebootPlan `json:"rebootPlan"`
 }
 
-// 旧恢复记录和导入目标只有一个名称. 原值快照额外区分未设置的 UCI 选项和运行名称.
+// 导入目标只有一个名称. 原值快照额外区分未设置的 UCI 选项和运行名称.
 func (s importSystem) hostnameState() openwrt.HostnameState {
 	names := openwrt.HostnameState{Hostname: s.Hostname, Configured: s.Hostname}
 	if s.Configured != nil {
@@ -62,16 +62,9 @@ func decodeImportSnapshot(data []byte) (importSystem, error) {
 		"hosts": (*hostRecords)(&s.Hosts), "rebootPlan": (*backupPlan)(&s.RebootPlan),
 		"configuredHostname": &optionalField{target: &s.Configured},
 	}
-	if json.Unmarshal(data, &fields) != nil {
-		// 旧版恢复记录包含完整备份. 先按原格式校验全部字段, 再提取系统配置.
-		cfg, err := decodeBackup(data)
-		if err != nil {
-			return importSystem{}, err
-		}
-		return cfg.system(), nil
-	}
 	// 原名可能是 LuCI 或 SSH 设置的旧值. 单名称的快照沿用备份文件的校验规则.
-	if !utf8.Valid(data) || s.Format != importSnapshotFormat || !s.hostnameState().Valid() ||
+	if !utf8.Valid(data) || json.Unmarshal(data, &fields) != nil ||
+		s.Format != importSnapshotFormat || !s.hostnameState().Valid() ||
 		(s.Configured == nil && !openwrt.ValidHostname(s.Hostname)) || !validBackupTimezone(s.Timezone) || !s.RebootPlan.Valid() {
 		return importSystem{}, errInvalidBackup
 	}
