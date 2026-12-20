@@ -12,6 +12,11 @@ const changed = { ...original, current: "Asia/Shanghai", routerTime: "2026-12-18
 
 test("同源读取时区可取消, 保存只提交 zone 并使用路由器返回的最新时间", async t => {
   const { signal } = new AbortController();
+  const saveSignal = new AbortController().signal;
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    assert.equal(ms, 60_000);
+    return saveSignal;
+  });
   t.mock.method(globalThis, "fetch", async (path: string, init: RequestInit) => {
     assert.equal(path, "/api/session/timezone");
     assert.equal(init.mode, "same-origin");
@@ -23,7 +28,7 @@ test("同源读取时区可取消, 保存只提交 zone 并使用路由器返回
       return Response.json(original);
     }
     assert.equal(init.method, "PUT");
-    assert.ok(init.signal instanceof AbortSignal);
+    assert.equal(init.signal, saveSignal);
     const headers = new Headers(init.headers);
     assert.equal(headers.get("Content-Type"), "application/json");
     assert.equal(headers.get("X-Capybara-Request"), "1");
@@ -50,8 +55,24 @@ test("响应需要有效的时区名称, 时区列表与带偏移的路由器时
   ]) {
     api.mock.mockImplementation(() => Response.json({ ...original, ...fields }));
     await assert.rejects(loadTimezones(), SessionError);
-    await assert.rejects(setTimezone("UTC"), SessionError);
+    await assert.rejects(setTimezone("UTC"), error => error instanceof SessionError
+      && error.status === 0 && !message(error).includes("已恢复"));
   }
+});
+
+test("时区保存区分恢复待确认和 cron 重启失败后已恢复, 保留日志请求编号", async t => {
+  const id = "1234567890abcdef";
+  const api = t.mock.method(globalThis, "fetch");
+  for (const [status, expected] of [
+    [409, /时区或 cron.*待确认.*自动重试.*系统日志/],
+    [502, /cron 服务重启失败.*已恢复原时区和 cron 服务状态.*重试/],
+  ] as const) {
+    api.mock.mockImplementation(() => new Response("internal detail", { status, headers: { "X-Request-ID": id } }));
+    await assert.rejects(setTimezone("UTC"), error => error instanceof SessionError
+      && error.status === status && expected.test(message(error))
+      && message(error).includes(id) && !message(error).includes("internal detail"));
+  }
+  assert.equal(api.mock.callCount(), 2);
 });
 
 test("时区操作处理会话过期, 无效选项与服务异常", async t => {

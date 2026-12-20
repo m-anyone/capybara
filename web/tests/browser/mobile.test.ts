@@ -129,6 +129,34 @@ test("流量计数保存失败可再次确认, 受理重置后仅重新读取统
   assert.equal(resets, 2);
 });
 
+test("时区保存待确认或已回滚时保留所选时区, 手动重试成功后显示最新设置", async t => {
+  const page = await phone(t, 390, 844);
+  await navigate(page, "系统");
+  await button(page, "编辑系统时区").tap();
+  const dialog = page.getByRole("dialog");
+  const zone = dialog.getByRole("combobox");
+  await zone.fill("Asia/Tokyo");
+  await page.getByRole("option", { name: "Asia/Tokyo" }).tap();
+  const writes: unknown[] = [];
+  await page.route("**/api/session/timezone", route => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    writes.push(route.request().postDataJSON());
+    if (writes.length < 3) return route.fulfill({ status: writes.length === 1 ? 409 : 502 });
+    return route.fulfill({ json: {
+      routerTime: "2026-12-20T10:10:11+09:00", current: "Asia/Tokyo", zones: ["Asia/Shanghai", "Asia/Tokyo"],
+    } });
+  });
+  for (const hint of [/自动重试.*系统日志/, /已恢复原时区和 cron 服务状态/]) {
+    await button(page, "保存").tap();
+    await dialog.getByText(hint).waitFor();
+    assert.equal(await zone.inputValue(), "Asia/Tokyo");
+  }
+  await button(page, "保存").tap();
+  await dialog.waitFor({ state: "hidden" });
+  await page.locator(".system-settings").getByText("Asia/Tokyo", { exact: true }).waitFor();
+  assert.deepEqual(writes, Array(3).fill({ zone: "Asia/Tokyo" }));
+});
+
 test("手机上开关与标签横向并排, 长标签保持单行", async t => {
   const page = await phone(t, 320, 844);
   async function checkSwitches(scope: string) {
