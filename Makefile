@@ -14,7 +14,9 @@ guest := ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgen
 # 平台写在压缩包名中. 切换到程序目录打包, 解压后直接得到 capybara.
 build: web
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=$$VITE_CAPYBARA_VERSION" -o $(bin) .
-	COPYFILE_DISABLE=1 tar -czf $(archive) -C $(dir $(bin)) capybara
+	# OpenWrt 以 root 解压时会恢复归档属主. 同时固定名称和数字 ID, 与 procd 服务账号一致.
+	chmod 0755 $(bin)
+	COPYFILE_DISABLE=1 tar --owner=root:0 --group=root:0 -czf $(archive) -C $(dir $(bin)) capybara
 	test "$$(tar -tzf $(archive))" = capybara
 	CAPYBARA_BUILD_DIR="$(CURDIR)/build" go test ./internal/update -run '^TestBuildPackage$$' -count=1
 

@@ -242,6 +242,17 @@ Go 服务使用 `log/slog` 输出单行 JSON, 通过 procd 接入 OpenWrt 的 lo
 
 "设置" 页显示卡皮巴拉服务进程的用户名和有效 UID, 例如 `root UID 0`. 系统查不到用户名时只显示 UID. 排查在线更新时, 可对照 `ls -ln /usr/bin/capybara` 输出中的文件属主 UID.
 
+手动解压 0.0.1 或 0.0.2 发布包时, OpenWrt 可能保留构建账号的 UID 和 GID `1001:1001`. 默认服务以 root 运行, 在线更新要求程序属主与运行用户一致. 确认 `/usr/bin/capybara` 是对应正式版的原始程序且属主为 1001 后, 用 root 登录 SSH, 执行以下命令修复一次.
+
+```sh
+bin=/usr/bin/capybara
+[ -f "$bin" ] && [ ! -L "$bin" ] &&
+  chown 0:0 "$bin" && chmod 0755 "$bin" &&
+  /etc/init.d/capybara restart
+```
+
+服务重启后会重新获取更新锁并检查恢复记录. 回到 "设置" 页点击 "检查更新", 有新版时即可点击 "下载更新".
+
 ### 版本更新
 
 在 "设置" 页点击 "检查更新", 路由器从 [mebtte/capybara 的最新正式版](https://github.com/mebtte/capybara/releases/latest) 获取版本和发布文件信息. 正式版按三段数字比较版本, 开发版可以手动切换到正式版. 在线安装适用于部署在 `/usr/bin/capybara` 的 Linux ARM64 程序. 需要路由器能通过 HTTPS 访问 GitHub, 并为新版程序和数据库快照留出空间.
@@ -317,7 +328,7 @@ Vite 会在终端显示开发地址, 默认是 [127.0.0.1:5173](http://127.0.0.1
 
 ### 发布版本
 
-在 `mebtte/capybara` 仓库为包含源码和[发布工作流](.github/workflows/release.yml)的提交新建 `x.y.z` 格式的标签, 例如 `1.2.3`. 三段均为十进制数字. GitHub Actions 先审计前端锁文件中的生产和开发依赖. 出现 `critical` 级别的告警或审计失败时, 发布流程会停止. 审计通过后执行 `make test build`, 成功后创建同名 GitHub Release, 自动生成发布说明并附上 `capybara-linux-arm64.tar.gz`. 压缩包名标明平台, 解压后的可执行文件统一为根目录下的 `capybara`. 构建时会核对文件名和解包后的程序内容.
+在 `mebtte/capybara` 仓库为包含源码和[发布工作流](.github/workflows/release.yml)的提交新建 `x.y.z` 格式的标签, 例如 `1.2.3`. 三段均为十进制数字. GitHub Actions 先审计前端锁文件中的生产和开发依赖. 出现 `critical` 级别的告警或审计失败时, 发布流程会停止. 审计通过后执行 `make test build`, 成功后创建同名 GitHub Release, 自动生成发布说明并附上 `capybara-linux-arm64.tar.gz`. 压缩包根目录只包含 `capybara`, 属主和组为 `root:root` (UID 和 GID 均为 0), 权限为 `0755`. 构建时会核对这些属性和解包后的程序内容.
 
 侧边栏展开时, "卡皮巴拉" 下方显示发布标签. 本地执行 Make 命令时使用当前提交上最高的 `x.y.z` 标签, 缺少匹配标签时显示 "开发版".
 

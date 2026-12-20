@@ -1,7 +1,9 @@
 package update
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"io"
 	"os"
@@ -20,6 +22,21 @@ func TestBuildPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer compressed.Close()
+	// 手动解压会沿用归档里的属主和权限. 单独读取包头, 让在线更新器仍从头校验整个包.
+	gz, err := gzip.NewReader(io.NewSectionReader(compressed, 0, maxBinary))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gz.Close()
+	entry, err := tar.NewReader(gz).Next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry.Uid != 0 || entry.Gid != 0 || entry.Uname != "root" || entry.Gname != "root" || entry.Mode != 0755 {
+		t.Fatalf("expected root:root (0:0) 0755, got %s:%s (%d:%d) %#o",
+			entry.Uname, entry.Gname, entry.Uid, entry.Gid, entry.Mode)
+	}
+
 	before, after := sha256.New(), sha256.New()
 	if err := unpack(compressed, writeTo(after)); err != nil {
 		t.Fatal(err)
