@@ -1,7 +1,6 @@
 import type { HostList } from "./hosts";
 import type { HostnameUpdate } from "./hostname";
 import type { DeviceLimitUpdate } from "./limits";
-import type { TrafficSetupExpectation } from "./trafficSetup";
 import type { RebootPlan } from "./reboot";
 import type { UpdateCommand } from "./update";
 import type { WiFiAccess, WiFiInput, WiFiRadioInput, WiFiRef, WiFiUpdate } from "./wifi";
@@ -37,7 +36,7 @@ export interface Session {
 }
 
 type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
-  | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup" | "trafficReset" | "resetChanged"
+  | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
   | "config" | "importConfig" | "recoverConfig" | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered"
   | "limits" | "logs" | "settings" | "update";
 type SystemSettings = {
@@ -48,7 +47,7 @@ type SystemSettings = {
 };
 type Endpoint = "/api/session" | keyof SystemSettings
   | "/api/session/reboot" | "/api/session/power-history"
-  | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup"
+  | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup" | "/api/session/traffic-archive"
   | "/api/session/traffic-reset" | `/api/session/traffic-reset?mac=${string}`
   | "/api/session/config" | "/api/session/wifi" | "/api/session/device-limits"
   | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update";
@@ -187,6 +186,12 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     0: "流量统计设置状态异常, 请稍后重试",
     503: "流量统计设置暂时不可用, 请稍后重试",
   },
+  trafficArchive: {
+    0: "流量归档计划状态异常, 请稍后重试",
+    400: "归档计划版本无效, 请刷新后重试",
+    412: "归档计划已变化, 请核对后重新确认",
+    503: "流量归档计划暂时无法修复, 请稍后重试",
+  },
   resetChanged: { 412: "该设备的流量重置记录已变化, 请重新加载后再次确认" },
   trafficReset: {
     0: "暂时无法确认重置结果, 请重新加载流量统计后核对",
@@ -250,7 +255,7 @@ export async function request(
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | SystemSettings[keyof SystemSettings]
     | { mac: string; revision: string } | { mac: string; note: string; expectedNote: string }
-    | { expected: TrafficSetupExpectation }
+    | { expected: string }
     | DeviceLimitUpdate | Blob | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
   signal?: AbortSignal,
   previewRevision?: string,

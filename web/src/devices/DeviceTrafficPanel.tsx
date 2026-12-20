@@ -5,6 +5,7 @@ import { formatBytes } from "../api/traffic";
 import { loadSetup, setupError, startSetup, type TrafficSetupExpectation } from "../api/trafficSetup";
 import { Icon } from "../components/Icon";
 import { ServiceSetup } from "../components/ServiceSetup";
+import { TrafficArchiveWarning } from "./TrafficArchiveWarning";
 import { TrafficResetDialog } from "./TrafficResetDialog";
 import { TrafficStorageWarning } from "./TrafficStorageWarning";
 import { periods, trafficCaption } from "./trafficPeriods";
@@ -21,7 +22,7 @@ const actions: Record<number, { label: string; expected: TrafficSetupExpectation
 
 export function DeviceTrafficPanel({ device, onChange }: { device: Device; onChange: SessionExpired }) {
   const [confirming, setConfirming] = useState(false);
-  const { rate, data, failure, retry, reportFailure } = useTraffic(device.mac, onChange, confirming);
+  const { rate, data, failure, retry, refresh, reportFailure } = useTraffic(device.mac, onChange, confirming);
   const [setupChanged, setSetupChanged] = useState(false);
   const refreshSetup = useCallback((state: "success" | "changed") => {
     setSetupChanged(state === "changed");
@@ -91,6 +92,7 @@ export function DeviceTrafficPanel({ device, onChange }: { device: Device; onCha
           {reset}
         </div>
       </div>
+      {data.archiveIssue && <TrafficArchiveWarning issue={data.archiveIssue} refresh={refresh} onChange={onChange} />}
       {data.storage && <TrafficStorageWarning {...data.storage} />}
     </div>
   );

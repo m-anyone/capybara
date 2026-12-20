@@ -1,16 +1,12 @@
 import { Button, Spinner, type ButtonProps } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
+import type { ServiceSetupStatus } from "../api/serviceSetup";
 import { message } from "../api/session";
 
-interface SetupState {
-  state: "idle" | "running" | "success" | "failed" | "changed";
-  reason: string;
-  requestId?: string;
-}
-
-interface Props<T extends SetupState> {
+interface Props<T extends ServiceSetupStatus> {
   description: string;
   action: string;
+  progress?: string;
   check: (signal: AbortSignal) => Promise<T | null>;
   start: () => Promise<T | null>;
   explain: (reason: T["reason"], requestId?: string) => string;
@@ -33,7 +29,7 @@ export function ServiceSetupButton({ action, busy, ...props }: SetupButtonProps)
 }
 
 // 打开时可以接续后台任务. 只有点击按钮才会发起系统变更, 轮询仅查询状态.
-export function ServiceSetup<T extends SetupState>({ description, action, check, start, explain, onReady, onChange }: Props<T>) {
+export function ServiceSetup<T extends ServiceSetupStatus>({ description, action, progress, check, start, explain, onReady, onChange }: Props<T>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const sending = useRef(false);
@@ -52,9 +48,9 @@ export function ServiceSetup<T extends SetupState>({ description, action, check,
           return;
         }
         if (!busy) return;
+        setBusy(false);
         if (result.state === "success" || result.state === "changed") return onReady(result.state);
         setError(explain(result.reason, result.requestId) || "任务已中断, 请重试");
-        setBusy(false);
       } catch (cause) {
         if (busy && !controller.signal.aborted) {
           setError(message(cause));
@@ -85,7 +81,7 @@ export function ServiceSetup<T extends SetupState>({ description, action, check,
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-      <p className={error ? "text-danger" : "text-muted"}>{error || (busy ? "正在设置服务, 完成后自动刷新" : description)}</p>
+      <p className={error ? "text-danger" : "text-muted"}>{error || (busy ? progress ?? "正在设置服务, 完成后自动刷新" : description)}</p>
       <ServiceSetupButton size="sm" busy={busy} onPress={submit} action={error ? "重试" : action} />
     </div>
   );

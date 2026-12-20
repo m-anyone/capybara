@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { message, SessionError } from "../api/session";
 import { loadTraffic, trafficRetryDelay, transferRate, type Bytes, type DeviceTraffic } from "../api/traffic";
 import type { SessionExpired } from "./useDeviceList";
@@ -8,6 +8,9 @@ export function useTraffic(mac: string, onChange: SessionExpired, paused: boolea
   const [rate, setRate] = useState<Bytes | null>(null);
   const [failure, setFailure] = useState<{ status: number; text: string }>();
   const [attempt, setAttempt] = useState(0);
+  // 归档修复只影响计划状态. 立即刷新时沿用现有统计和速率采样基线.
+  const refreshNow = useRef<(() => void) | null>(null);
+  const refresh = useCallback(() => refreshNow.current?.(), []);
   // 查询和重置都可能发现运行配置不一致. 修复完成后从新的采样开始计算速率.
   const suspended = paused || failure?.status === 412;
   const reportFailure = useCallback((cause: unknown) => {
@@ -60,21 +63,26 @@ export function useTraffic(mac: string, onChange: SessionExpired, paused: boolea
     function cancel() {
       pending?.abort();
       clearTimeout(timer);
-      previous = undefined;
     }
-    function resume() {
+    function refreshSample() {
       cancel();
       if (!document.hidden) void update();
     }
+    function resume() {
+      previous = undefined;
+      refreshSample();
+    }
     setFailure(undefined);
     setRate(null);
+    refreshNow.current = refreshSample;
     resume();
     document.addEventListener("visibilitychange", resume);
     return () => {
+      refreshNow.current = null;
       cancel();
       document.removeEventListener("visibilitychange", resume);
     };
   }, [mac, attempt, onChange, suspended, reportFailure]);
 
-  return { data, rate, failure, retry, reportFailure };
+  return { data, rate, failure, retry, refresh, reportFailure };
 }
