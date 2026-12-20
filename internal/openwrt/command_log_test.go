@@ -88,7 +88,7 @@ func TestWiFiRollbackDiagnostics(t *testing.T) {
 func TestSetupTrafficDiagnostics(t *testing.T) {
 	ctx, output := captureSteps(t, slog.LevelInfo)
 	f := fakeNLBW{t: t, files: fstest.MapFS{"usr/bin/apk": {Mode: 0755}}, interval: "1", missingIndex: true}
-	if err := f.client().SetupTraffic(ctx); err != nil {
+	if err := f.client().SetupTraffic(ctx, "missing"); err != nil {
 		t.Fatal(err)
 	}
 	checkSteps(t, ctx, output, "WARN traffic.install retry", "INFO traffic.update success", "INFO traffic.install success",

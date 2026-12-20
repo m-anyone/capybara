@@ -21,7 +21,7 @@ type router interface {
 	ReplaceImportHostname(context.Context, openwrt.HostnameState, openwrt.HostnameState, bool) error
 	ReplaceImportTimezone(context.Context, string, string, bool) error
 	ReplaceImportRebootPlan(context.Context, store.RebootPlan, store.RebootPlan, bool) error
-	SetupTraffic(context.Context) error
+	SetupTraffic(context.Context, string) error
 	Authenticate(context.Context, string) ([32]byte, error)
 	AccountVersion() ([32]byte, error)
 	Status(context.Context) (openwrt.System, error)

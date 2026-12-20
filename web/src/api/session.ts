@@ -1,6 +1,7 @@
 import type { HostList } from "./hosts";
 import type { HostnameUpdate } from "./hostname";
 import type { DeviceLimitUpdate } from "./limits";
+import type { TrafficSetupExpectation } from "./trafficSetup";
 import type { RebootPlan } from "./reboot";
 import type { UpdateCommand } from "./update";
 import type { WiFiAccess, WiFiInput, WiFiRadioInput, WiFiRef, WiFiUpdate } from "./wifi";
@@ -244,7 +245,9 @@ export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | SystemSettings[keyof SystemSettings]
-    | { mac: string; revision: string } | { mac: string; note: string; expectedNote: string } | DeviceLimitUpdate | Blob | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
+    | { mac: string; revision: string } | { mac: string; note: string; expectedNote: string }
+    | { expected: TrafficSetupExpectation }
+    | DeviceLimitUpdate | Blob | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
   signal?: AbortSignal,
   previewRevision?: string,
 ) {

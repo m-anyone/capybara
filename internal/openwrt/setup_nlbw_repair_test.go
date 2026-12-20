@@ -21,7 +21,7 @@ func TestSetupNLBWRetryMonthlyProcess(t *testing.T) {
 	f := fakeNLBW{t: t, files: nlbwFiles(), interval: "1", fail: nlbwService + " restart"}
 	f.installed()
 	c, ctx := f.client(), t.Context()
-	if err := c.SetupTraffic(ctx); !errors.Is(err, ErrTrafficStart) || !dailyInterval(f.interval) || f.active.Interval != "1" {
+	if err := c.SetupTraffic(ctx, "monthly"); !errors.Is(err, ErrTrafficStart) || !dailyInterval(f.interval) || f.active.Interval != "1" {
 		t.Fatalf("first attempt: err=%v, status=%+v", err, f)
 	}
 	f.fail, f.calls = "", nil
@@ -44,8 +44,12 @@ func TestSetupNLBWRetryMonthlyProcess(t *testing.T) {
 		}
 	}
 	f.calls = nil
+	if err := c.SetupTraffic(ctx, "monthly"); err != ErrTrafficSetupChanged || !slices.Equal(f.calls, []string{"status"}) {
+		t.Fatal("stale migration retry", err, f.calls)
+	}
+	f.calls = nil
 	want := []string{"status", commitNLBW, nlbwService + " enable", nlbwService + " restart", "status", readNLBWCurrent, "status"}
-	if err := c.SetupTraffic(ctx); err != nil || !slices.Equal(f.calls, want) || f.active.Dir != testDirectory || f.active.Interval != testInterval {
+	if err := c.SetupTraffic(ctx, "mismatch"); err != nil || !slices.Equal(f.calls, want) || f.active.Dir != testDirectory || f.active.Interval != testInterval {
 		t.Fatalf("retry: err=%v, calls=%v, active=%+v", err, f.calls, f.active)
 	}
 }
@@ -65,7 +69,7 @@ func TestSetupNLBWRepair(t *testing.T) {
 			f := fakeNLBW{t: t, files: nlbwFiles(), interval: "2024-02-29/1", dir: "/mnt/daily", fail: tc.fail,
 				active: matchingNLBW(tc.oldDir, tc.oldInterval).Active}
 			f.installed()
-			if err := f.client().SetupTraffic(t.Context()); !errors.Is(err, tc.want) {
+			if err := f.client().SetupTraffic(t.Context(), "mismatch"); !errors.Is(err, tc.want) {
 				t.Fatalf("err=%v calls=%v", err, f.calls)
 			}
 			if tc.want != nil {
@@ -103,7 +107,7 @@ func TestSetupNLBWWaitForHandover(t *testing.T) {
 				}
 				return f.run(cmd)
 			}
-			err := c.SetupTraffic(ctx)
+			err := c.SetupTraffic(ctx, "mismatch")
 			if succeed && (err != nil || time.Since(start) < 500*time.Millisecond || !slices.Contains(f.calls, readNLBWCurrent)) {
 				t.Fatal("handover", err, f.calls)
 			}
@@ -118,7 +122,7 @@ func TestSetupNLBWEnableExistingDaily(t *testing.T) {
 	f := fakeNLBW{t: t, files: nlbwFiles(), interval: testInterval, disabled: true}
 	f.installed()
 	want := []string{"status", readNLBWCurrent, "status", nlbwService + " enabled", nlbwService + " enable"}
-	if err := f.client().SetupTraffic(t.Context()); err != nil || f.disabled || !slices.Equal(f.calls, want) {
+	if err := f.client().SetupTraffic(t.Context(), "stopped"); err != nil || f.disabled || !slices.Equal(f.calls, want) {
 		t.Fatal(err, f.calls)
 	}
 }

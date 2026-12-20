@@ -11,11 +11,12 @@ import (
 )
 
 var (
-	ErrNLBWStopped    = errors.New("openwrt: nlbwmon is not running")
-	ErrPackageInstall = errors.New("openwrt: failed to install nlbwmon")
-	ErrTrafficConfig  = errors.New("openwrt: failed to configure nlbwmon")
-	ErrTrafficStart   = errors.New("openwrt: failed to start nlbwmon")
-	trafficWrites     = make(chan struct{}, 1)
+	ErrNLBWStopped         = errors.New("openwrt: nlbwmon is not running")
+	ErrPackageInstall      = errors.New("openwrt: failed to install nlbwmon")
+	ErrTrafficConfig       = errors.New("openwrt: failed to configure nlbwmon")
+	ErrTrafficStart        = errors.New("openwrt: failed to start nlbwmon")
+	ErrTrafficSetupChanged = errors.New("openwrt: traffic setup state changed")
+	trafficWrites          = make(chan struct{}, 1)
 )
 
 const nlbwService = "/etc/init.d/nlbwmon"
@@ -31,8 +32,15 @@ func (c *Client) nlbwExecutable(path string) error {
 	return nil
 }
 
-// SetupTraffic 由已授权的安装任务调用. 串行检查实际状态, 重试时只执行仍需完成的步骤.
-func (c *Client) SetupTraffic(ctx context.Context) error {
+func ValidTrafficSetupExpectation(expected string) bool {
+	return expected == "missing" || expected == "monthly" || expected == "stopped" || expected == "mismatch"
+}
+
+// SetupTraffic 在串行锁内复核用户点击时的状态, 安装软件包需要明确的安装操作.
+func (c *Client) SetupTraffic(ctx context.Context, expected string) error {
+	if !ValidTrafficSetupExpectation(expected) {
+		return ErrTrafficSetupChanged
+	}
 	select {
 	case trafficWrites <- struct{}{}:
 		defer func() { <-trafficWrites }()
@@ -48,6 +56,9 @@ func (c *Client) SetupTraffic(ctx context.Context) error {
 	err := c.nlbwExecutable(nlbwPath)
 	fresh := errors.Is(err, os.ErrNotExist)
 	if fresh {
+		if expected != "missing" {
+			return ErrTrafficSetupChanged
+		}
 		err = c.installNLBW(ctx)
 	}
 	// 软件包安装成功后还要检查启动脚本与守护程序是否就绪.
@@ -63,7 +74,7 @@ func (c *Client) SetupTraffic(ctx context.Context) error {
 	if err != nil {
 		return ErrPackageInstall
 	}
-	return c.enableNLBW(ctx, fresh)
+	return c.enableNLBW(ctx, fresh, expected)
 }
 
 // 使用系统已配置的签名软件源和包管理器. apk 按需下载索引, 失败后尝试更新再安装.

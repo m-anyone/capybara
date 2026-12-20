@@ -46,11 +46,26 @@ func (a *api) trafficSetup(w http.ResponseWriter, r *http.Request) {
 	if !a.authorized(w, r, sessionID(r)) {
 		return
 	}
-	if _, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 0)); err != nil || r.URL.RawQuery != "" {
+	if r.URL.RawQuery != "" {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	status, ok := a.taskStatus(r.Context(), r.Method == http.MethodPost)
+	var expected string
+	if r.Method == http.MethodPost {
+		var ok bool
+		expected, ok = readField(w, r, "expected", 128)
+		if !ok {
+			return
+		}
+		if !openwrt.ValidTrafficSetupExpectation(expected) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+	} else if _, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 0)); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	status, ok := a.taskStatus(r.Context(), expected)
 	if !ok {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -63,7 +78,8 @@ func (a *api) trafficSetup(w http.ResponseWriter, r *http.Request) {
 }
 
 // 所有登录会话共享一个安装任务. 状态切换和启动在同一把锁下完成.
-func (a *api) taskStatus(ctx context.Context, start bool) (setupStatus, bool) {
+func (a *api) taskStatus(ctx context.Context, expected string) (setupStatus, bool) {
+	start := expected != ""
 	job := &a.setup
 	job.mu.Lock()
 	defer job.mu.Unlock()
@@ -79,7 +95,7 @@ func (a *api) taskStatus(ctx context.Context, start bool) (setupStatus, bool) {
 		job.done = make(chan struct{})
 		// 任务只在首次接收时记录一次, 同一编号用于后台执行和失败反馈.
 		diagnostics.Info(ctx, "traffic.setup", "started")
-		go a.runTrafficSetup(context.WithoutCancel(ctx), finish)
+		go a.runTrafficSetup(context.WithoutCancel(ctx), expected, finish)
 	}
 	if job.status.State == "" {
 		return setupStatus{State: "idle"}, true
@@ -87,12 +103,12 @@ func (a *api) taskStatus(ctx context.Context, start bool) (setupStatus, bool) {
 	return job.status, true
 }
 
-func (a *api) runTrafficSetup(parent context.Context, finish func()) {
+func (a *api) runTrafficSetup(parent context.Context, expected string, finish func()) {
 	start := time.Now()
 	// 浏览器关闭页面后继续完成安装, 独立限定操作时长.
 	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	defer cancel()
-	err := a.router.SetupTraffic(ctx)
+	err := a.router.SetupTraffic(ctx, expected)
 	if err == nil {
 		err = a.scheduleTraffic(ctx)
 	}
@@ -100,7 +116,12 @@ func (a *api) runTrafficSetup(parent context.Context, finish func()) {
 		err = ctx.Err()
 	}
 	result := setupStatus{State: "success"}
-	if err != nil {
+	if errors.Is(err, openwrt.ErrTrafficSetupChanged) {
+		// 轮询端收到 changed 后重新读取服务状态, 等待用户选择当前操作.
+		result.State = "changed"
+		a.traffic.Invalidate()
+		diagnostics.Warn(ctx, "traffic.setup", "skipped", diagnostics.Reason("conflict"), diagnostics.Elapsed(start))
+	} else if err != nil {
 		result = setupStatus{State: "failed", Reason: setupReason(err), RequestID: diagnostics.RequestID(ctx)}
 		diagnostics.Error(ctx, "traffic.setup", "failed", diagnostics.Reason(result.Reason), diagnostics.Elapsed(start))
 	} else {

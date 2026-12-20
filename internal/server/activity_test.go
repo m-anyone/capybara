@@ -57,7 +57,7 @@ func TestInstallationBlocksReboot(t *testing.T) {
 	func() {
 		defer h.WaitForSetup()
 		defer close(release)
-		checkSetup(t, setupRequest(h, c, "POST", "", nil), 202, "running", "")
+		checkSetup(t, setupRequest(h, c, "POST", setupBody, nil), 202, "running", "")
 		assertBusy(t, h, c)
 		if calls != 0 || !strings.Contains(output.String(), `"reason":"busy"`) {
 			t.Fatal("expected logged busy rejection", output.String())
@@ -115,7 +115,7 @@ func TestActivitiesAndExternalLock(t *testing.T) {
 	if got := configRequest(h, c, "PUT", backupV1, nil); got.Code != 503 {
 		t.Fatal(got.Code)
 	}
-	if got := setupRequest(h, c, "POST", "", nil); got.Code != 503 {
+	if got := setupRequest(h, c, "POST", setupBody, nil); got.Code != 503 {
 		t.Fatal(got.Code)
 	}
 	assertBusy(t, h, c)

@@ -56,6 +56,38 @@ for (const width of [320, 1280]) {
   });
 }
 
+test("服务状态已变化时刷新按钮并等待用户重新确认", async t => {
+  const { page, button, expand } = await traffic(t, 320);
+  const states = [
+    [502, "启动服务", "stopped"], [424, "安装并启用", "missing"],
+    [409, "切换为按天统计", "monthly"], [412, "修复配置", "mismatch"],
+  ] as const;
+  let current = 0, running = false;
+  const writes: unknown[] = [];
+  await page.route("**/api/session/device-traffic?*", route => current < states.length
+    ? route.fulfill({ status: states[current][0] }) : route.fallback());
+  await page.route("**/api/session/traffic-setup", route => {
+    if (route.request().method() === "POST") {
+      writes.push(route.request().postDataJSON());
+      running = true;
+      return route.fulfill({ status: 202, json: { state: "running", reason: "" } });
+    }
+    if (running) current++;
+    running = false;
+    const state = current === states.length ? "success" : current ? "changed" : "idle";
+    return route.fulfill({ json: { state, reason: "" } });
+  });
+  await expand();
+  for (const [index, [, label]] of states.entries()) {
+    await button(label).waitFor();
+    if (index) await page.getByText(/服务状态已变化.*请重新确认/).waitFor();
+    assert.equal(writes.length, index);
+    await button(label).tap();
+  }
+  await page.getByText("采样中").first().waitFor();
+  assert.deepEqual(writes, states.map(([, , expected]) => ({ expected })));
+});
+
 test("运行配置不一致时单独暂停流量, 确认修复后可重试并自动重新采样", async t => {
   const { page, button, expand } = await traffic(t, 320);
   let reads = 0, starts = 0, polls = 0;

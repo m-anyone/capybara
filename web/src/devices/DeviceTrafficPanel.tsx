@@ -1,8 +1,8 @@
 import { Button, ButtonGroup, Chip, Spinner } from "@heroui/react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { Device } from "../api/devices";
 import { formatBytes } from "../api/traffic";
-import { loadSetup, setupError, startSetup } from "../api/trafficSetup";
+import { loadSetup, setupError, startSetup, type TrafficSetupExpectation } from "../api/trafficSetup";
 import { Icon } from "../components/Icon";
 import { ServiceSetup } from "../components/ServiceSetup";
 import { TrafficResetDialog } from "./TrafficResetDialog";
@@ -11,11 +11,22 @@ import { periods, trafficCaption } from "./trafficPeriods";
 import type { SessionExpired } from "./useDeviceList";
 import { useTraffic } from "./useTraffic";
 
-const actions: Record<number, string> = { 409: "切换为按天统计", 412: "修复配置", 424: "安装并启用", 502: "启动服务" };
+// 把动作绑定到用户看到的服务状态, 每次重试都核对同一条件.
+const actions: Record<number, { label: string; expected: TrafficSetupExpectation }> = {
+  409: { label: "切换为按天统计", expected: "monthly" },
+  412: { label: "修复配置", expected: "mismatch" },
+  424: { label: "安装并启用", expected: "missing" },
+  502: { label: "启动服务", expected: "stopped" },
+};
 
 export function DeviceTrafficPanel({ device, onChange }: { device: Device; onChange: SessionExpired }) {
   const [confirming, setConfirming] = useState(false);
   const { rate, data, failure, retry, reportFailure } = useTraffic(device.mac, onChange, confirming);
+  const [setupChanged, setSetupChanged] = useState(false);
+  const refreshSetup = useCallback((state: "success" | "changed") => {
+    setSetupChanged(state === "changed");
+    retry();
+  }, [retry]);
   const [period, setPeriod] = useState(0);
   const reset = (
     <>
@@ -32,8 +43,9 @@ export function DeviceTrafficPanel({ device, onChange }: { device: Device; onCha
       ? failure.text + ". 启用后按天归档, 历史记录保存在路由器上."
       : failure.text;
     return action ? (
-      <ServiceSetup description={description} action={action} start={startSetup} check={loadSetup}
-        explain={setupError} onReady={retry} onChange={onChange} />
+      <ServiceSetup key={action.expected} action={action.label} start={() => startSetup(action.expected)} check={loadSetup}
+        description={setupChanged ? "服务状态已变化, 请重新确认. " + description : description}
+        explain={setupError} onReady={refreshSetup} onChange={onChange} />
     ) : (
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-danger">{failure.text}</span>

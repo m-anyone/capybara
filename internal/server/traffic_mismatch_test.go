@@ -62,7 +62,7 @@ func TestTrafficMismatchRecovery(t *testing.T) {
 		}
 		// 轮询只报告故障, 点击修复后才按已有授权流程同步配置.
 		checkSetup(t, setupRequest(h, c, "GET", "", nil), 200, "idle", "")
-		checkSetup(t, setupRequest(h, c, "POST", "", nil), 202, "running", "")
+		checkSetup(t, setupRequest(h, c, "POST", `{"expected":"mismatch"}`, nil), 202, "running", "")
 		synctest.Wait()
 		checkSetup(t, setupRequest(h, c, "GET", "", nil), 200, "success", "")
 		if got := readDeviceTraffic(t, h, c); got.Totals[0].Upload != 12 {

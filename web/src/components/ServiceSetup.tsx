@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { message } from "../api/session";
 
 interface SetupState {
-  state: "idle" | "running" | "success" | "failed";
+  state: "idle" | "running" | "success" | "failed" | "changed";
   reason: string;
   requestId?: string;
 }
@@ -14,7 +14,7 @@ interface Props<T extends SetupState> {
   check: (signal: AbortSignal) => Promise<T | null>;
   start: () => Promise<T | null>;
   explain: (reason: T["reason"], requestId?: string) => string;
-  onReady: () => void;
+  onReady: (state: "success" | "changed") => void;
   onChange: (session: null) => void;
 }
 
@@ -52,7 +52,7 @@ export function ServiceSetup<T extends SetupState>({ description, action, check,
           return;
         }
         if (!busy) return;
-        if (result.state === "success") return onReady();
+        if (result.state === "success" || result.state === "changed") return onReady(result.state);
         setError(explain(result.reason, result.requestId) || "任务已中断, 请重试");
         setBusy(false);
       } catch (cause) {
@@ -73,7 +73,7 @@ export function ServiceSetup<T extends SetupState>({ description, action, check,
     try {
       const result = await start();
       if (!result) return onChange(null);
-      if (result.state === "success") return onReady();
+      if (result.state === "success" || result.state === "changed") return onReady(result.state);
       if (result.state === "running") setBusy(true);
       else setError(explain(result.reason, result.requestId) || "启动失败, 请重试");
     } catch (cause) {

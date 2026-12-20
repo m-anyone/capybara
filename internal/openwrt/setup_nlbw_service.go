@@ -7,16 +7,22 @@ import (
 	"time"
 )
 
-// 仅用户提交的设置任务可以保存计数并启动服务. 重试按本次读到的运行参数决定需要的操作.
-func (c *Client) enableNLBW(ctx context.Context, fresh bool) error {
+// 新安装包含初始化. 已安装时先校验对应的操作, 再保存旧进程计数和修改配置.
+func (c *Client) enableNLBW(ctx context.Context, fresh bool, expected string) error {
 	status, err := c.nlbwStatus(ctx)
 	if err != nil {
 		return ErrTrafficConfig
 	}
-	migrate := fresh || !dailyInterval(status.Interval)
+	state := status.check()
+	if !fresh && (state == ErrTrafficConfig && expected != "monthly" ||
+		state == ErrNLBWMismatch && expected != "mismatch" ||
+		state == ErrNLBWStopped && expected != "stopped") {
+		return ErrTrafficSetupChanged
+	}
+	migrate := fresh || state == ErrTrafficConfig
 	action := "restart"
 	switch {
-	case migrate || errors.Is(status.check(), ErrNLBWMismatch):
+	case migrate || state == ErrNLBWMismatch:
 		// 先由旧进程向自己的目录提交计数. 保存失败时让旧进程继续运行, 等待用户重试.
 		if a := status.Active; a != nil {
 			if _, err := c.readNLBW(ctx, "-c", "commit"); err != nil {
@@ -31,7 +37,7 @@ func (c *Client) enableNLBW(ctx context.Context, fresh bool) error {
 				return err
 			}
 		}
-	case status.Stopped:
+	case state == ErrNLBWStopped:
 		action = "start"
 	default:
 		// 运行配置正确时只需确认查询与自启. 查询中途配置发生变化, 留给下次重试.
@@ -41,16 +47,23 @@ func (c *Client) enableNLBW(ctx context.Context, fresh bool) error {
 		}
 		if err == nil {
 			action = ""
-		} else if errors.Is(err, ErrNLBWMismatch) {
-			return err
+		} else if errors.Is(err, ErrNLBWMismatch) || errors.Is(err, ErrTrafficConfig) || errors.Is(err, ErrNLBWMissing) {
+			return ErrTrafficSetupChanged
 		} else if !errors.Is(err, ErrNLBWStopped) {
 			return ErrTrafficStart
+		} else if expected != "stopped" {
+			return ErrTrafficSetupChanged
 		}
 	}
 	start, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if action == "" && c.run(exec.CommandContext(start, nlbwService, "enabled")) == nil {
-		return nil
+	if action == "" {
+		if c.run(exec.CommandContext(start, nlbwService, "enabled")) == nil {
+			return nil
+		}
+		if expected != "stopped" {
+			return ErrTrafficSetupChanged
+		}
 	}
 	begin := time.Now()
 	err = c.run(exec.CommandContext(start, nlbwService, "enable"))

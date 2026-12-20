@@ -1,6 +1,8 @@
-import { readJSON, request, responseError, validRequestId, withRequestId } from "./session.ts";
+import { readJSON, request, responseError, SessionError, validRequestId, withRequestId } from "./session.ts";
 
 const endpoint = "/api/session/traffic-setup";
+const expectations = ["missing", "stopped", "monthly", "mismatch"] as const;
+export type TrafficSetupExpectation = typeof expectations[number];
 const reasons = {
   "": "",
   install: "安装 nlbwmon 失败, 请检查路由器网络和软件源后重试",
@@ -11,7 +13,7 @@ const reasons = {
 };
 
 export type SetupStatus = {
-  state: "idle" | "running" | "success" | "failed";
+  state: "idle" | "running" | "success" | "failed" | "changed";
   reason: keyof typeof reasons;
   requestId?: string;
 };
@@ -25,7 +27,7 @@ async function readSetup(response: Response, expected: 200 | 202): Promise<Setup
   if (response.status !== expected) throw responseError(response, "trafficSetup");
   const data = await readJSON<SetupStatus>(response, "trafficSetup");
   // 只接收约定的状态和原因代码, 界面统一使用本地错误提示.
-  if (!["idle", "running", "success", "failed"].includes(data?.state)
+  if (!["idle", "running", "success", "failed", "changed"].includes(data?.state)
     || typeof data.reason !== "string" || !Object.hasOwn(reasons, data.reason)) {
     throw responseError(response, "trafficSetup", 0);
   }
@@ -39,7 +41,8 @@ export async function loadSetup(signal?: AbortSignal): Promise<SetupStatus | nul
   return readSetup(await request(endpoint, "GET", undefined, signal), 200);
 }
 
-export async function startSetup(): Promise<SetupStatus | null> {
+export async function startSetup(expected: TrafficSetupExpectation): Promise<SetupStatus | null> {
+  if (!expectations.includes(expected)) throw new SessionError(400, "trafficSetup");
   // 202 表示请求已接收, 后续通过 GET 查询任务进度.
-  return readSetup(await request(endpoint, "POST"), 202);
+  return readSetup(await request(endpoint, "POST", { expected }), 202);
 }
