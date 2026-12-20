@@ -3,6 +3,7 @@ import { after, before, test, type TestContext } from "node:test";
 import { chromium, type Browser } from "playwright";
 import { simulateWiFi } from "../../dev/wifiSimulation.ts";
 import { SessionError } from "../../src/api/session.ts";
+import { validRadios } from "../../src/api/wifiValidation.ts";
 import { openRouter } from "./router.ts";
 
 let browser: Browser;
@@ -25,20 +26,24 @@ async function wifi(t: TestContext, width = 375, api = simulateWiFi()) {
     const body = req.postDataJSON();
     writes.push({ method: req.method(), body });
     if (failures.length) return route.fulfill({ status: failures.shift() });
-    if (req.method() === "DELETE") {
-      // 从请求还原用户实际确认的频段, 让模拟器与另一端写入的最新配置比较.
-      const { id, radio, ssid, expectedRadios } = body;
-      if (!Array.isArray(expectedRadios) || !expectedRadios.includes(radio)) return route.fulfill({ status: 400 });
-      const secondary = expectedRadios.find(value => value !== radio);
-      try {
-        return route.fulfill({ json: await api.deleteWiFi({ id, radio, ssid, secondary }) });
-      } catch (error) {
-        if (error instanceof SessionError) return route.fulfill({ status: error.status });
-        throw error;
-      }
+    // 以请求中的原始频段还原弹窗快照, 让模拟器与最新分组核对. 目标频段单独交给编辑操作.
+    const { id, radio, ssid, expectedRadios } = body;
+    if (!validRadios(expectedRadios) || !expectedRadios.includes(radio)) return route.fulfill({ status: 400 });
+    const current = (await api.loadWiFi())!.networks.find(n => n.id === id);
+    if (!current) return route.fulfill({ status: 409 });
+    const network = {
+      ...current, ...(body.expectedAccess ?? body.update?.access?.expectedAccess),
+      radio, ssid, secondary: expectedRadios.find((value: string) => value !== radio),
+    };
+    try {
+      const json = req.method() === "DELETE" ? await api.deleteWiFi(network)
+        : req.method() === "PUT" ? await api.setWiFiAccess(network, body.internet, body.lan, body.admin)
+        : await api.updateWiFi(network, body.update ?? body);
+      return route.fulfill({ json });
+    } catch (error) {
+      if (error instanceof SessionError) return route.fulfill({ status: error.status });
+      throw error;
     }
-    const network = (await api.loadWiFi())!.networks.find(n => n.id === body.id)!;
-    return route.fulfill({ json: await api.updateWiFi(network, body.update) });
   });
   await page.evaluate(() => { location.hash = "wifi"; });
   const rows = page.locator(".wifi-network");
@@ -49,7 +54,18 @@ async function wifi(t: TestContext, width = 375, api = simulateWiFi()) {
   return { page, rows, dialog, name, button, writes, failures };
 }
 
-const ref = { id: "home", radio: "radio0", ssid: "客厅" };
+const ref = { id: "home", radio: "radio0", ssid: "客厅", expectedRadios: ["radio0", "radio1"] };
+const single = { id: "iot", radio: "radio0", ssid: "智能家居", expectedRadios: ["radio0"] };
+const dual = { ...single, expectedRadios: ["radio0", "radio1"] };
+
+async function expandOnPhone(t: TestContext, api: ReturnType<typeof simulateWiFi>) {
+  const mobile = await wifi(t, 375, api);
+  await mobile.button("智能家居 编辑 WiFi").tap();
+  await mobile.dialog.getByText("5 GHz", { exact: true }).tap();
+  await mobile.button("保存").tap();
+  await mobile.dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(mobile.writes, [{ method: "PATCH", body: { ...single, update: { radios: ["radio0", "radio1"] } } }]);
+}
 
 test("WiFi 仅显示信息和编辑入口, 编辑多项设置只需一次保存", async t => {
   const { rows, dialog, name, button, writes } = await wifi(t, 320);
@@ -101,27 +117,52 @@ test("桌面编辑支持选择加密方式, 取消删除保留草稿, 确认删�
   assert.equal(writes.length, 1);
   await button("确认删除").tap();
   await dialog.waitFor({ state: "hidden" });
-  assert.deepEqual(writes.slice(1), [{ method: "DELETE", body: { ...ref, expectedRadios: ["radio0", "radio1"] } }]);
+  assert.deepEqual(writes.slice(1), [{ method: "DELETE", body: ref }]);
   assert.equal(await rows.count(), 1);
+});
+
+test("手机扩为双频后, 电脑旧弹窗停用 WiFi 被拒绝, 重新确认双频后才能停用", async t => {
+  const api = simulateWiFi();
+  const { rows, dialog, button, writes } = await wifi(t, 1280, api);
+  const edit = button("智能家居 编辑 WiFi");
+  const toggle = dialog.getByText("启用 WiFi", { exact: true });
+  const save = button("保存");
+  const update = { enabled: false };
+  await edit.tap();
+  await toggle.tap();
+  await expandOnPhone(t, api);
+  const expanded = await api.loadWiFi();
+  await save.tap();
+  await dialog.getByRole("alert").getByText(/已取消.*请关闭弹窗.*重新确认/).waitFor();
+  assert.ok(await save.isDisabled());
+  assert.deepEqual(writes, [{ method: "PATCH", body: { ...single, update } }]);
+  assert.deepEqual(await api.loadWiFi(), expanded);
+
+  await dialog.getByText("取消", { exact: true }).tap();
+  const bands = rows.filter({ hasText: "智能家居" }).locator(".wifi-band");
+  await bands.getByText("5 GHz", { exact: true }).waitFor();
+  assert.equal(await bands.getByText("正常", { exact: true }).count(), 2);
+  await edit.tap();
+  await dialog.getByText("双频合一").waitFor();
+  await toggle.tap();
+  await save.tap();
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(writes.slice(1), [{ method: "PATCH", body: { ...dual, update } }]);
+  assert.equal(await bands.getByText("已停用", { exact: true }).count(), 2);
 });
 
 test("手机将 WiFi 改为双频后, 电脑上的单频删除请求被拒绝, 刷新后可重新确认", async t => {
   const api = simulateWiFi();
   const { rows, dialog, button, writes } = await wifi(t, 1280, api);
-  const mobile = await wifi(t, 375, api);
-  const original = { id: "iot", radio: "radio0", ssid: "智能家居" };
   await button("智能家居 编辑 WiFi").tap();
   await button("删除 WiFi").tap();
   await dialog.getByText("2.4 GHz", { exact: true }).waitFor();
 
-  await mobile.button("智能家居 编辑 WiFi").tap();
-  await mobile.dialog.getByText("5 GHz", { exact: true }).tap();
-  await mobile.button("保存").tap();
-  await mobile.dialog.waitFor({ state: "hidden" });
+  await expandOnPhone(t, api);
   await button("确认删除").tap();
   await dialog.getByRole("alert").getByText(/已取消删除.*重新确认名称和频段/).waitFor();
   assert.ok(await button("确认删除").isDisabled());
-  assert.deepEqual(writes, [{ method: "DELETE", body: { ...original, expectedRadios: ["radio0"] } }]);
+  assert.deepEqual(writes, [{ method: "DELETE", body: single }]);
 
   await dialog.getByText("取消", { exact: true }).tap();
   await rows.filter({ hasText: "智能家居" }).getByText("5 GHz", { exact: true }).waitFor();
@@ -130,7 +171,7 @@ test("手机将 WiFi 改为双频后, 电脑上的单频删除请求被拒绝, �
   await dialog.getByText("2.4 GHz + 5 GHz", { exact: true }).waitFor();
   await button("确认删除").tap();
   await dialog.waitFor({ state: "hidden" });
-  assert.deepEqual(writes.slice(1), [{ method: "DELETE", body: { ...original, expectedRadios: ["radio0", "radio1"] } }]);
+  assert.deepEqual(writes.slice(1), [{ method: "DELETE", body: dual }]);
   assert.deepEqual((await api.loadWiFi())!.networks.map(n => n.ssid), ["客厅"]);
 });
 
@@ -154,5 +195,6 @@ test("取消放弃编辑, 写入失败保留草稿供重试, 配置冲突要求�
   await dialog.getByText("取消", { exact: true }).tap();
   await edit.tap();
   assert.equal(await name.inputValue(), "客厅");
-  assert.equal(writes.length, 2);
+  const expected = { method: "PATCH", body: { ...ref, update: { newSSID: "新名称" } } };
+  assert.deepEqual(writes, [expected, expected]);
 });
