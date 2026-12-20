@@ -27,6 +27,11 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
+      # 在安装依赖前审计锁文件, 同时覆盖 Vite 等开发依赖.
+      - name: 检查前端依赖安全性
+        working-directory: web
+        run: npm audit --package-lock-only --include=dev --audit-level=critical
+
       - name: 运行测试并构建 Linux ARM64 程序
         env:
           VITE_CAPYBARA_VERSION: ${{ github.ref_name }}
