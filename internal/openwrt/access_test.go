@@ -99,7 +99,7 @@ func TestAccessLifecycle(t *testing.T) {
 			case "capybara_access":
 				io.WriteString(cmd.Stdout, `accept comment "cb-wired"
 accept comment "cb-wifi-br-cbw12345678"
-drop comment "cb-deny"`)
+drop comment "cb-deny-v2"`)
 			default:
 				t.Fatal("unexpected nft command")
 			}

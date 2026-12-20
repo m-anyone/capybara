@@ -1,5 +1,5 @@
-// 设备名只允许固定字符, WiFi 只接受受管网桥. 生成的整批规则由 nft 原子提交.
-function accessRules(lan, ports, wifi, management, bridgeMAC) {
+// 独立网桥按热点授权, 原生 LAN 按现有区域策略处理. 整批规则由 nft 原子提交.
+function accessRules(lan, ports, wifi, management, bridgeMAC, inheritLAN) {
     function device(name) {
         if (type(name) !== "string" || name === "lo") exit(1);
         let m = match(name, /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,14}$/);
@@ -55,8 +55,12 @@ function accessRules(lan, ports, wifi, management, bridgeMAC) {
             result += '  iifname "' + lan + '" ' + marked + " " + original + " fib daddr type != local " + clear + "\n }\n";
         }
         rules += add + '"' + lan + '" ' + marked + " " + clear + ' accept comment "cb-wired"\n';
+        // 同桥 WiFi 与有线共用 iifname. 未命中有线标记的流量交还 fw4,
+        // 继续执行原 input 链上的拒绝规则、连接跟踪和 LAN 区域策略.
+        if (inheritLAN === true && !match(lan, /^br-cbw[0-9a-f]{8}$/))
+            rules += add + '"' + lan + '" return comment "cb-lan-inherit"\n';
     }
     for (let dev in allowed)
         rules += add + '"' + dev + '" meta nfproto ipv4 accept comment "cb-wifi-' + dev + '"\n';
-    return result + "}\n" + rules + "add rule " + chain + ' drop comment "cb-deny"\n';
+    return result + "}\n" + rules + "add rule " + chain + ' drop comment "cb-deny-v2"\n';
 }

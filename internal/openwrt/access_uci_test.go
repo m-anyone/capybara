@@ -49,6 +49,10 @@ config interface 'wan'
     option device 'eth1'
 `
 	fw := `config zone
+    option name 'lan'
+    list network 'lan'
+    option input 'REJECT'
+config zone
     option name 'wan'
     list network 'wan'
 `
@@ -67,27 +71,39 @@ config interface 'wan'
 		t.Fatal("missing query boundary")
 	}
 	script = `let fs = require("fs"), cfg = require("uci").cursor();` + wifiPolicyCode + accessRuleCode + script + `
-    print(accessRules(lan,wired,wifi,management));
+    print(accessRules(lan,wired,wifi,management,null,inheritLAN));
 `
 	cursor := fmt.Sprintf("cursor(%q,%q,%q)", dir, dir+"/delta", dir+"/overlay")
 	isolate := strings.NewReplacer("cursor()", cursor, "/sys/class/net/", dir+"/net/", "/etc/config/", dir+"/", "/etc/", dir+"/")
-	run := func(script, input string) string {
+	command := func(script, input string) *exec.Cmd {
 		body := isolate.Replace(script)
 		if strings.Contains(body, "/etc/") || strings.Contains(body, "fs.popen") || strings.Contains(body, "cursor()") {
 			t.Fatal("expected isolated paths")
 		}
 		cmd := exec.CommandContext(t.Context(), binary, "-e", body)
 		cmd.Stdin = bytes.NewBufferString(input)
-		out, err := cmd.CombinedOutput()
+		return cmd
+	}
+	run := func(script, input string) string {
+		out, err := command(script, input).CombinedOutput()
 		if err != nil {
 			t.Fatalf("ucode: %v %s", err, out)
 		}
 		return string(out)
 	}
+	// 试运行遇到缺失的注册必须中止, 旧程序继续读取原配置.
+	const preview = `{"ports":"80 443 8080","check":true}`
+	if err := command(accessIncludeCode, preview).Run(); err == nil {
+		t.Fatal("accepted missing registration during trial")
+	}
+	if data, err := os.ReadFile(dir + "/firewall"); err != nil || string(data) != fw {
+		t.Fatal("trial wrote firewall configuration", err)
+	}
 	const req = `{"ports":"80 443 8080"}`
 	if out := run(accessIncludeCode, req); !strings.Contains(out, "capybara_access_hook") {
 		t.Fatal(out)
 	}
+	run(accessIncludeCode, preview)
 	var result struct{ Added []string }
 	if out := run(accessIncludeCode, req); json.Unmarshal([]byte(out), &result) != nil || result.Added == nil || len(result.Added) != 0 {
 		t.Fatal(out)
@@ -95,10 +111,37 @@ config interface 'wan'
 	batch := run(script, "")
 	if !strings.Contains(batch, `device "lan1"`) || strings.Count(batch, "hook ingress") != 1 ||
 		!strings.Contains(batch, "cb-wifi-br-cbw00000000") || strings.Count(batch, "cb-wifi-") != 1 ||
-		strings.Contains(batch, "eth1") || strings.Contains(batch, "phy0-ap0") || strings.Contains(batch, "lan2") {
+		strings.Contains(batch, "eth1") || strings.Contains(batch, "phy0-ap0") || strings.Contains(batch, "lan2") ||
+		strings.Contains(batch, "cb-lan-inherit") {
 		t.Fatalf("incorrect access list: %s", batch)
 	}
+	checkLAN := func(want bool) {
+		t.Helper()
+		got := run(script, "")
+		if strings.Contains(got, `iifname "br-lan" return comment "cb-lan-inherit"`) != want ||
+			strings.Contains(got, `iifname "br-lan" accept`) {
+			t.Fatalf("LAN policy, want inherit=%t: %s", want, got)
+		}
+	}
+	// WAN 的声明和实际桥成员均已移出后, 共享热点才交还 LAN 原有策略, 包括 REJECT.
+	dedicated := strings.Replace(net, "    list ports 'eth1'\n", "", 1)
+	write("network", dedicated)
+	checkLAN(false)
+	if err := os.Rename(dir+"/net/br-lan/brif/eth1", dir+"/detached"); err != nil {
+		t.Fatal(err)
+	}
+	write("network", net)
+	checkLAN(false)
+	write("network", dedicated)
+	checkLAN(true)
+	write("firewall", fw+"config zone\n option name 'wan6'\n list device 'br-lan'\n")
+	checkLAN(false)
+	write("firewall", strings.Replace(fw, "name 'lan'", "name 'guest'", 1))
+	checkLAN(false)
+	write("firewall", strings.Replace(fw, "network 'wan'", "network 'lan'", 1))
+	checkLAN(false)
 	write("firewall", strings.ReplaceAll(fw, "ACCEPT", "REJECT"))
+	checkLAN(true)
 	if batch := run(script, ""); strings.Contains(batch, "cb-wifi-") {
 		t.Fatal(batch)
 	}

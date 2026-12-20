@@ -59,6 +59,8 @@ for (let name in keys(previous)) {
     changed = true;
 }
 if (length(previous) && (length(uci.cursor().changes("network")) || fs.readfile(networkPath) !== network)) exit(1);
+// 升级试运行要求旧版登记完整且配置稳定. 当次所有拟议改动都保留在内存中.
+if (req.check && (changed || length(uci.cursor().changes("firewall")) || fs.readfile(path) !== original)) exit(1);
 if (changed && (length(uci.cursor().changes("firewall")) || fs.readfile(path) !== original ||
     !cfg.commit("firewall"))) exit(1);
 printf("%J", {added, previous});

@@ -109,7 +109,7 @@ func TestWiFiRetryFirewallBeforeRadio(t *testing.T) {
 			return err
 		case "/usr/sbin/nft -n list chain inet fw4 capybara_access":
 			rules := `accept comment "cb-wired"
-drop comment "cb-deny"`
+drop comment "cb-deny-v2"`
 			if stale {
 				rules += `accept comment "cb-wifi-br-cbw1234abcd"`
 			}
