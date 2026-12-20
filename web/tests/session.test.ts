@@ -8,7 +8,7 @@ const session: Session = {
   user: "root",
   system: {
     hostname: "OpenWrt", model: "Test", version: "25.12",
-    kernel: "6.12", target: "armsr/armv8", uptime: 40, load: [0.25, 0.1, 0.05],
+    kernel: "6.12", target: "armsr/armv8", uptime: 40, cpuUsage: 12.5, cpuCores: 2,
     memoryTotal: 1024, memoryFree: 512, memoryAvailable: 720,
     lan: { up: true, address: "192.168.1.1", protocol: "static", device: "br-lan", uptime: 35 },
     wan: { up: false, address: "", protocol: "dhcp", device: "eth1", uptime: 0 },

@@ -21,8 +21,9 @@ export interface Session {
     kernel: string;
     target: string;
     uptime: number;
-    // 依次为 1, 5, 15 分钟平均负载, null 表示设备未上报.
-    load: number[] | null;
+    // 路由器当前在线的逻辑核心数和整体使用率 (0 到 100).
+    cpuCores?: number;
+    cpuUsage?: number;
     memoryTotal: number;
     memoryFree: number;
     memoryAvailable: number;

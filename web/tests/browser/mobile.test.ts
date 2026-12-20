@@ -21,6 +21,36 @@ function button(page: Page, name: string) {
   return page.getByRole("button", { name, exact: true });
 }
 
+test("CPU 使用率与在线核心数随状态刷新, 区分采样失败和空闲", async t => {
+  const page = await phone(t, 320, 844);
+  const cpu = page.getByRole("meter", { name: "CPU 使用率" });
+  await cpu.getByText("12.5%").waitFor();
+  await cpu.getByText("2 核", { exact: true }).waitFor();
+  assert.equal(await cpu.getAttribute("aria-valuemax"), "100");
+  assert.equal(await cpu.getAttribute("aria-valuenow"), "12.5");
+  assert.equal(await page.getByText("平均负载").count(), 0);
+
+  await page.getByText("自动刷新", { exact: true }).tap();
+  let cpuUsage: number | undefined;
+  let cpuCores: number | undefined;
+  await page.route("**/api/session", route => route.fulfill({ json: {
+    ...session, system: { ...session.system, cpuUsage, cpuCores },
+  } }));
+  await button(page, "刷新").tap();
+  await page.locator(".resources").getByText("暂不可用").waitFor();
+  assert.equal(await cpu.count(), 0);
+  assert.equal(await page.getByRole("meter").count(), 2);
+  cpuUsage = 0;
+  await button(page, "刷新").tap();
+  await cpu.getByText("0%", { exact: true }).waitFor();
+  assert.doesNotMatch(await cpu.innerText(), /核/);
+  cpuUsage = 100;
+  cpuCores = 4;
+  await button(page, "刷新").tap();
+  await cpu.getByText("100%", { exact: true }).waitFor();
+  await cpu.getByText("4 核", { exact: true }).waitFor();
+});
+
 test("状态页在手机和桌面展示硬盘使用率, 刷新时独立处理缺失和满盘读数", async t => {
   const page = await phone(t, 320, 844);
   const disk = page.getByRole("meter", { name: "硬盘使用率" });
@@ -33,6 +63,7 @@ test("状态页在手机和桌面展示硬盘使用率, 刷新时独立处理缺
     await page.setViewportSize({ width, height: 844 });
     assert.ok(await page.locator(".resources").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     assert.equal((await disk.boundingBox())?.width, (await memory.boundingBox())?.width);
+    assert.equal((await page.getByRole("meter", { name: "CPU 使用率" }).boundingBox())?.width, (await memory.boundingBox())?.width);
   }
 
   // 用手动刷新模拟设备先缺少统计, 随后恢复上报.

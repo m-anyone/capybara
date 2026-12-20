@@ -26,6 +26,7 @@ var (
 )
 
 type Client struct {
+	cpu                  cpuSampler
 	timezoneCronPath     string
 	timezoneRecoveryPath string
 	managementPorts      string
@@ -44,6 +45,7 @@ type Client struct {
 func New() *Client {
 	// 口令只发送到本机 uhttpd. 使用独立传输层, 固定地址并关闭代理和跳转.
 	return &Client{
+		cpu:                  cpuSampler{read: readCPUTimes},
 		shadowPath:           "/etc/shadow",
 		timezoneCronPath:     RootCrontabPath,
 		timezoneRecoveryPath: "/var/run/capybara-timezone.json",

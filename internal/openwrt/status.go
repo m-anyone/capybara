@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 )
 
-// System 的运行时间以秒为单位, 内存和硬盘容量以字节为单位.
+// System 的运行时间以秒为单位, CPU 使用率为百分比, 内存和硬盘容量以字节为单位.
 type System struct {
 	Hostname        string     `json:"hostname"`
 	Model           string     `json:"model"`
@@ -15,7 +15,8 @@ type System struct {
 	MemoryFree      uint64     `json:"memoryFree"`
 	Kernel          string     `json:"kernel"`
 	Target          string     `json:"target"`
-	Load            []float64  `json:"load"`
+	CPUUsage        *float64   `json:"cpuUsage,omitempty"`
+	CPUCores        int        `json:"cpuCores,omitempty"`
 	MemoryAvailable uint64     `json:"memoryAvailable"`
 	Disk            *DiskUsage `json:"disk,omitempty"`
 	LAN             Interface  `json:"lan"`
@@ -39,7 +40,6 @@ func (c *Client) Status(ctx context.Context) (System, error) {
 			} `json:"release"`
 		} `json:"board"`
 		Info struct {
-			Load   json.RawMessage `json:"load"`
 			Root   json.RawMessage `json:"root"`
 			Uptime *uint64         `json:"uptime"`
 			Memory struct {
@@ -62,9 +62,14 @@ func (c *Client) Status(ctx context.Context) (System, error) {
 	if value := optional[*uint64](info.Memory.Available); value != nil && *value <= info.Memory.Total {
 		available = *value
 	}
+	cpu := c.cpu.usage(ctx)
+	if err := ctx.Err(); err != nil {
+		return System{}, err
+	}
 	return System{
 		Kernel: optional[string](board.Kernel), Target: optional[string](board.Release.Target),
-		Load: loadAverage(info.Load), MemoryAvailable: available, Disk: readDiskUsage(info.Root),
+		CPUUsage: cpu.percent, CPUCores: cpu.cores,
+		MemoryAvailable: available, Disk: readDiskUsage(info.Root),
 		LAN: readInterface(result.LAN), WAN: readInterface(result.WAN),
 		Hostname: board.Hostname, Model: board.Model, Version: board.Release.Version,
 		Uptime: *info.Uptime, MemoryTotal: info.Memory.Total, MemoryFree: *info.Memory.Free,

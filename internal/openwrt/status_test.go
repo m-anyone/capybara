@@ -9,17 +9,20 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStatus(t *testing.T) {
+	cpu := 25.0
 	const board = `"board":{"hostname":"OpenWrt","model":"GL-MT6000","release":{"version":"25.12.6"}}`
 	for _, tc := range []struct {
 		name, output string
+		cpuReady     bool
 		commandErr   error
 		want         System
 		wantErr      error
 	}{
-		{name: "resources and network", output: `{
+		{name: "resources and network", cpuReady: true, output: `{
             "board":{"hostname":"Flint","model":"GL-MT6000","kernel":"6.12.1","release":{"version":"25.12.6","target":"mediatek/filogic"}},
             "info":{"uptime":100,"load":[32768,65536,147456],"memory":{"total":1024,"free":32,"available":400},
                 "root":{"total":901256,"free":857236,"used":44020,"avail":840852},"tmp":{"total":501812,"used":300}},
@@ -28,7 +31,7 @@ func TestStatus(t *testing.T) {
             "wan":{"up":true,"proto":"dhcp","device":"eth1","uptime":88,"ipv4-address":[{"address":"203.0.113.7"}]}
         }`, want: System{
 			Hostname: "Flint", Model: "GL-MT6000", Version: "25.12.6", Kernel: "6.12.1", Target: "mediatek/filogic",
-			Uptime: 100, Load: []float64{0.5, 1, 2.25}, MemoryTotal: 1024, MemoryFree: 32, MemoryAvailable: 400,
+			Uptime: 100, CPUUsage: &cpu, CPUCores: 2, MemoryTotal: 1024, MemoryFree: 32, MemoryAvailable: 400,
 			Disk: &DiskUsage{Total: 901256 * 1024, Used: 44020 * 1024},
 			LAN:  Interface{Up: true, Address: "192.168.1.1", Protocol: "static", Device: "br-lan", Uptime: 90},
 			WAN:  Interface{Up: true, Address: "203.0.113.7", Protocol: "dhcp", Device: "eth1", Uptime: 88},
@@ -53,6 +56,10 @@ func TestStatus(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := testClient(t)
+			c.cpu.at = time.Now().Add(-5 * time.Second)
+			c.cpu.read = func() (cpuTimes, bool) {
+				return cpuTimes{busy: 250, idle: 750, cores: 2}, tc.cpuReady
+			}
 			c.run = func(cmd *exec.Cmd) error {
 				if cmd.Path != "/usr/bin/ucode" || !slices.Equal(cmd.Args, []string{cmd.Path, "-e", statusCode}) || cmd.Stdin != nil || cmd.Stderr != nil {
 					t.Fatal("unexpected ucode command")
