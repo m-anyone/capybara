@@ -66,6 +66,7 @@ func TestAdoptSystemConfig(t *testing.T) {
 	ctx := t.Context()
 	r := &fakeRouter{cronErr: openwrt.ErrCronStopped}
 	a := pendingFixture(t, r)
+	defer a.WaitForSetup()
 	a.AdoptSystemConfig(ctx)
 	want := store.RebootPlan{Enabled: true, Time: "05:07", Days: []int{1, 7}}
 	if r.limitMigrations != 1 || r.plan.Time != "" {

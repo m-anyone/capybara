@@ -49,6 +49,9 @@ func failureReason(action string, status int) string {
 	case 405:
 		return "method"
 	case 409:
+		if action == "devices.limit" {
+			return "config_changed"
+		}
 		if traffic {
 			return "daily"
 		}

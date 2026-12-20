@@ -93,8 +93,9 @@ func TestDeviceLimitsLifecycle(t *testing.T) {
 		}
 	}
 	check("GET", "", 0, 0)
+	r.config.Active = true
 	check("PUT", limitsBody, 0, 10000000)
-	r.config.Active, r.config.Offloading = true, false
+	r.config.Offloading = false
 	check("PUT", `{"mac":"02:ab:cd:ef:12:34","upload":1,"download":0}`, 1, 0)
 	check("GET", "", 1, 0)
 	check("PUT", `{"mac":"02:ab:cd:ef:12:34","upload":0,"download":0}`, 0, 0)
@@ -135,6 +136,7 @@ func TestDeviceLimitInvalid(t *testing.T) {
 func TestDeviceLimitFailures(t *testing.T) {
 	r := &fakeRouter{}
 	h := newHandler(t, r)
+	defer h.WaitForSetup()
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 	for _, tc := range []struct {
 		method string
@@ -147,7 +149,8 @@ func TestDeviceLimitFailures(t *testing.T) {
 		{"GET", &r.failure, openwrt.ErrLimitUnavailable, 424},
 		{"PUT", &r.writeErr, errors.New("write failed"), 503},
 		{"GET", &r.failure, errors.New("read failed"), 503},
-		{"PUT", &r.failure, errors.New("readback failed"), 503},
+		{"PUT", &r.failure, errors.New("readback failed"), 409},
+		{"PUT", &r.failure, openwrt.ErrLimitUnavailable, 409},
 	} {
 		*tc.errPtr = fmt.Errorf("private detail: %w", tc.err)
 		got := settingRequest(h, c, limitsPath, tc.method, limitsBody, nil)

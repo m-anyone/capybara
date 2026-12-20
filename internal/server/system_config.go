@@ -22,8 +22,8 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 	// 现有限速规则沿用 UCI, 为旧部署补齐系统钩子. 两项迁移相互独立.
 	check, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	if err := a.router.RefreshDeviceLimits(check); err != nil {
-		diagnostics.Error(ctx, "devices.refresh", "failed", diagnostics.Reason("unavailable"))
+	if a.refreshDeviceLimits(check) {
+		a.scheduleRetry(&a.limitRetries, a.refreshDeviceLimits)
 	}
 	// 已按日统计的旧部署在升级后补齐 cron. 调度失败时保持 Web 和实时采样可用.
 	_ = a.scheduleTraffic(ctx)

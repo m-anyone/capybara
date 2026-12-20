@@ -1,11 +1,13 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
 
+	"capybara/internal/diagnostics"
 	"capybara/internal/openwrt"
 )
 
@@ -40,16 +42,24 @@ func (a *api) deviceLimits(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// 为系统应用限速规则和失败时的回滚预留响应时间.
-		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(60 * time.Second))
 		err = a.router.SetDeviceLimit(ctx, limit)
 	}
 
 	// 保存成功后读回系统限速规则和生效状态.
 	if err == nil {
 		config, err = a.router.DeviceLimits(ctx)
+		// 保存后到回读之间也可能发生接口切换. 运行规则尚未匹配时交给后台核对.
+		if r.Method == http.MethodPut && (err != nil || !config.Active) {
+			err = openwrt.ErrLimitPending
+		}
 	}
 	if err != nil {
 		switch {
+		case r.Method == http.MethodPut && errors.Is(err, openwrt.ErrLimitPending):
+			a.recordLimitFailure(ctx, err)
+			a.scheduleRetry(&a.limitRetries, a.refreshDeviceLimits)
+			w.WriteHeader(http.StatusConflict)
 		case errors.Is(err, openwrt.ErrInvalidLimit):
 			w.WriteHeader(http.StatusBadRequest)
 		case errors.Is(err, openwrt.ErrLimitUnavailable):
@@ -64,4 +74,31 @@ func (a *api) deviceLimits(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(config)
+}
+
+// 启动和重试都按系统现有规则同步, 同一轮故障只记录首次失败和最终恢复.
+func (a *api) refreshDeviceLimits(ctx context.Context) bool {
+	pending := a.limitPending.Load()
+	if err := a.router.RefreshDeviceLimits(ctx); err != nil {
+		if ctx.Err() != context.Canceled {
+			a.recordLimitFailure(ctx, err)
+		}
+		return true
+	}
+	// 核对期间若又有新提交待确认, 由下一轮核对记录恢复结果.
+	if pending != 0 && a.limitPending.CompareAndSwap(pending, 0) {
+		diagnostics.Info(ctx, "devices.refresh", "recovered")
+	}
+	return false
+}
+
+func (a *api) recordLimitFailure(ctx context.Context, err error) {
+	if a.limitPending.Add(1) != 1 {
+		return
+	}
+	reason := "unavailable"
+	if errors.Is(err, openwrt.ErrLimitPending) {
+		reason = "config_changed"
+	}
+	diagnostics.Error(ctx, "devices.refresh", "failed", diagnostics.Reason(reason))
 }
