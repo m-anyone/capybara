@@ -49,7 +49,7 @@ type hostWriteOptions struct {
 }
 
 func (c *Client) SetHosts(ctx context.Context, revision string, hosts []Host) error {
-	if !ValidHostsRevision(revision) {
+	if !ValidRevision(revision) {
 		return ErrInvalidHosts
 	}
 	return c.setHosts(ctx, hosts, hostWriteOptions{revision: revision})

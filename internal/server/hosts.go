@@ -46,7 +46,7 @@ func (a *api) hosts(w http.ResponseWriter, r *http.Request) {
 		if !readObject(w, r, 96<<10, map[string]any{"hosts": &input, "revision": &revision}) {
 			return
 		}
-		if !openwrt.ValidHostsRevision(revision) {
+		if !openwrt.ValidRevision(revision) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}

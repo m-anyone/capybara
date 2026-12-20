@@ -2,9 +2,6 @@ package openwrt
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"regexp"
 	"slices"
 	"strconv"
@@ -34,7 +31,6 @@ type WiFiRadioSettings struct {
 	CurrentPower   *int     `json:"currentPower,omitempty"`
 }
 
-var radioRevision = regexp.MustCompile("^[0-9a-f]{32}$")
 var radioMode = regexp.MustCompile("^(NOHT|HT40[+-]|(HT|VHT|HE|EHT)(20|40|80|160|320|80[+]80))$")
 
 func radioNumber(s string, min, max int) bool {
@@ -43,7 +39,7 @@ func radioNumber(s string, min, max int) bool {
 }
 
 func ValidWiFiRadioInput(v WiFiRadioInput) bool {
-	return wifiSection.MatchString(v.ID) && len(v.ID) <= 64 && radioRevision.MatchString(v.Revision) &&
+	return wifiSection.MatchString(v.ID) && len(v.ID) <= 64 && ValidRevision(v.Revision) &&
 		validRadioFields(v.Channel, v.HTMode, v.TXPower)
 }
 
@@ -56,9 +52,7 @@ func validRadioFields(channel, mode, power string) bool {
 // 版本只取决于配置和受影响的 AP. 实际信道、客户端变化和自动功率调整不影响正在编辑的表单.
 func (r WiFiRadio) revision(country string) string {
 	s := r.Settings
-	data, _ := json.Marshal([]any{r.ID, r.Band, r.Disabled, country, s.Channel, s.HTMode, s.TXPower, s.SSIDs})
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:16])
+	return Revision([]any{r.ID, r.Band, r.Disabled, country, s.Channel, s.HTMode, s.TXPower, s.SSIDs})
 }
 
 func (c *Client) SetWiFiRadio(ctx context.Context, v WiFiRadioInput) error {

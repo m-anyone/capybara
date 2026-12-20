@@ -13,7 +13,7 @@ func TestHostsRevision(t *testing.T) {
 		t.Fatal("inconsistent empty list revision")
 	}
 	revision := HostsRevision([]Host{a, b})
-	if !ValidHostsRevision(revision) || revision != HostsRevision([]Host{a, b}) {
+	if !ValidRevision(revision) || revision != HostsRevision([]Host{a, b}) {
 		t.Fatal("invalid or unstable revision")
 	}
 	for _, changed := range [][]Host{{b, a}, {a}, {a, {b.Name, a.IP}}, {a, {"other.lan", b.IP}}} {

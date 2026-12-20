@@ -1,3 +1,4 @@
+import { isRevision } from "./revision.ts";
 import type { WiFiRadio } from "./wifi.ts";
 
 export interface WiFiRadioInput {
@@ -18,10 +19,6 @@ export interface WiFiRadioSettings extends WiFiRadioInput {
   currentPower?: number;
 }
 
-function validRevision(value: string) {
-  return typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
-}
-
 function option(value: string) {
   return typeof value === "string" && /^[a-zA-Z0-9_.+-]{0,32}$/.test(value);
 }
@@ -40,7 +37,7 @@ function list<T>(values: T[], valid: (value: T) => boolean) {
 
 // 当前配置可能由 LuCI 写入, 保留原值. 可选值和实时数据各自校验, 仅提取公开字段.
 export function readRadioSettings(data: WiFiRadioSettings): WiFiRadioSettings | undefined {
-  if (!validRevision(data?.revision) || !option(data.channel) || !option(data.htmode) || !option(data.txpower)
+  if (!isRevision(data?.revision) || !option(data.channel) || !option(data.htmode) || !option(data.txpower)
     || !list(data.channels, channelNumber) || !list(data.dfs, ch => data.channels.includes(ch))
     || !list(data.htmodes, value => !!value && option(value)) || !list(data.powers, power)
     || !Array.isArray(data.ssids) || !data.ssids.every(name => typeof name === "string" && !/\p{Cc}/u.test(name))
@@ -89,7 +86,7 @@ function fitsWidth(band: string, channels: number[], ch: number, htmode: string)
 
 export function wiFiRadioError(radio: WiFiRadio, input: WiFiRadioInput): string {
   const s = radio?.settings;
-  if (!s || !validRevision(s.revision) || !["2g", "5g"].includes(radio.band)) return "请刷新无线网卡信息";
+  if (!s || !isRevision(s.revision) || !["2g", "5g"].includes(radio.band)) return "请刷新无线网卡信息";
   if (!input || !option(input.channel) || !option(input.htmode) || !option(input.txpower)) return "请检查无线网卡设置";
   const { channel, htmode, txpower } = input;
   if (s.channel !== channel && (!s.channels.length || (channel !== "auto" && !s.channels.some(n => String(n) === channel)))) {
