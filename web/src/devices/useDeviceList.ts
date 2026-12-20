@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+import { loadDeviceBlocks } from "../api/deviceBlocks";
 import { loadDevices, type Device } from "../api/devices";
 import { message } from "../api/session";
+import { useSetting } from "../hooks/useSetting";
 
 export type SessionExpired = (session: null) => void;
 export type DeviceList = ReturnType<typeof useDeviceList>;
@@ -11,9 +13,27 @@ export function useDeviceList(active: boolean, onChange: SessionExpired) {
   const [updated, setUpdated] = useState<Date>();
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [blockTarget, setBlockTarget] = useState<Device | "list">();
+  const [blockNames, setBlockNames] = useState(new Map<string, string>());
+  const blocks = useSetting(loadDeviceBlocks, onChange, active ? 0 : null);
+
+  // 名单独立于在线设备. 每次打开弹窗都重新读取, 保存时只核对目标 MAC.
+  function showBlocks(target: Device | "list") {
+    blocks.clear();
+    blocks.retry();
+    setBlockTarget(target);
+  }
+
+  // 拉黑可能使设备立即离线, 仅在本次设备页内保留确认时的主机名.
+  function rememberBlocked(device: Device) {
+    if (device.hostname) setBlockNames(names => new Map(names).set(device.mac, device.hostname));
+  }
 
   useEffect(() => {
     if (!active) {
+      setBlockTarget(undefined);
+      setBlockNames(new Map());
+      blocks.clear();
       setRows(undefined);
       setError("");
       setUpdated(undefined);
@@ -64,5 +84,8 @@ export function useDeviceList(active: boolean, onChange: SessionExpired) {
     setRows(rows => rows?.map(row => row.mac === mac ? { ...row, note } : row));
     refresh();
   }
-  return { rows, updated, error, busy, refresh, saved };
+  return {
+    rows, updated, error, busy, refresh, saved,
+    blocks, blockTarget, blockNames, rememberBlocked, showBlocks, closeBlocks: () => setBlockTarget(undefined),
+  };
 }

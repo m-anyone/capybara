@@ -32,6 +32,7 @@ const responses = {
     mac: "02:12:34:56:78:9b", connection: "wired", ssid: "", interface: "lan1", signal: null,
     connectedSeconds: null, addresses: [ipv6], hostname: "a".repeat(63), note: "b".repeat(64),
   }] },
+  "device-blocks": { devices: [] },
   "device-limits": { limits: [{ mac, download: 102400, upload: 20480 }], offloading: false, active: true },
   "traffic-reset": { revision: "b".repeat(32) },
   "device-traffic": { mac, start: routerTime, totals: Array(5).fill({ download: 8765432109, upload: 123456789 }) },

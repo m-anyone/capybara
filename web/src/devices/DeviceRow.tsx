@@ -9,6 +9,8 @@ import type { SessionExpired } from "./useDeviceList";
 
 interface Props {
   device: Device;
+  blocked: boolean;
+  showBlocks: (target: Device | "list") => void;
   expanded: boolean;
   toggle: () => void;
   edit: (field: "hostname" | "ip" | "note") => void;
@@ -21,7 +23,7 @@ const connections = {
   unknown: { title: "未知", icon: "lan" },
 } as const;
 
-export function DeviceRow({ device, expanded, toggle, edit, onChange }: Props) {
+export function DeviceRow({ device, blocked, showBlocks, expanded, toggle, edit, onChange }: Props) {
   const { mac, hostname, connection, ssid, signal, connectedSeconds, addresses, note } = device;
   const { title, icon } = connections[connection];
   const band = deviceBand(device);
@@ -59,12 +61,18 @@ export function DeviceRow({ device, expanded, toggle, edit, onChange }: Props) {
           {device.fixedIp && <small>{device.fixedIp === addresses[0] ? "已固定" : "固定 IP " + device.fixedIp}</small>}
           {addresses.length > 1 && <small>另有 {addresses.length - 1} 个地址</small>}
         </div>
-        <div className="device-note" onClick={event => event.stopPropagation()}>
-          {note ? <span>{note}</span> : (
-            <Button size="sm" variant="ghost" onPress={() => edit("note")}>添加备注<Icon name="edit" /></Button>
-          )}
-          {note && <Button variant="ghost" size="sm" isIconOnly aria-label="编辑备注"
-            onPress={() => edit("note")}><Icon name="edit" /></Button>}
+        <div className="device-actions" onClick={event => event.stopPropagation()}>
+          <div className="device-note">
+            {note ? <span>{note}</span> : (
+              <Button size="sm" variant="ghost" onPress={() => edit("note")}>添加备注<Icon name="edit" /></Button>
+            )}
+            {note && <Button variant="ghost" size="sm" isIconOnly aria-label="编辑备注"
+              onPress={() => edit("note")}><Icon name="edit" /></Button>}
+          </div>
+          <Button size="sm" variant="ghost" className={blocked ? "text-muted" : "text-danger"}
+            aria-haspopup="dialog" aria-describedby={mac} onPress={() => showBlocks(blocked ? "list" : device)}>
+            {blocked ? "已拉黑" : "拉黑"}
+          </Button>
         </div>
       </div>
       {expanded && (

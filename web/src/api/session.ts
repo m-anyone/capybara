@@ -1,5 +1,6 @@
 import type { HostList } from "./hosts";
 import type { HostnameUpdate } from "./hostname";
+import type { DeviceBlockUpdate } from "./deviceBlocks";
 import type { DeviceHostname } from "./deviceHostname";
 import type { DeviceIPUpdate } from "./deviceIP";
 import type { DeviceLimitUpdate } from "./limits";
@@ -41,7 +42,7 @@ export interface Session {
 }
 
 type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
-  | "hosts" | "saveHosts" | "devices" | "deviceHostname" | "deviceIP" | "saveDeviceNote"
+  | "hosts" | "saveHosts" | "devices" | "deviceBlocks" | "deviceHostname" | "deviceIP" | "saveDeviceNote"
   | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
   | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered" | "wifiHealth"
   | "limits" | "logs" | "settings" | "update" | "recovery";
@@ -50,6 +51,7 @@ type SystemSettings = {
   "/api/session/hosts": HostList;
   "/api/session/device-hostname": DeviceHostname;
   "/api/session/device-ip": DeviceIPUpdate;
+  "/api/session/device-blocks": DeviceBlockUpdate;
   "/api/session/timezone": { zone: string; revision: string };
   "/api/session/reboot-plan": RebootPlan & { expected: RebootPlan };
 };
@@ -146,6 +148,16 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     503: "主机记录保存失败, 请稍后重试",
   },
   devices: { 503: "连接设备加载失败, 请稍后重试" },
+  deviceBlocks: {
+    0: "拉黑名单响应异常, 请重新加载",
+    400: "MAC 地址, 拉黑状态或备注无效",
+    409: "WiFi 配置已变化或有待应用的更改, 请重新加载后核对",
+    412: "该设备的拉黑状态或备注已变化, 请核对后再操作",
+    422: "WiFi 的 MAC 过滤配置存在冲突, 请在 LuCI 中核对后重试",
+    424: "WiFi 配置等待恢复, 可在设置页查看进度",
+    500: "WiFi 配置回滚失败, 请通过有线 LAN 在 LuCI 中核对无线设置",
+    503: "拉黑名单暂时无法读取或更改, 请稍后重试",
+  },
   deviceIP: {
     0: "固定 IP 响应异常, 请重新加载",
     400: "MAC 地址或 IPv4 地址无效",
