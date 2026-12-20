@@ -20,14 +20,18 @@ async function traffic(t: TestContext, width: number) {
   return { page, button, expand };
 }
 
+const trafficSample = {
+  mac: "02:12:34:56:78:9a", start: "2026-12-20T08:00:00+08:00",
+  totals: [1, 3, 7, 30, 90].map(days => ({ download: days * 2048, upload: days * 1024 })),
+};
+
 for (const width of [320, 1280]) {
   test(`${width}px 流量存储提醒与统计和重置共存, 恢复后自动清除`, async t => {
     const { page, button, expand } = await traffic(t, width);
     let recovered = false;
     const storage = { overdueDays: 3, lowSpaceBytes: width === 320 ? 0 : 4 * 1024 ** 2 - 1 };
     await page.route("**/api/session/device-traffic?*", route => route.fulfill({ json: {
-      mac: "02:12:34:56:78:9a", start: "2026-12-20T08:00:00+08:00",
-      totals: [1, 3, 7, 30, 90].map(days => ({ download: days * 2048, upload: days * 1024 })),
+      ...trafficSample,
       storage: recovered ? undefined : storage,
     } }));
     await expand();
@@ -53,6 +57,67 @@ for (const width of [320, 1280]) {
     await page.getByText("0 B/s").first().waitFor();
     assert.equal(await button("七天").getAttribute("aria-pressed"), "true");
     assert.ok(await button("重置流量统计").isEnabled());
+  });
+
+  test(`${width}px 修复归档计划时保留速率和统计, 计划被修改后重新核对`, async t => {
+    const { page, button, expand } = await traffic(t, width);
+    const initial = { reason: "apply", retrying: true, revision: "a".repeat(32) };
+    const edited = { reason: "conflict", retrying: false, revision: "b".repeat(32) };
+    let issue: typeof initial | undefined = initial;
+    let state = "idle", finish = false;
+    const writes: unknown[] = [];
+    await page.route("**/api/session/device-traffic?*", route => route.fulfill({ json: {
+      ...trafficSample, storage: { overdueDays: 3 }, archiveIssue: issue,
+    } }));
+    await page.route("**/api/session/traffic-archive", route => {
+      const request = route.request();
+      if (request.method() === "POST") {
+        writes.push(request.postDataJSON());
+        state = "running";
+        return route.fulfill({ status: 202, json: { state, reason: "" } });
+      }
+      // 首次修复失败. 用户重试前另一端改写了任务, 再次检查时任务已恢复.
+      if (state === "running" && finish) {
+        state = ["failed", "changed", "success"][writes.length - 1];
+        if (state === "changed") issue = edited;
+        if (state === "success") issue = undefined;
+      }
+      return route.fulfill({ json: { state, reason: state === "failed" ? "apply" : "" } });
+    });
+    await expand();
+    const warning = page.getByRole("status").filter({ hasText: "流量归档计划异常" });
+    const storage = page.getByRole("status").filter({ hasText: "流量存储提醒" });
+    await warning.getByText(/自动重试/).first().waitFor();
+    await storage.waitFor();
+    await button("七天").tap();
+    await page.getByText("21 KB", { exact: true }).waitFor();
+    await page.getByText("0 B/s").first().waitFor();
+    const checkTraffic = async () => {
+      assert.ok(await page.locator(".device-details").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      assert.equal(await button("七天").getAttribute("aria-pressed"), "true");
+      assert.ok(await page.getByText("21 KB", { exact: true }).isVisible());
+      assert.ok(await page.getByText("0 B/s").first().isVisible());
+      assert.ok(await storage.isVisible());
+      assert.ok(await button("重置流量统计").isEnabled());
+    };
+    await checkTraffic();
+    assert.equal(writes.length, 0);
+    await button("修复归档计划").tap();
+    await warning.getByText("正在修复归档计划").waitFor();
+    await checkTraffic();
+    finish = true;
+    await button("重试").tap();
+    await button("重新检查").waitFor();
+    assert.match(await warning.innerText(), /归档计划已变化.*手动修改/);
+    assert.doesNotMatch(await warning.innerText(), /自动重试/);
+    assert.equal(await button("修复归档计划").count(), 0);
+    assert.deepEqual(writes, [{ expected: initial.revision }, { expected: initial.revision }]);
+    await checkTraffic();
+    await button("重新检查").tap();
+    await warning.waitFor({ state: "detached" });
+    assert.deepEqual(writes.at(2), { expected: edited.revision });
+    assert.equal(writes.length, 3);
+    await checkTraffic();
   });
 }
 
