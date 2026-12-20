@@ -2,7 +2,7 @@ import { readJSON, request, responseError, SessionError } from "./session.ts";
 import { readRuntime, type WiFiBandRuntime } from "./wifiRuntime.ts";
 import { readRadioSettings, wiFiRadioDfs, wiFiRadioError, type WiFiRadioInput, type WiFiRadioSettings } from "./radio.ts";
 import {
-  expectedAccess, passwordError, prepareWiFiUpdate, ssidError, validAccess,
+  expectedAccess, expectedRadios, passwordError, prepareWiFiUpdate, ssidError, validAccess,
   validGateway, validID, validRadios, validRef, wiFiError,
 } from "./wifiValidation.ts";
 
@@ -24,11 +24,11 @@ export interface WiFiRadio {
 export interface WiFiRef {
   id: string;
   radio: string;
+  secondary?: string;
   ssid: string;
 }
 
 export interface WiFiNetwork extends WiFiRef {
-  secondary?: string;
   encryption: string;
   disabled: boolean;
   internet: boolean;
@@ -85,7 +85,6 @@ async function readWiFi(response: Response, action: "wifi" | "wifiRadio" = "wifi
   });
   const networks = data.networks.map(row => {
     if (!validRef(row) || typeof row.encryption !== "string" || typeof row.disabled !== "boolean"
-      || (row.secondary !== undefined && !validRadios([row.radio, row.secondary]))
       || (row.canChangeBands !== undefined && typeof row.canChangeBands !== "boolean")
       || (row.connected != null && (!Number.isSafeInteger(row.connected) || row.connected < 0))
       || (row.lan !== undefined && typeof row.lan !== "boolean")
@@ -122,27 +121,26 @@ export async function addWiFi(input: WiFiInput): Promise<WiFiConfig | null> {
   return readWiFi(await request(endpoint, "POST", body, AbortSignal.timeout(60_000)));
 }
 
-// 联合发送接口标识, 无线设备和名称, 供服务端识别已过期的页面数据.
-function reference(ref: WiFiRef): WiFiRef {
+// 以弹窗打开时的全部网卡核对操作范围, 与用户选择的目标频段分开提交.
+function reference(ref: WiFiRef) {
   if (!validRef(ref)) throw new SessionError(400, "wifi");
-  return { id: ref.id, radio: ref.radio, ssid: ref.ssid };
+  return { id: ref.id, radio: ref.radio, ssid: ref.ssid, expectedRadios: expectedRadios(ref) };
 }
 
-export async function deleteWiFi(network: WiFiRef & { secondary?: string }): Promise<WiFiConfig | null> {
-  const ref = reference(network);
-  // 删除范围以弹窗展示的原始网卡为准, 连接数和运行状态可随时变化.
-  const expectedRadios = network.secondary === undefined ? [ref.radio] : [ref.radio, network.secondary];
-  if (!validRadios(expectedRadios)) throw new SessionError(400, "wifi");
-  const response = await request(endpoint, "DELETE", { ...ref, expectedRadios }, AbortSignal.timeout(60_000));
-  if (response.status === 409) throw responseError(response, "wifiDelete");
+function readChange(response: Response, action: "wifiEdit" | "wifiDelete" = "wifiEdit") {
+  if (response.status === 409) throw responseError(response, action);
   return readWiFi(response);
+}
+
+export async function deleteWiFi(ref: WiFiRef): Promise<WiFiConfig | null> {
+  return readChange(await request(endpoint, "DELETE", reference(ref), AbortSignal.timeout(60_000)), "wifiDelete");
 }
 
 export async function editWiFi(ref: WiFiRef, newSSID: string, password = ""): Promise<WiFiConfig | null> {
   if (ssidError(newSSID) || (password !== "" && passwordError(password))) throw new SessionError(400, "wifi");
   // 原名称用于核对目标. 空密码省略字段, 由路由器保留现有凭据.
   const body = { ...reference(ref), newSSID, password: password || undefined };
-  return readWiFi(await request(endpoint, "PATCH", body, AbortSignal.timeout(60_000)));
+  return readChange(await request(endpoint, "PATCH", body, AbortSignal.timeout(60_000)));
 }
 
 export async function updateWiFi(network: WiFiNetwork, update: WiFiUpdate): Promise<WiFiConfig | null> {
@@ -150,7 +148,7 @@ export async function updateWiFi(network: WiFiNetwork, update: WiFiUpdate): Prom
   if (typeof fields === "string" || !Object.keys(fields).length) throw new SessionError(400, "wifi");
   const access = fields.access && { ...fields.access, expectedAccess: expectedAccess(network) };
   const body = { ...reference(network), update: { ...fields, access } };
-  return readWiFi(await request(endpoint, "PATCH", body, AbortSignal.timeout(90_000)));
+  return readChange(await request(endpoint, "PATCH", body, AbortSignal.timeout(90_000)));
 }
 
 export async function setWiFiAccess(
@@ -162,20 +160,20 @@ export async function setWiFiAccess(
   if (!validAccess({ internet, lan, admin }) || !validAccess(before)
     || (before.gateway && !validGateway(before.gateway))) throw new SessionError(400, "wifi");
   const body = { ...ref, internet, lan, admin, expectedAccess: before };
-  return readWiFi(await request(endpoint, "PUT", body, AbortSignal.timeout(90_000)));
+  return readChange(await request(endpoint, "PUT", body, AbortSignal.timeout(90_000)));
 }
 
 // 单独提交目标启用状态, 保留路由器上的频段和访问权限.
 export async function setWiFiEnabled(ref: WiFiRef, enabled: boolean): Promise<WiFiConfig | null> {
   if (typeof enabled !== "boolean") throw new SessionError(400, "wifi");
   const body = { ...reference(ref), enabled };
-  return readWiFi(await request(endpoint, "PATCH", body, AbortSignal.timeout(60_000)));
+  return readChange(await request(endpoint, "PATCH", body, AbortSignal.timeout(60_000)));
 }
 
 export async function setWiFiBands(ref: WiFiRef, radios: string[]): Promise<WiFiConfig | null> {
   if (!validRadios(radios)) throw new SessionError(400, "wifi");
   const body = { ...reference(ref), radios: [...radios] };
-  return readWiFi(await request(endpoint, "PATCH", body, AbortSignal.timeout(60_000)));
+  return readChange(await request(endpoint, "PATCH", body, AbortSignal.timeout(60_000)));
 }
 
 export async function setWiFiRadio(radio: WiFiRadio, input: WiFiRadioInput): Promise<WiFiConfig | null> {

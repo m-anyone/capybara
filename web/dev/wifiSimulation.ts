@@ -7,12 +7,12 @@ import { bandIDs } from "../src/wifi/bands.ts";
 import { editRadio, mt6000Radios, radioSnapshot, type FiveGHzState } from "./radioSimulation.ts";
 
 // 每个逻辑 WiFi 独占一个 /24 网段, 同名双频共用网关. 删除后可重新分配空闲网段.
-function nextGateway(config: WiFiConfig): string {
+function nextGateway(config: WiFiConfig, action: "wifi" | "wifiEdit"): string {
   for (let subnet = 240; subnet <= 254; subnet++) {
     const prefix = `192.168.${subnet}.`;
     if (!config.networks.some(row => row.gateway?.startsWith(prefix))) return prefix + "1";
   }
-  throw new SessionError(409, "wifi");
+  throw new SessionError(409, action);
 }
 
 const defaults = { disabled: false, canToggle: true, canChangeBands: true };
@@ -40,27 +40,29 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
   let fiveGHz: FiveGHzState = "running";
   const snapshot = () => radioSnapshot(config, fiveGHz);
   let counter = 0;
-  function findNetwork(ref: WiFiRef) {
+  function findNetwork(ref: WiFiRef, action: "wifiEdit" | "wifiDelete" = "wifiEdit") {
     const item = config.networks.find(n => n.id === ref.id && n.radio === ref.radio && n.ssid === ref.ssid);
-    if (!item) throw new SessionError(409, "wifi");
+    // 主网卡保留时另一端仍可增减或更换副网卡, 写入前核对整组.
+    if (!item || item.secondary !== ref.secondary) throw new SessionError(409, action);
     return item;
   }
-  function findManaged(ref: WiFiRef) {
-    const item = findNetwork(ref);
-    if (!item.canToggle) throw new SessionError(409, "wifi");
+  function findManaged(ref: WiFiRef, action: "wifiEdit" | "wifiDelete" = "wifiEdit") {
+    const item = findNetwork(ref, action);
+    if (!item.canToggle) throw new SessionError(409, action);
     return item;
   }
   function checkAccess(ref: WiFiNetwork, item: WiFiNetwork) {
     if (!item.canToggle || ref.gateway !== item.gateway || ref.internet !== item.internet ||
-      !!ref.lan !== !!item.lan || !!ref.admin !== !!item.admin) throw new SessionError(409, "wifi");
+      !!ref.lan !== !!item.lan || !!ref.admin !== !!item.admin) throw new SessionError(409, "wifiEdit");
   }
   // 先校验所有目标频段, 再一次性启用无线设备, 保护同一设备上的其他热点.
   function enableRadios(ids: string[], currentID?: string) {
+    const action = currentID ? "wifiEdit" : "wifi";
     const radios = ids.map(id => {
       const radio = config.radios.find(r => r.id === id);
-      if (!radio) throw new SessionError(409, "wifi");
+      if (!radio) throw new SessionError(409, action);
       if (radio.disabled && config.networks.some(n => n.id !== currentID && !n.disabled && bandIDs(n).includes(id))) {
-        throw new SessionError(409, "wifi");
+        throw new SessionError(409, action);
       }
       return radio;
     });
@@ -70,11 +72,11 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
   function applyChanges(item: WiFiNetwork, fields: WiFiUpdate) {
     const next = { ...item };
     if (fields.access) {
-      next.gateway ??= nextGateway(config);
+      next.gateway ??= nextGateway(config, "wifiEdit");
       Object.assign(next, fields.access);
     }
     if (fields.radios) {
-      if (!item.canToggle || !item.canChangeBands) throw new SessionError(409, "wifi");
+      if (!item.canToggle || !item.canChangeBands) throw new SessionError(409, "wifiEdit");
       next.radio = fields.radios[0];
       if (fields.radios.length === 2) next.secondary = fields.radios[1];
       else delete next.secondary;
@@ -102,7 +104,7 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
     async addWiFi(input) {
       if (wiFiError(input, config)) throw new SessionError(400, "wifi");
       const { ssid, radio, secondary, encryption, enabled = true, internet, lan = false, admin = false } = input;
-      const gateway = nextGateway(config);
+      const gateway = nextGateway(config, "wifi");
       if (enabled) enableRadios(bandIDs(input));
       let id: string;
       do { id = "ap" + ++counter; } while (config.networks.some(row => row.id === id));
@@ -122,13 +124,11 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
       const fields = prepareWiFiUpdate(ref, update, config);
       if (typeof fields === "string" || !Object.keys(fields).length) throw new SessionError(400, "wifi");
       if (fields.access) checkAccess(ref, item);
-      if ((fields.password || fields.encryption) && ref.encryption !== item.encryption) throw new SessionError(409, "wifi");
+      if ((fields.password || fields.encryption) && ref.encryption !== item.encryption) throw new SessionError(409, "wifiEdit");
       return applyChanges(item, fields);
     },
     async deleteWiFi(ref) {
-      const item = findManaged(ref);
-      // findManaged 已核对主网卡, 再核对用户确认的另一块网卡.
-      if (item.secondary !== ref.secondary) throw new SessionError(409, "wifiDelete");
+      const item = findManaged(ref, "wifiDelete");
       config.networks = config.networks.filter(n => n !== item);
       return snapshot();
     },
@@ -144,7 +144,7 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
     },
     async setWiFiBands(ref, radios) {
       const item = findManaged(ref);
-      if (!item.canChangeBands) throw new SessionError(409, "wifi");
+      if (!item.canChangeBands) throw new SessionError(409, "wifiEdit");
       if (wiFiBandError(radios, config, item.ssid, item.id)) throw new SessionError(400, "wifi");
       return applyChanges(item, { radios });
     },

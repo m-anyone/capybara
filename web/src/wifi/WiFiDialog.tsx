@@ -92,7 +92,7 @@ export function WiFiDialog({ api, action, config, onClose, onSave }: Props) {
               {!deleting && showError && invalid && <p className="w-full text-sm text-danger">{invalid}</p>}
               {error && (
                 <p role="alert" className="w-full text-sm text-danger">
-                  {error}{conflict && (deleting ? ". 请关闭弹窗并重新确认名称和频段." : ". 请关闭弹窗并根据最新配置重新确认.")}
+                  {error}{conflict && (deleting ? ". 请关闭弹窗并重新确认名称和频段." : ". 请关闭弹窗, 核对最新频段和设置后重新确认.")}
                 </p>
               )}
               <Button type="button" variant="secondary" isDisabled={busy}

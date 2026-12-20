@@ -24,8 +24,12 @@ export function passwordError(password: string): string {
     ? "" : "WiFi 密码需为 8 到 63 个可打印的 ASCII 字符";
 }
 
+export function expectedRadios({ radio, secondary }: WiFiRef): string[] {
+  return secondary === undefined ? [radio] : [radio, secondary];
+}
+
 export function validRef(ref: WiFiRef): boolean {
-  return validID(ref?.id) && validID(ref.radio) && !ssidError(ref.ssid);
+  return validID(ref?.id) && validRadios(expectedRadios(ref)) && !ssidError(ref.ssid);
 }
 
 export function validRadios(radios: string[]): boolean {
@@ -61,8 +65,7 @@ export function canEditWiFiPassword(encryption: string): boolean {
 
 export function wiFiEditError(network: WiFiNetwork, newSSID: string, password: string, config: WiFiConfig): string {
   if (newSSID !== network.ssid) {
-    const radios = network.secondary ? [network.radio, network.secondary] : [network.radio];
-    const error = ssidError(newSSID) || duplicateError(radios, config, newSSID, network.id);
+    const error = ssidError(newSSID) || duplicateError(expectedRadios(network), config, newSSID, network.id);
     if (error) return error;
   }
   if (password === "") return "";
@@ -89,7 +92,7 @@ export function prepareWiFiUpdate(network: WiFiNetwork, update: WiFiUpdate, conf
     if (error) return error;
     fields.newSSID = newSSID;
   }
-  const original = network.secondary ? [network.radio, network.secondary] : [network.radio];
+  const original = expectedRadios(network);
   if (radios !== undefined) {
     if (!validRadios(radios)) return "请选择一到两个不同的无线设备";
     if (radios.length !== original.length || !original.every(id => radios.includes(id))) {

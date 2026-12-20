@@ -59,6 +59,29 @@ test("删除需重新确认增减的频段, 运行状态和连接数变化允许
   assert.deepEqual((await api.deleteWiFi(confirmed))?.networks.map(n => n.id), [home.id]);
 });
 
+test("原主网卡和名称相同时, 增减或替换副网卡会阻止旧窗口的全部编辑操作", async () => {
+  const api = simulateWiFi();
+  const [home, iot] = (await api.loadWiFi())!.networks;
+  await api.setWiFiBands(home, ["radio0"]);
+  const changed = (await api.setWiFiBands(iot, ["radio0", "radio1"]))!;
+  const replaced = { ...changed.networks[1], secondary: "radio2" };
+  const conflict = { status: 409, message: /配置冲突.*修改已取消/ };
+  for (const stale of [home, iot, replaced]) {
+    await assert.rejects(api.editWiFi(stale, input.ssid, input.password), conflict);
+    await assert.rejects(api.updateWiFi(stale, { enabled: false }), conflict);
+    await assert.rejects(api.setWiFiEnabled(stale, false), conflict);
+    await assert.rejects(api.setWiFiAccess(stale, !stale.internet, false, false), conflict);
+    await assert.rejects(api.setWiFiBands(stale, ["radio1"]), conflict);
+    assert.deepEqual(await api.loadWiFi(), changed);
+  }
+  // 刷新后再次确认, 即使 5 GHz 的运行状态和连接数发生变化也能停用整组.
+  api.set5GHzState("failed");
+  const current = changed.networks[1];
+  const saved = await api.updateWiFi(current, { enabled: false });
+  assert.equal(saved?.networks[1].disabled, true);
+  assert.deepEqual(saved?.networks[1].runtime?.map(band => band.state), ["disabled", "disabled"]);
+});
+
 test("双频编辑保持网段和权限, 变更后重置连接数, 拒绝过期标识与冲突", async () => {
   const api = simulateWiFi();
   const before = (await api.loadWiFi())!;
@@ -190,7 +213,7 @@ test("旧共享网络迁移时校验权限和空闲网段, 分配失败时保留
   assert.deepEqual(await api.loadWiFi(), config);
   for (let i = 0; i < 14; i++) await api.addWiFi({ ...input, ssid: "测试" + i });
   const before = await api.loadWiFi();
-  await assert.rejects(api.setWiFiAccess(shared, false, false, false), { status: 409 });
+  await assert.rejects(api.setWiFiAccess(shared, false, false, false), { status: 409, message: /修改已取消/ });
   assert.deepEqual(await api.loadWiFi(), before);
 });
 
@@ -301,8 +324,8 @@ test("双频中任一无线设备会连带开启其他热点时拒绝整组启�
   iot.radio = "radio1";
   const api = simulateWiFi(config);
   const before = await api.loadWiFi();
-  await assert.rejects(api.setWiFiEnabled(home, true), { status: 409 });
-  await assert.rejects(api.addWiFi(input), { status: 409 });
+  await assert.rejects(api.setWiFiEnabled(home, true), { status: 409, message: /修改已取消/ });
+  await assert.rejects(api.addWiFi(input), { status: 409, message: /请检查同名网络/ });
   assert.deepEqual(await api.loadWiFi(), before);
 });
 

@@ -15,7 +15,7 @@ test("同一错误保留业务文案和状态, 从对应响应附加请求编号
   await assert.rejects(editWiFi(ref, "新名称"), error => {
     assert.ok(error instanceof SessionError);
     assert.equal(error.status, 409);
-    assert.equal(message(error), message(new SessionError(409, "wifi")) + " (请求编号 " + id + ")");
+    assert.equal(message(error), message(new SessionError(409, "wifiEdit")) + " (请求编号 " + id + ")");
     return true;
   });
   mock.mock.mockImplementation(() => new Response("internal", { status: 500, headers }));

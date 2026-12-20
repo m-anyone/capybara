@@ -37,7 +37,8 @@ export interface Session {
 
 type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
   | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup" | "trafficReset"
-  | "config" | "importConfig" | "recoverConfig" | "wifi" | "wifiDelete" | "wifiRadio" | "limits" | "logs" | "settings" | "update";
+  | "config" | "importConfig" | "recoverConfig" | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio"
+  | "limits" | "logs" | "settings" | "update";
 type SystemSettings = {
   "/api/session/hostname": HostnameUpdate;
   "/api/session/hosts": HostList;
@@ -53,11 +54,11 @@ type Endpoint = "/api/session" | keyof SystemSettings
 type WiFiUpdateBody = Omit<WiFiUpdate, "access"> & {
   access?: WiFiAccess & { expectedAccess: WiFiAccess & { gateway: string } };
 };
+type WiFiTarget = Omit<WiFiRef, "secondary"> & { expectedRadios: string[] };
 type WiFiBody = (Omit<WiFiInput, "radio" | "secondary"> & WiFiAccess & { radio: string | string[] })
-  | (WiFiRef & { expectedRadios: string[] })
-  | (WiFiRef & WiFiAccess) | (WiFiRef & { radios: string[] }) | (WiFiRef & { enabled: boolean })
-  | (WiFiRef & { newSSID: string; password?: string })
-  | (WiFiRef & { update: WiFiUpdateBody })
+  | WiFiTarget | (WiFiTarget & WiFiAccess) | (WiFiTarget & { radios: string[] }) | (WiFiTarget & { enabled: boolean })
+  | (WiFiTarget & { newSSID: string; password?: string })
+  | (WiFiTarget & { update: WiFiUpdateBody })
   | (WiFiRadioInput & { id: string; revision: string });
 
 // 操作相关提示优先于通用提示, 所有错误均使用本地文案.
@@ -151,6 +152,7 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     500: "WiFi 配置回滚失败, 请通过有线 LAN 在 LuCI 中核对无线和防火墙设置",
     503: "WiFi 操作暂时失败, 请稍后重试",
   },
+  wifiEdit: { 409: "WiFi 配置冲突, 本次修改已取消" },
   wifiDelete: { 409: "WiFi 配置冲突, 已取消删除" },
   wifiRadio: {
     0: "无线网卡响应格式异常, 请刷新后重试",
