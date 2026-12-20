@@ -8,11 +8,12 @@ import (
 	"syscall"
 	"time"
 
+	"capybara/internal/openwrt"
 	"capybara/internal/store"
 )
 
 type Runtime struct {
-	ScheduleTraffic func(context.Context) error
+	ScheduleTraffic func(ctx context.Context, apply bool, expected string) (openwrt.ArchiveSchedule, error)
 	RetryWiFiEdits  func(context.Context) bool
 	Port            func() int
 	ChangePort      func(ctx context.Context, port int, save func(context.Context) error) error

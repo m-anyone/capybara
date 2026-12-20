@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"capybara/internal/openwrt"
+	"capybara/internal/traffic"
 )
 
 // 当期采样完成后立即响应, 每个历史周期分别提供可用状态.
@@ -34,5 +35,8 @@ func (a *api) deviceTraffic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(report)
+	_ = json.NewEncoder(w).Encode(struct {
+		traffic.Report
+		ArchiveIssue *archiveIssue `json:"archiveIssue,omitempty"`
+	}{report, a.archiveIssue(r.Context())})
 }

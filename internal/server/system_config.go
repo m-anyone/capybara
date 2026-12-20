@@ -27,7 +27,7 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 	if a.refreshDeviceLimits(check) {
 		a.scheduleRetry(&a.limitRetries, a.refreshDeviceLimits)
 	}
-	_ = a.scheduleTraffic(ctx)
+	a.scheduleTraffic(ctx)
 	// 开机时仍在等待无线接口就绪的编辑, 交给后台继续核对.
 	a.scheduleWiFiEdits()
 }

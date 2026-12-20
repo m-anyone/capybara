@@ -13,13 +13,14 @@ import (
 func TestTrafficCronInstallAndReload(t *testing.T) {
 	s := newTestCron(t)
 	ctx := t.Context()
+	target := archiveTarget{Path: store.DefaultPath}
 	const other = "17 2 * * * /usr/bin/other"
 	if err := os.WriteFile(s.path, []byte(other), 0600); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := s.ensureTraffic(ctx, store.DefaultPath); err != nil {
-			t.Fatal(err)
+		if issue, err := s.ensureTraffic(ctx, target, true, ""); err != nil || issue != (ArchiveSchedule{}) {
+			t.Fatal(issue, err)
 		}
 	}
 	if !slices.Equal(s.changes, []string{"enable", "start"}) {
@@ -29,12 +30,20 @@ func TestTrafficCronInstallAndReload(t *testing.T) {
 		t.Fatal("timezone", err, s.changes)
 	}
 	s.running = false
-	if err := s.ensureTraffic(ctx, store.DefaultPath); err != nil || !s.running {
-		t.Fatal("restart", err)
+	if issue, err := s.ensureTraffic(ctx, target, true, ""); err != nil || !s.running || issue.Reason != "" {
+		t.Fatal("restart", issue, err)
 	}
 	const path = "/etc/卡皮巴拉 data/store.db"
-	if err := s.ensureTraffic(ctx, path); err != nil || len(s.changes) != 5 || s.changes[4] != "reload" {
-		t.Fatal("path reload", err, s.changes)
+	target.Path = path
+	if issue, err := s.ensureTraffic(ctx, target, true, ""); err != nil || issue.Reason != "conflict" || len(s.changes) != 4 {
+		t.Fatal("another database", issue, err, s.changes)
+	}
+	// 管理员移除原有计划后才可接管新路径.
+	if err := os.WriteFile(s.path, []byte(other), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if issue, err := s.ensureTraffic(ctx, target, true, ""); err != nil || issue.Reason != "" || len(s.changes) != 5 || s.changes[4] != "reload" {
+		t.Fatal("path reload", issue, err, s.changes)
 	}
 	const entry = `15 3 * * * /usr/bin/capybara -db '/etc/卡皮巴拉 data/store.db' archive-traffic 2>&1 | /usr/bin/logger -p user.info -t "capybara[$$]" # capybara-traffic-v1`
 	if got, err := os.ReadFile(s.path); err != nil || string(got) != other+"\n"+entry+"\n" {
@@ -53,7 +62,10 @@ func TestTrafficCronWithRebootPlan(t *testing.T) {
 	ctx := t.Context()
 	p := store.RebootPlan{Enabled: true, Time: "06:30", Days: []int{7}}
 	result := make(chan error, 2)
-	go func() { result <- s.ensureTraffic(ctx, store.DefaultPath) }()
+	go func() {
+		_, err := s.ensureTraffic(ctx, archiveTarget{Path: store.DefaultPath}, true, "")
+		result <- err
+	}()
 	go func() { result <- s.edit(ctx, store.DefaultRebootPlan(), p) }()
 	for range 2 {
 		if err := <-result; err != nil {
@@ -76,8 +88,8 @@ func TestTrafficCronSafety(t *testing.T) {
 	s := newTestCron(t)
 	ctx := t.Context()
 	for _, path := range []string{"", "db", "/", "/../db", "/d\nb", "/d%ab", "/d' ; true", "/$(id)", "/d\x00b"} {
-		if err := s.ensureTraffic(ctx, path); err != ErrCronConflict {
-			t.Fatalf("accepted %q: %v", path, err)
+		if issue, err := s.ensureTraffic(ctx, archiveTarget{Path: path}, true, ""); err != nil || issue.Reason != "config" {
+			t.Fatalf("accepted %q: %v, %v", path, issue, err)
 		}
 	}
 	line := trafficCronPrefix + store.DefaultPath + trafficCronSuffix
@@ -89,8 +101,8 @@ func TestTrafficCronSafety(t *testing.T) {
 		if err := os.WriteFile(s.path, []byte(bad), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.ensureTraffic(ctx, store.DefaultPath); err != ErrCronConflict {
-			t.Fatalf("malformed task: %s: %v", bad, err)
+		if issue, err := s.ensureTraffic(ctx, archiveTarget{Path: store.DefaultPath}, true, ""); err != nil || issue.Reason != "conflict" {
+			t.Fatalf("malformed task: %s: %v, %v", bad, issue, err)
 		}
 		if got, err := os.ReadFile(s.path); err != nil || string(got) != bad || len(s.changes) > 0 {
 			t.Fatal("changed malformed task", err, s.changes)
@@ -101,25 +113,30 @@ func TestTrafficCronSafety(t *testing.T) {
 func TestTrafficCronRollback(t *testing.T) {
 	s := newTestCron(t)
 	ctx := t.Context()
+	target := archiveTarget{Path: store.DefaultPath}
 	original := "# user\n" + cronBlock(store.RebootPlan{Enabled: true, Time: "23:09", Days: []int{3, 7}})
 	if err := os.WriteFile(s.path, []byte(original), 0600); err != nil {
 		t.Fatal(err)
 	}
 	s.missing = true
-	if err := s.ensureTraffic(ctx, store.DefaultPath); err != ErrCronMissing {
-		t.Fatal("missing service", err)
+	if issue, err := s.ensureTraffic(ctx, target, true, ""); err != nil || issue.Reason != "missing" {
+		t.Fatal("missing service", issue, err)
 	}
 	s.missing = false
 	s.fail = func(action string) bool { return action == "start" }
-	if err := s.ensureTraffic(ctx, store.DefaultPath); err != ErrCronStopped || s.running || s.enabled {
-		t.Fatal("start failure", s.changes, err)
+	failed, err := s.ensureTraffic(ctx, target, true, "")
+	if err != ErrCronStopped || failed.Reason != "apply" || !ValidRevision(failed.Revision) || s.running || s.enabled {
+		t.Fatal("start failure", s.changes, failed, err)
 	}
 	if got, err := os.ReadFile(s.path); err != nil || string(got) != original {
 		t.Fatal("lost user tasks", err)
 	}
 	s.fail = nil
-	if err := s.ensureTraffic(ctx, store.DefaultPath); err != nil || !s.running || !s.enabled {
-		t.Fatal("retry", err)
+	if issue, err := s.ensureTraffic(ctx, target, true, failed.Revision); err != nil || issue.Reason != "" || !s.running || !s.enabled {
+		t.Fatal("retry", issue, err)
+	}
+	if err := os.WriteFile(s.path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
 	}
 	s.fail = func(action string) bool {
 		if action == "reload" {
@@ -129,8 +146,8 @@ func TestTrafficCronRollback(t *testing.T) {
 		}
 		return false
 	}
-	if err := s.ensureTraffic(ctx, "/etc/other/store.db"); err != ErrCronConflict {
-		t.Fatal("concurrent change", err)
+	if issue, err := s.ensureTraffic(ctx, target, true, ""); err != ErrTrafficSetupChanged || issue.Reason != "absent" {
+		t.Fatal("concurrent change", issue, err)
 	}
 	if got, err := os.ReadFile(s.path); err != nil || string(got) != original {
 		t.Fatal("overwrote concurrent change", err)

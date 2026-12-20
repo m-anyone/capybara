@@ -113,6 +113,7 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/traffic-reset", origin.Handler(http.HandlerFunc(a.trafficReset)))
 	mux.Handle(sessionPath+"/speed", origin.Handler(a.speed()))
 	mux.Handle(sessionPath+"/traffic-setup", origin.Handler(http.HandlerFunc(a.trafficSetup)))
+	mux.Handle(archivePath, origin.Handler(http.HandlerFunc(a.trafficSetup)))
 	mux.Handle(sessionPath+"/settings", origin.Handler(http.HandlerFunc(a.settings)))
 	mux.Handle(sessionPath+"/update", origin.Handler(http.HandlerFunc(a.serviceUpdate)))
 	mux.Handle(sessionPath+"/config", origin.Handler(http.HandlerFunc(a.configTransfer)))

@@ -176,9 +176,9 @@ func TestTrafficSetupChanged(t *testing.T) {
 		h := newHandler(t, r.fakeRouter).(*api)
 		defer h.WaitForSetup()
 		h.router = r
-		h.runtime.ScheduleTraffic = func(context.Context) error {
+		h.runtime.ScheduleTraffic = func(context.Context, bool, string) (openwrt.ArchiveSchedule, error) {
 			t.Error("unexpected schedule change")
-			return nil
+			return openwrt.ArchiveSchedule{}, nil
 		}
 		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 		for _, expected := range []string{"missing", "stopped", "monthly", "mismatch"} {
@@ -234,29 +234,63 @@ func TestTrafficSetupFailures(t *testing.T) {
 	})
 }
 
-func TestTrafficScheduleAdoptionAndRetry(t *testing.T) {
+func TestTrafficSetupArchiveDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		var calls int
-		h := newHandler(t, &fakeRouter{setupTraffic: func(context.Context) error { return nil }}).(*api)
-		h.runtime.ScheduleTraffic = func(ctx context.Context) error {
-			calls++
-			if calls < 3 {
-				return openwrt.ErrCronStopped
-			}
+		h := newHandler(t, &fakeRouter{setupTraffic: func(context.Context) error {
+			time.Sleep(3*time.Minute - time.Second)
 			return nil
-		}
-		h.AdoptSystemConfig(t.Context())
-		if calls != 1 {
-			t.Fatal("missing upgrade", calls)
+		}}).(*api)
+		defer h.WaitForSetup()
+		var calls atomic.Int32
+		h.runtime.ScheduleTraffic = func(ctx context.Context, apply bool, expected string) (openwrt.ArchiveSchedule, error) {
+			if calls.Add(1) == 1 {
+				<-ctx.Done()
+				return openwrt.ArchiveSchedule{Reason: "timeout", Revision: openwrt.Revision("timeout")}, ctx.Err()
+			}
+			return openwrt.ArchiveSchedule{}, nil
 		}
 		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
-		for i, want := range []setupStatus{{State: "failed", Reason: "config"}, {State: "success"}} {
-			checkSetup(t, setupRequest(h, c, "POST", setupBody, nil), 202, "running", "")
-			synctest.Wait()
-			checkSetup(t, setupRequest(h, c, "GET", "", nil), 200, want.State, want.Reason)
-			if calls != i+2 {
-				t.Fatal("scheduler calls", calls)
+		checkSetup(t, setupRequest(h, c, "POST", setupBody, nil), 202, "running", "")
+		time.Sleep(3 * time.Minute)
+		synctest.Wait()
+		checkSetup(t, setupRequest(h, c, "GET", "", nil), 200, "success", "")
+		if issue := h.archiveIssue(t.Context()); issue == nil || !issue.Retrying || issue.Reason != "timeout" {
+			t.Fatal("missing retry after setup deadline", issue)
+		}
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		if calls.Load() != 2 || h.archiveIssue(t.Context()) != nil {
+			t.Fatal("schedule did not recover")
+		}
+	})
+}
+
+func TestTrafficScheduleAdoptionAndRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		h := newHandler(t, &fakeRouter{setupTraffic: func(context.Context) error { return nil }}).(*api)
+		defer h.WaitForSetup()
+		h.runtime.ScheduleTraffic = func(ctx context.Context, apply bool, expected string) (openwrt.ArchiveSchedule, error) {
+			if calls.Add(1) < 3 {
+				return openwrt.ArchiveSchedule{Reason: "apply", Revision: openwrt.Revision("old")}, openwrt.ErrCronStopped
 			}
+			return openwrt.ArchiveSchedule{}, nil
+		}
+		h.AdoptSystemConfig(t.Context())
+		if calls.Load() != 1 {
+			t.Fatal("missing upgrade", calls.Load())
+		}
+		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+		checkSetup(t, setupRequest(h, c, "POST", setupBody, nil), 202, "running", "")
+		synctest.Wait()
+		checkSetup(t, setupRequest(h, c, "GET", "", nil), 200, "success", "")
+		if issue := h.archiveIssue(t.Context()); calls.Load() != 2 || issue == nil || !issue.Retrying {
+			t.Fatal("expected independent archive warning", calls.Load(), issue)
+		}
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		if calls.Load() != 3 || h.archiveIssue(t.Context()) != nil {
+			t.Fatal("missing automatic schedule recovery", calls.Load())
 		}
 	})
 }

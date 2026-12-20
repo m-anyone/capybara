@@ -2,6 +2,7 @@ package openwrt
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -19,69 +20,120 @@ func validTrafficPath(path string) bool {
 	return len(path) <= 512 && trafficPath.MatchString(path) && filepath.Clean(path) == path
 }
 
-// 逐字校验调度时间, 命令和日志管道. 只有完整且唯一的受管行才可更新数据库路径.
-func trafficCronEntry(body string) (string, error) {
-	var found string
+// 同时识别注释、重复和被改写的任务. 版本中只包含影响归档的行.
+func trafficCronLines(body string) []string {
+	var lines []string
 	for line := range strings.SplitSeq(body, "\n") {
-		if !strings.Contains(line, "# capybara-traffic") &&
-			!(strings.Contains(line, "/usr/bin/capybara") && strings.Contains(line, "archive-traffic")) {
-			continue
+		if strings.Contains(line, "# capybara-traffic") ||
+			(strings.Contains(line, "/usr/bin/capybara") && strings.Contains(line, "archive-traffic")) {
+			lines = append(lines, line)
 		}
-		path, prefix := strings.CutPrefix(line, trafficCronPrefix)
-		path, suffix := strings.CutSuffix(path, trafficCronSuffix)
-		if found != "" || !prefix || !suffix || !validTrafficPath(path) {
-			return "", ErrCronConflict
-		}
-		found = line
 	}
-	return found, nil
+	return lines
 }
 
-func (c *Client) EnsureTrafficCron(ctx context.Context, dbPath string) error {
-	return (cronManager{c, RootCrontabPath}).ensureTraffic(ctx, dbPath)
+func trafficCronEntry(body string) (string, error) {
+	lines := trafficCronLines(body)
+	if len(lines) == 0 {
+		return "", nil
+	}
+	path, prefix := strings.CutPrefix(lines[0], trafficCronPrefix)
+	path, suffix := strings.CutSuffix(path, trafficCronSuffix)
+	if len(lines) > 1 || !prefix || !suffix || !validTrafficPath(path) {
+		return "", ErrCronConflict
+	}
+	return lines[0], nil
 }
 
-func (m cronManager) ensureTraffic(ctx context.Context, dbPath string) error {
-	if !validTrafficPath(dbPath) {
-		return ErrCronConflict
+type archiveCron struct {
+	file  cronFile
+	state cronState
+	task  string
+}
+
+func (m cronManager) inspectTraffic(ctx context.Context, target archiveTarget, expected string, job *archiveCron) (ArchiveSchedule, error) {
+	var err error
+	job.file, err = readCronFile(m.path)
+	if errors.Is(err, ErrCronConflict) {
+		return archiveIssue("conflict", expected, target)
+	}
+	if err != nil {
+		return archiveReadFailure(ctx, err)
+	}
+	job.task = trafficCronPrefix + target.Path + trafficCronSuffix
+	lines := trafficCronLines(job.file.body)
+	// 另一数据库的任务也属于冲突. 自动重试和页面修复都保留管理员的配置.
+	if len(lines) > 1 || len(lines) == 1 && lines[0] != job.task {
+		return archiveIssue("conflict", expected, target, lines)
+	}
+	job.state, err = m.state(ctx, "/usr/bin/capybara", "/usr/bin/logger")
+	if errors.Is(err, ErrCronMissing) {
+		return archiveIssue("missing", expected, target, lines)
+	}
+	if err != nil {
+		return archiveReadFailure(ctx, err)
+	}
+	var reason string
+	switch {
+	case len(lines) == 0:
+		reason = "absent"
+	case !job.state.running:
+		reason = "stopped"
+	case !job.state.enabled:
+		reason = "disabled"
+	default:
+		return ArchiveSchedule{}, nil
+	}
+	return archiveIssue(reason, expected, target, lines, job.state.running, job.state.enabled)
+}
+
+func (m cronManager) ensureTraffic(ctx context.Context, target archiveTarget, apply bool, expected string) (ArchiveSchedule, error) {
+	if !validTrafficPath(target.Path) {
+		return archiveIssue("config", expected, target)
 	}
 	unlock, err := lockCron(ctx)
 	if err != nil {
-		return err
+		return archiveReadFailure(ctx, err)
 	}
 	defer unlock()
-	old, err := readCronFile(m.path)
-	if err != nil {
-		return err
+	var job archiveCron
+	issue, err := m.inspectTraffic(ctx, target, expected, &job)
+	repairable := issue.Reason == "absent" || issue.Reason == "stopped" || issue.Reason == "disabled"
+	if err != nil || !apply || !repairable {
+		return issue, err
 	}
-	entry, err := trafficCronEntry(old.body)
-	if err != nil {
-		return err
-	}
-	next := cronFile{body: old.body, exists: true}
-	task := trafficCronPrefix + dbPath + trafficCronSuffix
-	if entry != "" {
-		next.body = strings.Replace(old.body, entry, task, 1)
-	} else {
+	next := job.file
+	if issue.Reason == "absent" {
+		next.exists = true
 		if next.body != "" && !strings.HasSuffix(next.body, "\n") {
 			next.body += "\n"
 		}
-		next.body += task + "\n"
+		next.body += job.task + "\n"
 	}
-	state, err := m.state(ctx, "/usr/bin/capybara", "/usr/bin/logger")
+	commitErr := m.commit(ctx, job.file, next, job.state, true)
+	if errors.Is(commitErr, ErrCronRollback) {
+		// 回滚失败后需要重新读取现场, 下一次修复以用户重新核对的状态为准.
+		failed, _ := archiveIssue("rollback", "", issue.Revision)
+		return failed, commitErr
+	}
+	if commitErr != nil && !errors.Is(commitErr, ErrCronConflict) {
+		// 回滚成功后沿用原快照, 下一次重试必须先核对原计划和服务状态.
+		issue.Reason = "apply"
+		return issue, commitErr
+	}
+	// 核对任务, 运行状态和自启. 检测到同时发生的外部编辑时, 交由用户再次确认.
+	current, err := m.inspectTraffic(ctx, target, "", &job)
 	if err != nil {
-		return err
+		issue.Reason = "apply"
+		return issue, err
 	}
-	if err := m.commit(ctx, old, next, state, true); err != nil {
-		return err
+	// 原子替换前若只有无关任务变化, 下次重试从最新任务表追加归档计划.
+	if errors.Is(commitErr, ErrCronConflict) && current.Revision == issue.Revision {
+		issue.Reason = "apply"
+		return issue, commitErr
 	}
-	// 重载期间管理员可能同步编辑任务表. 仅核对归档任务, 保留并发修改.
-	installed, err := readCronFile(m.path)
-	if err != nil {
-		return err
+	if current.Reason != "" {
+		return current, ErrTrafficSetupChanged
 	}
-	if entry, err := trafficCronEntry(installed.body); err != nil || entry != task {
-		return ErrCronConflict
-	}
-	return nil
+	return ArchiveSchedule{}, nil
 }
