@@ -13,6 +13,7 @@ var operations = map[string]string{
 	"POST /reboot": "reboot.manual", "GET /reboot-plan": "reboot.read", "PUT /reboot-plan": "reboot.save", "GET /power-history": "reboot.history",
 	"GET /hosts": "hosts.list", "PUT /hosts": "hosts.save", "GET /devices": "devices.list", "PUT /devices": "devices.note",
 	"GET /device-limits": "devices.limits", "PUT /device-limits": "devices.limit", "GET /device-traffic": "traffic.read",
+	"GET /traffic-reset":  "traffic.baseline",
 	"POST /traffic-reset": "traffic.reset",
 	"PUT /wifi-radio":     "wifi.radio",
 	"GET /wifi":           "wifi.list", "POST /wifi": "wifi.add", "PUT /wifi": "wifi.access", "PATCH /wifi": "wifi.update", "DELETE /wifi": "wifi.delete",

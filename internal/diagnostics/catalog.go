@@ -29,7 +29,7 @@ var actions = map[string]string{
 	"hosts.list": "读取自定义 Host", "hosts.save": "保存自定义 Host", "hosts.confirm": "核对 Host 写入结果",
 	"hosts.reload": "重载 DNS", "hosts.rollback": "回滚 Host 配置",
 	"traffic.read": "读取流量统计", "traffic.status": "查询流量服务状态", "traffic.setup": "安装并启用流量服务",
-	"traffic.archive": "读取历史流量", "traffic.reset": "重置设备流量统计",
+	"traffic.archive": "读取历史流量", "traffic.reset": "重置设备流量统计", "traffic.baseline": "读取设备流量重置基准",
 	"traffic.schedule": "设置流量归档计划", "traffic.compact": "归档过期流量",
 	"traffic.backlog": "检查流量归档进度", "traffic.space": "检查流量存储空间",
 	"traffic.install": "安装 nlbwmon", "traffic.update": "更新软件包索引", "traffic.configure": "配置 nlbwmon", "traffic.enable": "设置 nlbwmon 自启", "traffic.start": "启动 nlbwmon",

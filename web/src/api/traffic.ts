@@ -1,3 +1,4 @@
+import { isRevision } from "./revision.ts";
 import { validMAC } from "./devices.ts";
 import { readJSON, request, responseError, SessionError } from "./session.ts";
 import { validRouterTime } from "./time.ts";
@@ -66,10 +67,24 @@ export async function loadTraffic(mac: string, signal?: AbortSignal): Promise<De
   return result;
 }
 
-// 仅从设备的确认弹窗提交一次, 读取统计的自动重试只适用于 GET.
-export async function resetTraffic(mac: string): Promise<true | "pending" | null> {
+// 单独读取重置基准, 当天的 nlbwmon 数据损坏时也能确认重置.
+export async function loadResetRevision(mac: string, signal?: AbortSignal): Promise<string | null> {
   if (!validMAC(mac)) throw new SessionError(400, "trafficReset");
-  const response = await request("/api/session/traffic-reset", "POST", { mac: mac.toLowerCase() });
+  const response = await request(`/api/session/traffic-reset?mac=${encodeURIComponent(mac.toLowerCase())}`, "GET", undefined, signal);
+  if (response.status === 401) return null;
+  if (!response.ok) throw responseError(response, "trafficReset");
+  const data = await readJSON<{ revision: string }>(response, "trafficReset");
+  if (!isRevision(data?.revision)) throw responseError(response, "trafficReset", 0);
+  return data.revision;
+}
+
+// 仅从设备的确认弹窗提交一次, 读取统计的自动重试只适用于 GET.
+export async function resetTraffic(mac: string, revision: string): Promise<true | "pending" | null> {
+  if (!validMAC(mac) || !isRevision(revision)) throw new SessionError(400, "trafficReset");
+  const response = await request("/api/session/traffic-reset", "POST", { mac: mac.toLowerCase(), revision });
+  if (response.status === 412 && response.headers.get("X-Capybara-Reset-Changed") === "1") {
+    throw responseError(response, "resetChanged");
+  }
   if (response.status === 401) return null;
   // 当天计数损坏时, 服务端已记录重置请求, 会在下一次有效采样时建立基线.
   if (response.status === 202) return "pending";

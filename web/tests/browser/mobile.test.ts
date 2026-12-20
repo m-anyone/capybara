@@ -190,6 +190,35 @@ test("流量计数保存失败可再次确认, 受理重置后仅重新读取统
   assert.equal(resets, 2);
 });
 
+test("设备重置确认过期时刷新统计, 重新打开后才允许再次重置", async t => {
+  const page = await phone(t, 390, 844);
+  await navigate(page, "连接设备");
+  await page.getByRole("button", { name: /Living-Room/ }).tap();
+  const writes: string[] = [];
+  let reads = 0;
+  await page.route("**/api/session/traffic-reset?*", route =>
+    route.fulfill({ json: { revision: (++reads === 1 ? "a" : "b").repeat(32) } }));
+  await page.route("**/api/session/traffic-reset", route => {
+    writes.push(route.request().postDataJSON().revision);
+    return writes.length === 1
+      ? route.fulfill({ status: 412, headers: { "X-Capybara-Reset-Changed": "1" } })
+      : route.fulfill({ status: 204 });
+  });
+  const open = button(page, "重置流量统计");
+  await open.tap();
+  await button(page, "确认重置").tap();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("alert").getByText(/重置记录已变化/).waitFor();
+  assert.equal(await button(page, "确认重置").count(), 0);
+  await dialog.getByRole("button", { name: "重新加载", exact: true }).tap();
+  await open.waitFor();
+  assert.equal(writes.length, 1);
+  await open.tap();
+  await button(page, "确认重置").tap();
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(writes, ["a".repeat(32), "b".repeat(32)]);
+});
+
 test("时区保存待确认或已回滚时保留所选时区, 手动重试成功后显示最新设置", async t => {
   const page = await phone(t, 390, 844);
   await navigate(page, "系统");

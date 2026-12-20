@@ -21,9 +21,14 @@ import (
 
 const (
 	resetPath = sessionPath + "/traffic-reset"
-	resetBody = `{"mac":"02:AB:CD:EF:12:34"}`
 	peerMAC   = "02:ab:cd:ef:12:35"
 )
+
+var resetBody = resetPayload(openwrt.Revision([]any{trafficMAC, store.TrafficReset{}}))
+
+func resetPayload(revision string) string {
+	return `{"mac":"02:AB:CD:EF:12:34","revision":"` + revision + `"}`
+}
 
 func resetRequest(h http.Handler, c *http.Cookie, body string, edit func(*http.Request)) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("POST", resetPath, strings.NewReader(body))
@@ -46,7 +51,7 @@ func TestTrafficResetAuthorization(t *testing.T) {
 	r := &fakeRouter{}
 	h := newHandler(t, r).(*api)
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
-	if w := settingRequest(h, c, resetPath, "GET", "", nil); w.Code != 405 || w.Header().Get("Allow") != "POST" {
+	if w := settingRequest(h, c, resetPath, "DELETE", "", nil); w.Code != 405 || w.Header().Get("Allow") != "GET, POST" {
 		t.Fatalf("allowed methods: %d %v", w.Code, w.Header())
 	}
 	for _, tc := range []struct {
@@ -70,7 +75,7 @@ func TestTrafficResetAuthorization(t *testing.T) {
 		}
 	}
 	for _, body := range []string{
-		"", "{}", resetBody + "{}", strings.Repeat(" ", 256) + resetBody,
+		"", "{}", `{"mac":"02:AB:CD:EF:12:34"}`, resetPayload("invalid"), resetBody + "{}", strings.Repeat(" ", 256) + resetBody,
 		`{"mac":null}`, `{"mac":"00:00:00:00:00:00"}`, `{"mac":"01:ab:cd:ef:12:34"}`,
 		`{"mac":"02:ab:cd:ef:12:34","mac":"02:ab:cd:ef:12:35"}`,
 		`{"mac":"02:ab:cd:ef:12:34","all":true}`,
@@ -239,8 +244,9 @@ func TestTrafficResetRetry(t *testing.T) {
 	h.logs = diagnostics.New(&out, &out)
 	check := func(want int, reason string) {
 		t.Helper()
+		version := readResetRevision(t, h, c, trafficMAC)
 		out.Reset()
-		w := resetRequest(h, c, resetBody, nil)
+		w := resetRequest(h, c, resetPayload(version), nil)
 		if w.Code != want || w.Body.Len() != 0 || !strings.Contains(out.String(), `"action":"traffic.reset"`) ||
 			strings.Contains(strings.ToLower(out.String()), trafficMAC) || strings.Contains(out.String(), "private") ||
 			(reason != "" && !strings.Contains(out.String(), `"reason":"`+reason+`"`)) {

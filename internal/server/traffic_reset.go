@@ -8,9 +8,38 @@ import (
 	"capybara/internal/traffic"
 )
 
+// 只读取指定设备的重置基准. 实时流量持续变化或 nlbwmon 样本损坏时也可打开确认弹窗.
+func (a *api) resetRevision(w http.ResponseWriter, r *http.Request, mac string) string {
+	baseline, err := a.traffic.Resets.TrafficReset(r.Context(), mac)
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return ""
+	}
+	return openwrt.Revision([]any{mac, baseline})
+}
+
 func (a *api) trafficReset(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		if !sameOrigin(r) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if !a.authorized(w, r, sessionID(r)) {
+			return
+		}
+		query := r.URL.Query()
+		mac := openwrt.DeviceMAC(query.Get("mac"))
+		if mac == "" || len(query) != 1 || len(query["mac"]) != 1 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if version := a.resetRevision(w, r, mac); version != "" {
+			preview(w, map[string]string{"revision": version})
+		}
+		return
+	}
 	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
+		w.Header().Set("Allow", "GET, POST")
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
@@ -30,12 +59,12 @@ func (a *api) trafficReset(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	raw, ok := readField(w, r, "mac", 256)
-	if !ok {
+	var raw, revision string
+	if !readObject(w, r, 256, map[string]any{"mac": &raw, "revision": &revision}) {
 		return
 	}
 	mac := openwrt.DeviceMAC(raw)
-	if mac == "" {
+	if mac == "" || !openwrt.ValidRevision(revision) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -47,6 +76,17 @@ func (a *api) trafficReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer finish()
+	// 用户重置和待重置恢复共用独占锁. 在采样和持久化前拦住已经过期的确认.
+	current := a.resetRevision(w, r, mac)
+	if current == "" {
+		return
+	}
+	if current != revision {
+		// 同一接口的普通 412 已用于提示 nlbwmon 配置不匹配.
+		w.Header().Set("X-Capybara-Reset-Changed", "1")
+		w.WriteHeader(http.StatusPreconditionFailed)
+		return
+	}
 	pending, err := a.traffic.Reset(r.Context(), a.router, mac)
 	if err != nil {
 		w.WriteHeader(trafficErrorStatus(err))

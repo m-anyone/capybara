@@ -86,6 +86,9 @@ func (a *api) record(ctx context.Context, r *http.Request, event *auditResponse,
 	}
 	if status >= 400 {
 		reason := failureReason(action, status)
+		if action == "traffic.reset" && status == 412 && event.Header().Get("X-Capybara-Reset-Changed") == "1" {
+			reason = "conflict"
+		}
 		if poll || status == 429 || status == 403 || action == "http.request" {
 			logID, n := a.repeats.record(action, status, time.Now(), diagnostics.RequestID(ctx))
 			if n == 0 {

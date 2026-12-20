@@ -36,7 +36,7 @@ export interface Session {
 }
 
 type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
-  | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup" | "trafficReset"
+  | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup" | "trafficReset" | "resetChanged"
   | "config" | "importConfig" | "recoverConfig" | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered"
   | "limits" | "logs" | "settings" | "update";
 type SystemSettings = {
@@ -48,7 +48,7 @@ type SystemSettings = {
 type Endpoint = "/api/session" | keyof SystemSettings
   | "/api/session/reboot" | "/api/session/power-history"
   | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup"
-  | "/api/session/traffic-reset"
+  | "/api/session/traffic-reset" | `/api/session/traffic-reset?mac=${string}`
   | "/api/session/config" | "/api/session/wifi" | "/api/session/device-limits"
   | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update";
 type WiFiUpdateBody = Omit<WiFiUpdate, "access"> & {
@@ -186,6 +186,7 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     0: "流量统计设置状态异常, 请稍后重试",
     503: "流量统计设置暂时不可用, 请稍后重试",
   },
+  resetChanged: { 412: "该设备的流量重置记录已变化, 请重新加载后再次确认" },
   trafficReset: {
     0: "暂时无法确认重置结果, 请重新加载流量统计后核对",
     400: "设备 MAC 地址或重置请求无效",
