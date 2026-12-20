@@ -4,8 +4,8 @@ package openwrt
 const wifiCursor = `
 let fs = require("fs"), uci = require("uci"), cfg = uci.cursor();
 let path = "/etc/config/wireless", source = fs.readfile(path);
-let radios = [], networks = [], devices = {}, interfaces = [];
-` + wifiPolicyCode + `
+let radios = [], networks = [], devices = {}, interfaces = [], blocks = [], blockedMACs = [];
+` + deviceBlockHelpers + wifiPolicyCode + `
 let policiesLoaded = false;
 function policy(name) {
     if (!name || !match(name, /^cbw[0-9a-f]{8}$/)) return null;
@@ -51,6 +51,8 @@ function simple(s) {
     } else if (index(["psk2", "sae-mixed", "sae"], s.encryption) < 0 ||
         type(s.key) != "string" || !match(s.key, /^[ -~]{8,63}$/)) return false;
     let allowed = ["device","mode","network","ssid","encryption","key","ieee80211w","disabled","capybara_group"];
+    if (simpleBlockOptions(s, blockedMACs))
+        push(allowed, "macfilter", "maclist", "capybara_block", "capybara_macfilter");
     for (let key, value in s)
         if (substr(key, 0, 1) !== "." && index(allowed, key) < 0) return false;
     return true;
@@ -61,6 +63,8 @@ function groupSignature(s, off) {
 let groups = {}, candidates = {}, byID = {};
 if (source != null) {
     if (!cfg.load(path)) exit(1);
+    blocks = deviceBlocks(cfg);
+    blockedMACs = blocks == null ? null : map(blocks, row => row.mac);
     cfg.foreach("wireless", "wifi-device", function(s) {
         let id = s[".name"];
         let band = s.band || (s.hwmode == "11a" ? "5g" : (s.hwmode == "11g" ? "2g" : ""));

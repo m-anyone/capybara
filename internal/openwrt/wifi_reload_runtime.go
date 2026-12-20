@@ -2,7 +2,7 @@ package openwrt
 
 // UCI 和 netifd 的凭据只在本地脚本中比较. 同时检查 hostapd 的实际广播,
 // 覆盖同名换密码、停用、删除和缩减频段后旧接口仍在工作的情况.
-const wifiReloadStatusCode = wifiCursor + wifiClientsCode + `
+const wifiReloadStatusCode = wifiCursor + wifiClientsCode + deviceBlockRuntimeCode + `
 let target = json(fs.stdin.read("all"));
 function radioSettings(id, radio) {
     // 停用的设备等下次启用时直接读取正式配置. 运行值未上报时等待下一次核对.
@@ -27,6 +27,7 @@ function reloadState() {
     let bus = require("ubus").connect(null, 1);
     let status = bus && bus.call("network.wireless", "status", {});
     if (type(status) !== "object") return "waiting";
+    if (target.blockMAC) return deviceBlockState(bus, status, target.blockMAC);
     let stale = false, selected = groups[target.section];
     for (let id in target.radios) {
         let radio = status[id];

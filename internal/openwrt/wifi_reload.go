@@ -7,13 +7,17 @@ import (
 	"capybara/internal/diagnostics"
 )
 
-// 空 Section 表示网卡参数变更. 热点切换频段时, 同时核对移出和新加入的网卡.
+// 热点按接口和网卡核对. 拉黑按 MAC 核对所有 AP, 以恢复时的无线配置为准.
 type wifiReloadScope struct {
-	Section string   `json:"section,omitempty"`
-	Radios  []string `json:"radios"`
+	BlockMAC string   `json:"blockMAC,omitempty"`
+	Section  string   `json:"section,omitempty"`
+	Radios   []string `json:"radios"`
 }
 
 func (s wifiReloadScope) name() string {
+	if s.BlockMAC != "" {
+		return "reload-" + Revision([]string{"block", s.BlockMAC})
+	}
 	// 同一热点即使下一次选择的频段不同, 也要先核对之前的操作.
 	if s.Section != "" {
 		return "reload-" + Revision([]string{"iface", s.Section})
@@ -22,6 +26,9 @@ func (s wifiReloadScope) name() string {
 }
 
 func (s wifiReloadScope) valid() bool {
+	if s.BlockMAC != "" {
+		return DeviceMAC(s.BlockMAC) == s.BlockMAC && s.Section == "" && s.Radios == nil
+	}
 	// 有效记录始终小于读取时的 1 KiB 上限.
 	if s.Section == "" && len(s.Radios) != 1 ||
 		s.Section != "" && (len(s.Section) > 128 || !wifiSection.MatchString(s.Section)) ||
@@ -38,7 +45,9 @@ func (s wifiReloadScope) valid() bool {
 
 func (change wifiChange) reloadJournal() *wifiJournal {
 	var scope wifiReloadScope
-	if change.Radio != nil {
+	if change.Block != nil {
+		scope.BlockMAC = change.Block.MAC
+	} else if change.Radio != nil {
 		scope.Radios = []string{change.Radio.ID}
 	} else {
 		var ref WiFiRef
@@ -90,6 +99,11 @@ func (c *Client) recoverWiFiReloads(ctx context.Context, jobs []wifiJournal, can
 				continue
 			}
 			err = check()
+		}
+		if err == nil && status == "conflict" {
+			diagnostics.Warn(ctx, "wifi.recover", "failed", diagnostics.Reason("conflict"))
+			state = max(state, WiFiBlocked)
+			continue
 		}
 		if err != nil || status != "ready" {
 			state = WiFiRetry
