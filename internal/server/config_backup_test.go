@@ -34,7 +34,7 @@ func TestConfigBackupLifecycle(t *testing.T) {
 	h := newHandler(t, r)
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 	// 设备列表为空时保存备注, 验证迁移包含离线设备且只携带配置字段.
-	const note = `{"mac":"02:00:00:00:00:01","note":"离线设备"}`
+	const note = `{"mac":"02:00:00:00:00:01","note":"离线设备","expectedNote":""}`
 	if w := settingRequest(h, c, devicesPath, "PUT", note, nil); w.Code != 200 {
 		t.Fatal(w.Code)
 	}

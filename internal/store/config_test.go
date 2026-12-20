@@ -44,11 +44,11 @@ func TestConfigMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, row := range []DeviceNote{{"02:11:22:33:44:02", "离线🙂"}, {"02:11:22:33:44:01", "手机"}} {
-		if err := source.SetDeviceNote(ctx, row.MAC, row.Note); err != nil {
+		if err := source.SetDeviceNote(ctx, row.MAC, "", row.Note); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := target.SetDeviceNote(ctx, "02:11:22:33:44:03", "原备注"); err != nil {
+	if err := target.SetDeviceNote(ctx, "02:11:22:33:44:03", "", "原备注"); err != nil {
 		t.Fatal(err)
 	}
 	if err := source.RecordShutdown(ctx, "source", now.Add(-time.Hour), now); err != nil {
@@ -134,7 +134,7 @@ func TestConfigImportRollback(t *testing.T) {
 	ctx := t.Context()
 	pending := RebootPlan{true, "01:25", []int{3, 7}}
 	db := openStore(t, version4Database(t, pending))
-	if err := db.SetDeviceNote(ctx, "02:11:22:33:44:01", "原值"); err != nil {
+	if err := db.SetDeviceNote(ctx, "02:11:22:33:44:01", "", "原值"); err != nil {
 		t.Fatal(err)
 	}
 	before := snapshot(t, db)

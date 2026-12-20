@@ -164,7 +164,12 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     500: "无线网卡配置回滚失败, 请通过有线 LAN 在 LuCI 中核对无线设置",
     503: "无线网卡设置暂时不可用, 请稍后重试",
   },
-  saveDeviceNote: { 400: "MAC 地址或备注无效", 503: "设备备注保存失败, 请稍后重试" },
+  saveDeviceNote: {
+    400: "MAC 地址或备注无效",
+    412: "设备备注已变化, 请核对后再次确认",
+    502: "设备备注响应格式异常, 请稍后重试",
+    503: "设备备注保存失败, 请稍后重试",
+  },
   traffic: {
     0: "设备流量数据格式异常, 请稍后重试",
     400: "MAC 地址无效",
@@ -236,7 +241,7 @@ export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | SystemSettings[keyof SystemSettings]
-    | { mac: string; note?: string } | DeviceLimitUpdate | Blob | WiFiBody | { debug: boolean } | { port: number } | UpdateCommand,
+    | { mac: string; revision: string } | { mac: string; note: string; expectedNote: string } | DeviceLimitUpdate | Blob | WiFiBody | { debug: boolean } | { port: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {
   const headers = new Headers();

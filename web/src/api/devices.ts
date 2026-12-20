@@ -1,4 +1,4 @@
-import { readJSON, request, responseError, SessionError } from "./session.ts";
+import { logRequestId, readJSON, request, responseError, SessionError } from "./session.ts";
 
 export interface Device {
   mac: string;
@@ -50,14 +50,26 @@ export async function loadDevices(signal?: AbortSignal): Promise<Device[] | null
   return devices.map(row => readDevice(row, response));
 }
 
-export async function saveDeviceNote(mac: string, note: string): Promise<DeviceNote | null> {
-  if (!validMAC(mac) || noteError(note)) throw new SessionError(400, "saveDeviceNote");
-  // 空字符串表示清除备注. 只提交设备标识和备注, 并核对响应所属设备.
-  const body = { mac: mac.toLowerCase(), note: note.trim() };
+export class DeviceNoteChanged extends SessionError {
+  readonly current: string;
+
+  constructor(response: Response, current: string) {
+    super(412, "saveDeviceNote", logRequestId(response));
+    this.current = current;
+  }
+}
+
+export async function saveDeviceNote(mac: string, note: string, expectedNote: string): Promise<DeviceNote | null> {
+  if (!validMAC(mac) || noteError(note) || noteError(expectedNote)) throw new SessionError(400, "saveDeviceNote");
+  const body = { mac: mac.toLowerCase(), note: note.trim(), expectedNote: expectedNote.trim() };
   const response = await request(endpoint, "PUT", body);
   if (response.status === 401) return null;
-  if (!response.ok) throw responseError(response, "saveDeviceNote");
+  if (!response.ok && response.status !== 412) throw responseError(response, "saveDeviceNote");
+  // 冲突时只信任与目标 MAC 一致的备注, 设备离线后同样可供用户核对.
   const saved = await readJSON<DeviceNote>(response, "saveDeviceNote");
   if (!validMAC(saved?.mac) || saved.mac.toLowerCase() !== body.mac || noteError(saved.note)) throw responseError(response, "saveDeviceNote", 502);
-  return { mac: body.mac, note: saved.note.trim() };
+  const current = saved.note.trim();
+  if (response.status === 412) throw new DeviceNoteChanged(response, current);
+  if (current !== body.note) throw responseError(response, "saveDeviceNote", 502);
+  return { mac: body.mac, note: current };
 }

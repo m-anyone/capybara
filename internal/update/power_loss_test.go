@@ -140,7 +140,7 @@ func seedUpgrade(t *testing.T, path, snapshot string) {
 	if _, _, err := db.Create(t.Context(), "", [32]byte{1}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SetDeviceNote(t.Context(), "02:00:00:00:00:01", "手机"); err != nil {
+	if err := db.SetDeviceNote(t.Context(), "02:00:00:00:00:01", "", "手机"); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {

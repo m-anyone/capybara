@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"capybara/internal/openwrt"
+	"capybara/internal/store"
 )
 
 type connectedDevice struct {
@@ -57,27 +59,31 @@ func (a *api) devices(w http.ResponseWriter, r *http.Request) {
 
 func (a *api) setDeviceNote(w http.ResponseWriter, r *http.Request) {
 	var mac string
-	var raw json.RawMessage
-	if !readObject(w, r, 2048, map[string]any{"mac": &mac, "note": &raw}) {
+	var raw, before json.RawMessage
+	if !readObject(w, r, 2048, map[string]any{"mac": &mac, "note": &raw, "expectedNote": &before}) {
 		return
 	}
 	mac = openwrt.DeviceMAC(mac)
 	note, ok := parseDeviceNote(raw)
-	if mac == "" || !ok {
+	expected, valid := parseDeviceNote(before)
+	if mac == "" || !ok || !valid {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 
-	// 编辑期间设备可能已断开. 直接以 MAC 保存, 下次连接时显示.
-	if err := a.db.SetDeviceNote(r.Context(), mac, note); err != nil {
-		failure(w, err)
-		return
+	// 设备可能已离线. 冲突时直接返回事务中读到的备注, 让用户核对后再确认.
+	status := http.StatusOK
+	if err := a.db.SetDeviceNote(r.Context(), mac, expected, note); err != nil {
+		var conflict *store.DeviceNoteConflict
+		if !errors.As(err, &conflict) {
+			failure(w, err)
+			return
+		}
+		status, note = http.StatusPreconditionFailed, conflict.Current
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(struct {
-		MAC  string `json:"mac"`
-		Note string `json:"note"`
-	}{mac, note})
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(store.DeviceNote{MAC: mac, Note: note})
 }
 
 // 设备编辑和配置导入共用校验. 先检查控制字符, 再去掉首尾空白.

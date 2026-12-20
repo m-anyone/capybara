@@ -25,7 +25,7 @@ func TestTrafficResetMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 		old := &Store{db: raw}
-		if err := old.SetDeviceNote(t.Context(), mac, "手机"); err != nil {
+		if err := old.SetDeviceNote(t.Context(), mac, "", "手机"); err != nil {
 			t.Fatal(err)
 		}
 		if err := old.SetPort(t.Context(), 9000); err != nil {
