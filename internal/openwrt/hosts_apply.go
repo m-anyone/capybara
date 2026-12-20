@@ -60,10 +60,7 @@ func (c *Client) reloadHosts(ctx context.Context, want []Host) error {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	start := time.Now()
-	err := c.run(exec.CommandContext(ctx, dnsmasqService, "reload"))
-	if err == nil {
-		err = c.waitDNSMasq(ctx)
-	}
+	err := c.reloadDNSMasq(ctx)
 	if err != nil {
 		logStep(ctx, "hosts.reload", start, err)
 		return errUnavailable
@@ -74,6 +71,13 @@ func (c *Client) reloadHosts(ctx context.Context, want []Host) error {
 	}
 	logStep(ctx, "hosts.reload", start, err)
 	return err
+}
+
+func (c *Client) reloadDNSMasq(ctx context.Context) error {
+	if err := c.run(exec.CommandContext(ctx, dnsmasqService, "reload")); err != nil {
+		return err
+	}
+	return c.waitDNSMasq(ctx)
 }
 
 // procd 异步启动服务. running 返回 1 时短暂等待, 与重载和配置回读共享总时限.

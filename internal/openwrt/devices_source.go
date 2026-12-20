@@ -49,11 +49,16 @@ for (let name, link in links) {
         bridge:link.bridge, wireless:link.wireless, members:link.ports
     };
 }
-` + deviceStationsCode + `
+` + deviceStationsCode + deviceHostnameHelpers + `
 
 let hints = {}, leases = [];
 for (let mac, hint in call("luci-rpc", "getHostHints"))
-    if (hint.name) hints[mac] = hint.name;
+    if (hint.name) hints[lc(mac)] = hint.name;
+// 按 MAC 优先展示正式配置. 旧租约和反向 DNS 结果可能一直保留到客户端续租.
+if (uci.load("/etc/config/dhcp")) {
+    for (let mac, record in deviceHostnameRecords(uci))
+        if (record.hostname) hints[mac] = record.hostname;
+}
 let dhcp = call("luci-rpc", "getDHCPLeases");
 for (let list in [dhcp.dhcp_leases, dhcp.dhcp6_leases]) {
     for (let l in list || []) {

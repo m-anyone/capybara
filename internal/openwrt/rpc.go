@@ -30,6 +30,7 @@ type Client struct {
 	cpu                  cpuSampler
 	timezoneCronPath     string
 	timezoneRecoveryPath string
+	deviceNamePath       string
 	managementPorts      string
 	accessReady          bool
 	limitsCleared        bool
@@ -53,6 +54,7 @@ func New() *Client {
 		shadowPath:           "/etc/shadow",
 		timezoneCronPath:     RootCrontabPath,
 		timezoneRecoveryPath: "/var/run/capybara-timezone.json",
+		deviceNamePath:       "/var/run/capybara-device-hostname.json",
 		run:                  (*exec.Cmd).Run,
 		stat:                 os.Stat,
 		http: &http.Client{
