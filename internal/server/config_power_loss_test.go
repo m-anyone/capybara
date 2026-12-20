@@ -48,8 +48,8 @@ func (r *cutImportRouter) ReplaceImportHostname(ctx context.Context, expected, n
 	return r.written("hostname", r.fakeRouter.ReplaceImportHostname(ctx, expected, next))
 }
 
-func (r *cutImportRouter) ReplaceImportTimezone(ctx context.Context, expected, next string) error {
-	return r.written("timezone", r.fakeRouter.ReplaceImportTimezone(ctx, expected, next))
+func (r *cutImportRouter) ReplaceImportTimezone(ctx context.Context, expected, next string, rollback bool) error {
+	return r.written("timezone", r.fakeRouter.ReplaceImportTimezone(ctx, expected, next, rollback))
 }
 
 func (r *cutImportRouter) ReplaceImportRebootPlan(ctx context.Context, expected, next store.RebootPlan, rollback bool) error {

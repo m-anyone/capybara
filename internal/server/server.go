@@ -19,7 +19,7 @@ type router interface {
 	traffic.Source
 	ReplaceImportHosts(context.Context, []openwrt.Host, []openwrt.Host) error
 	ReplaceImportHostname(context.Context, string, string) error
-	ReplaceImportTimezone(context.Context, string, string) error
+	ReplaceImportTimezone(context.Context, string, string, bool) error
 	ReplaceImportRebootPlan(context.Context, store.RebootPlan, store.RebootPlan, bool) error
 	SetupTraffic(context.Context) error
 	Authenticate(context.Context, string) ([32]byte, error)
@@ -33,6 +33,7 @@ type router interface {
 	BootInfo(context.Context) (openwrt.BootInfo, error)
 	Timezones(context.Context) (openwrt.Timezones, error)
 	SetTimezone(context.Context, string) error
+	RecoverTimezone(context.Context) error
 	Devices(context.Context) ([]openwrt.Device, error)
 	DeviceLimits(context.Context) (openwrt.LimitConfig, error)
 	RefreshDeviceLimits(context.Context) error
@@ -61,6 +62,8 @@ type api struct {
 	traffic      traffic.History
 	wifiFaults   wifiFaultLog
 	wifiRetries  systemRetries
+	zoneRetries  systemRetries
+	zonePending  atomic.Uint64
 	limitRetries systemRetries
 	limitPending atomic.Uint64
 	setup        trafficTask

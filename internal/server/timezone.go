@@ -20,10 +20,16 @@ func (a *api) timezone(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// 由 OpenWrt 客户端匹配设备支持的时区, 客户端请求只传时区名.
-		if err := a.router.SetTimezone(ctx, zone); err != nil {
-			if errors.Is(err, openwrt.ErrInvalidTimezone) {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(60 * time.Second))
+		if err := a.timezoneResult(ctx, a.router.SetTimezone(ctx, zone)); err != nil {
+			switch {
+			case errors.Is(err, openwrt.ErrTimezonePending):
+				w.WriteHeader(http.StatusConflict)
+			case errors.Is(err, openwrt.ErrCronStopped):
+				w.WriteHeader(http.StatusBadGateway)
+			case errors.Is(err, openwrt.ErrInvalidTimezone):
 				w.WriteHeader(http.StatusBadRequest)
-			} else {
+			default:
 				failure(w, err)
 			}
 			return

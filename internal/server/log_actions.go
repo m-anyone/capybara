@@ -49,6 +49,9 @@ func failureReason(action string, status int) string {
 	case 405:
 		return "method"
 	case 409:
+		if action == "system.timezone" {
+			return "timezone_pending"
+		}
 		if action == "devices.limit" {
 			return "config_changed"
 		}
@@ -92,6 +95,9 @@ func failureReason(action string, status int) string {
 		}
 		return "unknown"
 	case 502:
+		if action == "system.timezone" {
+			return "cron_restart"
+		}
 		if traffic {
 			return "stopped"
 		}

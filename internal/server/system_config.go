@@ -13,6 +13,14 @@ import (
 // 旧版数据库只参与一次交接. 已写入的 cron 条目优先, 避免恢复旧库时覆盖系统计划.
 func (a *api) AdoptSystemConfig(ctx context.Context) {
 	ctx = a.logs.Context(ctx)
+	// 启动期间的时区恢复和导入回滚可能触发重试. 完成交接后再允许后台写入.
+	a.migration.Lock()
+	defer a.migration.Unlock()
+	zone, stopZone := context.WithTimeout(ctx, 35*time.Second)
+	if a.recoverTimezone(zone) {
+		a.scheduleRetry(&a.zoneRetries, a.recoverTimezone)
+	}
+	stopZone()
 	// 先恢复真实的 cron 配置, 再交接旧版计划. 其它服务可以独立启动.
 	if a.recoverConfigImport(ctx) == nil {
 		if err := a.adoptRebootPlan(ctx); err != nil {

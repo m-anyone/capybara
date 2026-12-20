@@ -51,14 +51,14 @@ func (c *Client) Timezones(ctx context.Context) (Timezones, error) {
 }
 
 func (c *Client) SetTimezone(ctx context.Context, zone string) error {
-	return c.setTimezone(ctx, "", zone)
+	return c.changeTimezone(ctx, "", zone, false)
 }
 
-func (c *Client) ReplaceImportTimezone(ctx context.Context, expected, next string) error {
+func (c *Client) ReplaceImportTimezone(ctx context.Context, expected, next string, rollback bool) error {
 	if expected == "" {
 		return ErrInvalidTimezone
 	}
-	if err := c.setTimezone(ctx, expected, next); err != nil {
+	if err := c.changeTimezone(ctx, expected, next, rollback); err != nil {
 		return err
 	}
 	return syncUCIConfig("/etc/config", "system")
@@ -73,27 +73,32 @@ func (state zoneState) matchesImportZone(zone string) bool {
 	return ok && state.Name == zone && state.Rule == rule
 }
 
-func (c *Client) setTimezone(ctx context.Context, expected, zone string) error {
-	unlock, err := lockSystem(ctx)
+func (c *Client) changeTimezone(ctx context.Context, expected, zone string, rollback bool) error {
+	unlock, err := lockTimezone(ctx)
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	m := cronManager{c, c.timezoneCronPath}
+	// 新请求先处理上一次未确认的恢复, 再读取本次修改的起点.
+	if err := m.resumeTimezone(ctx); err != nil {
+		return err
+	}
 	state, err := c.readZones(ctx)
 	if err != nil {
 		return err
 	}
-	if expected != "" {
+	importing := expected != ""
+	if importing {
 		if state.matchesImportZone(zone) {
 			if state.Active {
-				// 在 system reload 和重载 cron 之间中断时, 补齐对定时任务的同步.
-				return c.ReloadCronTimezone(ctx)
+				// 进程可能在 system reload 之后中断, 补齐 cron 的时区同步.
+				return m.applyTimezone(ctx, nil, rollback)
 			}
 		} else if !state.matchesImportZone(expected) {
 			return ErrImportConflict
 		}
 	}
-	// 客户端只选择名称, POSIX 规则及夏令时转换由路由器提供.
 	rule, ok := state.Zones[zone]
 	if !ok {
 		return ErrInvalidTimezone
@@ -102,24 +107,9 @@ func (c *Client) setTimezone(ctx context.Context, expected, zone string) error {
 	if next == state.zoneSetting && state.Active {
 		return nil
 	}
-	// system reload 也会读取 UCI 暂存区. 等其它 system 修改完成后再应用.
 	if state.Pending {
 		return errUnavailable
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	// 浏览器断开后仍需完成应用或回滚, 每个阶段分别限定超时.
-	ctx = context.WithoutCancel(ctx)
-	// 导入流程按持久化的步骤统一回滚. 恢复中途失败时保留进度供下次继续.
-	if expected != "" {
-		return c.applyZone(ctx, state.zoneSetting, next, true)
-	}
-	if err := c.applyZone(ctx, state.zoneSetting, next, false); err != nil {
-		if next != state.zoneSetting && c.applyZone(ctx, next, state.zoneSetting, false) != nil {
-			return errors.New("openwrt: timezone rollback failed")
-		}
-		return err
-	}
-	return nil
+	change := &timezoneChange{Before: state.zoneSetting, After: next, Import: importing}
+	return m.applyTimezone(ctx, change, rollback)
 }

@@ -29,7 +29,8 @@ func (a *api) importSteps(from, to backupConfig, rollback bool) [4]importStep {
 			return a.router.ReplaceImportHostname(ctx, from.Hostname, to.Hostname)
 		}},
 		{"system.rollback_timezone", from.Timezone != to.Timezone, func(ctx context.Context) error {
-			return a.router.ReplaceImportTimezone(ctx, from.Timezone, to.Timezone)
+			err := a.router.ReplaceImportTimezone(ctx, from.Timezone, to.Timezone, rollback)
+			return a.timezoneResult(ctx, err)
 		}},
 		{"system.rollback_plan", !from.App.RebootPlan.Equal(to.App.RebootPlan), func(ctx context.Context) error {
 			return a.router.ReplaceImportRebootPlan(ctx, from.App.RebootPlan, to.App.RebootPlan, rollback)

@@ -158,7 +158,7 @@ type failingZoneRouter struct {
 	failRollback bool
 }
 
-func (r *failingZoneRouter) ReplaceImportTimezone(ctx context.Context, expected, next string) error {
+func (r *failingZoneRouter) ReplaceImportTimezone(ctx context.Context, expected, next string, rollback bool) error {
 	if next == r.zone {
 		return nil
 	}

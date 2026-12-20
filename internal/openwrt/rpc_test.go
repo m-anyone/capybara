@@ -31,6 +31,8 @@ func testClient(t *testing.T) *Client {
 	t.Helper()
 	c := New()
 	c.shadowPath = filepath.Join(t.TempDir(), "shadow")
+	c.timezoneCronPath = filepath.Join(t.TempDir(), "root")
+	c.timezoneRecoveryPath = filepath.Join(t.TempDir(), "timezone.json")
 	if err := os.WriteFile(c.shadowPath, []byte(testShadow), 0600); err != nil {
 		t.Fatal(err)
 	}

@@ -147,7 +147,7 @@ func setupReason(err error) string {
 
 // WaitForSetup 在 HTTP 停止接收请求后关闭后台任务, 再移交更新保护锁.
 func (a *api) WaitForSetup() {
-	stopRetries(&a.wifiRetries, &a.limitRetries)
+	stopRetries(&a.wifiRetries, &a.limitRetries, &a.zoneRetries)
 	a.traffic.Stop()
 	a.updates.stop()
 	job := &a.setup

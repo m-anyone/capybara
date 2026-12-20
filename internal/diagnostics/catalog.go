@@ -12,7 +12,8 @@ var actions = map[string]string{
 	"service.logs": "读取日志", "service.debug_on": "开启调试模式", "service.debug_off": "关闭调试模式",
 	"auth.login": "登录", "auth.logout": "退出登录", "auth.session": "验证会话",
 	"system.status": "读取设备状态", "system.hostname": "修改设备名", "system.timezone": "设置时区", "system.zones": "读取时区",
-	"system.uci": "执行 UCI 脚本", "system.export": "导出卡皮巴拉配置", "system.preview": "预览卡皮巴拉配置", "system.restore": "恢复卡皮巴拉配置",
+	"system.timezone_recovery": "时区和定时任务服务",
+	"system.uci":               "执行 UCI 脚本", "system.export": "导出卡皮巴拉配置", "system.preview": "预览卡皮巴拉配置", "system.restore": "恢复卡皮巴拉配置",
 	"system.rollback": "回滚卡皮巴拉配置", "system.settings": "更新服务设置",
 	"system.rollback_hosts": "还原自定义 Host", "system.rollback_hostname": "还原设备名",
 	"system.rollback_timezone": "还原时区", "system.rollback_plan": "还原重启计划",
@@ -37,8 +38,11 @@ var results = map[string]string{
 	"started": "已开始", "success": "成功", "failed": "失败", "retry": "等待重试", "recovered": "已恢复", "rejected": "被拒绝", "slow": "耗时较长", "suppressed": "重复异常已合并",
 }
 var reasons = map[string]string{
-	"wifi_storage": "WiFi 操作记录或配置文件读写失败",
-	"setup_failed": "无线网卡启动重试已用尽", "radio_down": "无线网卡未运行", "ap_missing": "找不到热点接口",
+	"timezone_pending":  "时区和定时任务服务待恢复",
+	"timezone_conflict": "时区已被外部修改",
+	"cron_restart":      "定时任务服务重启失败, 已恢复原设置",
+	"wifi_storage":      "WiFi 操作记录或配置文件读写失败",
+	"setup_failed":      "无线网卡启动重试已用尽", "radio_down": "无线网卡未运行", "ap_missing": "找不到热点接口",
 	"ap_disabled": "热点服务已停用", "config_changed": "运行配置与当前设置不一致",
 	"busy":       "系统忙",
 	"no_release": "暂无公开版本", "rate_limit": "GitHub 请求次数过多", "release": "发布文件无效",

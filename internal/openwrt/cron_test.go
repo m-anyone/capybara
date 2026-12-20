@@ -33,6 +33,8 @@ func newTestCron(t *testing.T) *testCron {
 	c := New()
 	dir := t.TempDir()
 	s := &testCron{cronManager: cronManager{client: c, path: filepath.Join(dir, "root")}}
+	c.timezoneCronPath = s.path
+	c.timezoneRecoveryPath = filepath.Join(dir, "timezone.json")
 	const executable = "fake-service"
 	if err := os.WriteFile(filepath.Join(dir, executable), nil, 0700); err != nil {
 		t.Fatal(err)

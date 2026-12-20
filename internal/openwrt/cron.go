@@ -46,7 +46,7 @@ func (c *Client) MigrateRebootPlan(ctx context.Context, p store.RebootPlan) erro
 
 // 改变系统时区后, 已运行的 crond 需要重新读取本地时间规则.
 func (c *Client) ReloadCronTimezone(ctx context.Context) error {
-	return (cronManager{c, RootCrontabPath}).reloadTimezone(ctx)
+	return (cronManager{c, c.timezoneCronPath}).reloadTimezone(ctx)
 }
 
 func lockCron(ctx context.Context) (func(), error) {
@@ -195,27 +195,4 @@ func (m cronManager) commit(ctx context.Context, old, next cronFile, state cronS
 		return err
 	}
 	return nil
-}
-
-func (m cronManager) reloadTimezone(ctx context.Context) error {
-	unlock, err := lockCron(ctx)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	file, section, err := m.load()
-	// 重启计划和流量归档均按路由器本地时间执行.
-	if err != nil || !section.plan.Enabled {
-		if entry, err := trafficCronEntry(file.body); err != nil || entry == "" {
-			return nil
-		}
-	}
-	state, err := m.state(ctx)
-	if errors.Is(err, ErrCronMissing) || (err == nil && !state.running) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return m.start(context.WithoutCancel(ctx), "restart")
 }

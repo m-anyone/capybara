@@ -102,6 +102,5 @@ func (c *Client) applyZone(ctx context.Context, prev, next zoneSetting, importin
 	if err != nil || state.zoneSetting != next || !state.Active {
 		return errUnavailable
 	}
-	// crond 进程可能缓存本地时区. 时区更新和回滚时都让启用中的计划使用新规则.
-	return c.ReloadCronTimezone(ctx)
+	return nil
 }

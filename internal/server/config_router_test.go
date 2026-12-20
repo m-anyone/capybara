@@ -20,7 +20,7 @@ func (r *fakeRouter) ReplaceImportHostname(ctx context.Context, expected, next s
 	return r.SetHostname(ctx, next)
 }
 
-func (r *fakeRouter) ReplaceImportTimezone(ctx context.Context, expected, next string) error {
+func (r *fakeRouter) ReplaceImportTimezone(ctx context.Context, expected, next string, rollback bool) error {
 	zones, err := r.Timezones(ctx)
 	if err != nil || zones.Current == next {
 		return err

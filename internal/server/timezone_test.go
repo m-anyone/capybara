@@ -16,6 +16,8 @@ func (r *fakeRouter) Timezones(context.Context) (openwrt.Timezones, error) {
 	return openwrt.Timezones{Current: r.zone, Zones: []string{"UTC", "Asia/Shanghai"}}, r.zoneErr
 }
 
+func (r *fakeRouter) RecoverTimezone(context.Context) error { return nil }
+
 func (r *fakeRouter) SetTimezone(_ context.Context, zone string) error {
 	if zone != "UTC" && zone != "Asia/Shanghai" {
 		return openwrt.ErrInvalidTimezone
