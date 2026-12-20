@@ -33,5 +33,5 @@ func (a *api) writeWiFiRadio(w http.ResponseWriter, r *http.Request) bool {
 		w.WriteHeader(http.StatusBadRequest)
 		return false
 	}
-	return wifiWriteOK(w, a.router.SetWiFiRadio(r.Context(), input))
+	return a.wifiWriteOK(w, a.router.SetWiFiRadio(r.Context(), input))
 }

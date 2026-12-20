@@ -173,13 +173,11 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 			err = openwrt.ErrInvalidWiFi
 		}
 	}
-	if errors.Is(err, openwrt.ErrWiFiEditPending) {
-		a.scheduleWiFiEdits()
-	}
-	return wifiWriteOK(w, err)
+	return a.wifiWriteOK(w, err)
 }
 
-func wifiWriteOK(w http.ResponseWriter, err error) bool {
+// 热点和网卡写入共用恢复流程. 恢复完成后由前端刷新配置并重新确认本次操作.
+func (a *api) wifiWriteOK(w http.ResponseWriter, err error) bool {
 	switch {
 	case err == nil:
 		return true
@@ -188,9 +186,13 @@ func wifiWriteOK(w http.ResponseWriter, err error) bool {
 	case errors.Is(err, openwrt.ErrWiFiSharedLAN):
 		w.WriteHeader(http.StatusUnprocessableEntity)
 	case errors.Is(err, openwrt.ErrWiFiEditPending):
+		a.scheduleWiFiEdits()
 		w.WriteHeader(http.StatusFailedDependency)
 	case errors.Is(err, openwrt.ErrWiFiRollback):
 		w.WriteHeader(http.StatusInternalServerError)
+	case errors.Is(err, openwrt.ErrWiFiEditRecovered):
+		w.Header().Set("X-Capybara-WiFi-Recovered", "1")
+		w.WriteHeader(http.StatusConflict)
 	case errors.Is(err, openwrt.ErrWiFiConflict):
 		w.WriteHeader(http.StatusConflict)
 	default:

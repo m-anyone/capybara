@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"sync"
 	"testing"
@@ -39,6 +41,48 @@ func TestWiFiEditRetryBackoff(t *testing.T) {
 		synctest.Wait()
 		if !slices.Equal(calls, []int{15, 35, 75, 135, 195, 255}) {
 			t.Fatalf("retry times in seconds: %v", calls)
+		}
+	})
+}
+
+func TestWiFiRecoveryResponses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &fakeRouter{}
+		h := newHandler(t, r).(*api)
+		defer h.WaitForSetup()
+		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+		r.reads = 0
+		calls := 0
+		h.runtime.RetryWiFiEdits = func(context.Context) bool { calls++; return false }
+		for _, tc := range []struct {
+			cause     error
+			status    int
+			recovered string
+			retries   int
+		}{
+			{openwrt.ErrWiFiConflict, 409, "", 0},
+			{openwrt.ErrWiFiEditRecovered, 409, "1", 0},
+			{openwrt.ErrWiFiEditPending, 424, "", 1},
+		} {
+			r.writeErr = fmt.Errorf("private detail: %w", tc.cause)
+			check := func(method string, w *httptest.ResponseRecorder) {
+				t.Helper()
+				if w.Code != tc.status || w.Header().Get("X-Capybara-WiFi-Recovered") != tc.recovered ||
+					w.Header().Get("X-Request-ID") == "" || w.Body.Len() != 0 || r.reads != 0 {
+					t.Fatalf("%s: HTTP %d, headers %v, reads=%d", method, w.Code, w.Header(), r.reads)
+				}
+				// 每次请求独立等待首轮扫描, 核对各写入入口的重试调度.
+				time.Sleep(6 * time.Second)
+				synctest.Wait()
+				if calls != tc.retries {
+					t.Fatalf("%s HTTP %d: retries=%d, want %d", method, tc.status, calls, tc.retries)
+				}
+				calls = 0
+			}
+			check("radio", settingRequest(h, c, radioPath, "PUT", radioBody, nil))
+			for _, req := range wifiRequests[1:] {
+				check(req.method, wifiRequest(h, c, req.method, req.body, nil))
+			}
 		}
 	})
 }
