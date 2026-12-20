@@ -1,5 +1,6 @@
 import { Button, Spinner } from "@heroui/react";
-import { loadPlan, savePlan } from "../api/reboot";
+import { useState } from "react";
+import { checkPlan, loadPlan, PlanCheckError, savePlan, type RebootPlan } from "../api/reboot";
 import { useSetting } from "../hooks/useSetting";
 import { PowerHistory } from "./PowerHistory";
 import { PlanForm } from "./PlanForm";
@@ -7,6 +8,22 @@ import { PlanSummary } from "./PlanSummary";
 
 export function RebootPage({ onChange }: { onChange: (session: null) => void }) {
   const { saved, error, retry, apply } = useSetting(loadPlan, onChange);
+  const [needsCheck, setNeedsCheck] = useState(false);
+
+  async function submit(plan: RebootPlan) {
+    try {
+      const result = await (needsCheck ? checkPlan(plan) : savePlan(plan));
+      setNeedsCheck(false);
+      apply(result);
+    } catch (cause) {
+      if (cause instanceof PlanCheckError) {
+        // 无法读取系统状态时暂时隐藏旧预览, 下一次点击只重新核对.
+        setNeedsCheck(!cause.actual);
+        if (cause.actual) apply(cause.actual);
+      }
+      throw cause;
+    }
+  }
 
   if (error) return (
     <div className="plan-layout">
@@ -21,8 +38,8 @@ export function RebootPage({ onChange }: { onChange: (session: null) => void }) 
 
   return (
     <div className="plan-layout">
-      <PlanForm saved={saved} onSave={async plan => apply(await savePlan(plan))} />
-      <PlanSummary plan={saved} />
+      <PlanForm saved={saved} needsCheck={needsCheck} onSave={submit} />
+      {!needsCheck && <PlanSummary plan={saved} />}
       <PowerHistory onChange={onChange} routerTime={saved.routerTime} />
     </div>
   );
