@@ -94,7 +94,7 @@ func (h *History) Reset(ctx context.Context, src Source, mac string) (pending bo
 	if h.Resets == nil {
 		return false, ErrResetStorage
 	}
-	s, err := live(ctx, src, mac)
+	s, err := h.sample(ctx, src, mac, true)
 	pending = errors.Is(err, openwrt.ErrInvalidTrafficSample) && !s.at.IsZero()
 	if err != nil && !pending {
 		return false, err
@@ -103,8 +103,6 @@ func (h *History) Reset(ctx context.Context, src Source, mac string) (pending bo
 	reset.Pending = pending
 	if pending {
 		reset.Upload, reset.Download = 0, 0
-	} else if !s.checkpoint(ctx, src, mac) {
-		return false, ErrResetCheckpoint
 	}
 	if h.Resets.SetTrafficReset(ctx, mac, reset) != nil {
 		return false, ErrResetStorage
@@ -159,7 +157,7 @@ func (h *History) Report(ctx context.Context, src Source, mac string) (Report, e
 			defer finish()
 		}
 	}
-	s, err := live(ctx, src, mac)
+	s, err := h.sample(ctx, src, mac, reset.Pending)
 	if err != nil {
 		return Report{}, err
 	}
@@ -170,9 +168,6 @@ func (h *History) Report(ctx context.Context, src Source, mac string) (Report, e
 	start := cycleStart(s.at)
 	r := Report{MAC: mac, Start: start}
 	if reset.At != 0 {
-		if reset.Pending && !s.checkpoint(ctx, src, mac) {
-			return Report{}, ErrResetCheckpoint
-		}
 		if reset.Pending || reset.At >= start.Unix() {
 			reset, err = h.reconcile(ctx, mac, s, reset)
 			if err != nil || reset.Pending {

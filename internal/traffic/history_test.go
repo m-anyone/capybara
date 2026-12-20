@@ -215,3 +215,37 @@ func TestHistoryInvalidate(t *testing.T) {
 		t.Fatalf("after invalidate: %+v, %v", report, err)
 	}
 }
+
+// 已缓存一次历史后, 进程和 UCI 发生偏离. 外部直接修复也应立即使用新目录的读数.
+func TestHistoryRuntimeMismatch(t *testing.T) {
+	const day = "2024-02-29"
+	for _, key := range []string{"daily", "", "days", day} {
+		t.Run("mismatch_"+key, func(t *testing.T) {
+			s, h := fixture(), new(History)
+			defer h.Stop()
+			s.days = []string{day}
+			s.rows[day] = map[string]openwrt.Traffic{macA: {Upload: 10}}
+			if report, err := sampled(t, h, s, macA); err != nil || report.Totals[4].Upload != 11 {
+				t.Fatal(report, err)
+			}
+			s.err[key] = openwrt.ErrNLBWMismatch
+			if key == "days" || key == day {
+				h.cache.expires = time.Now().Add(-time.Minute)
+				if _, err := h.Report(t.Context(), s, macA); err != nil {
+					t.Fatal(err)
+				}
+				waitScan(t, h)
+			} else if _, err := h.Report(t.Context(), s, macA); !errors.Is(err, openwrt.ErrNLBWMismatch) {
+				t.Fatal(err)
+			}
+			if h.cache != nil {
+				t.Fatal("stale archive cache")
+			}
+			delete(s.err, key)
+			s.rows[day][macA] = openwrt.Traffic{Upload: 30}
+			if report, err := sampled(t, h, s, macA); err != nil || report.Totals[4].Upload != 31 {
+				t.Fatal(report, err)
+			}
+		})
+	}
+}

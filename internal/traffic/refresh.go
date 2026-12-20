@@ -2,11 +2,13 @@ package traffic
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"time"
 
 	"capybara/internal/diagnostics"
+	"capybara/internal/openwrt"
 	"capybara/internal/store"
 )
 
@@ -52,6 +54,9 @@ func (h *History) scan(ctx context.Context, src Source, a *archives, start time.
 	}()
 	if !a.listed {
 		days, err := src.TrafficDays(ctx)
+		if h.discardMismatchedCache(err) {
+			return
+		}
 		var resets map[string]store.TrafficReset
 		if err == nil && h.Resets != nil {
 			resets, err = h.Resets.TrafficResets(ctx)
@@ -91,6 +96,9 @@ func (h *History) scan(ctx context.Context, src Source, a *archives, start time.
 		}
 		day := a.queue[0]
 		rows, err := src.TrafficDay(ctx, day.name)
+		if h.discardMismatchedCache(err) {
+			return
+		}
 		// 最后一个待汇总的过期文件可能在扫描期间被 cron 移入 SQLite.
 		// 发布累计值前核对进度, 有新提交时用下一次轮询重新建立一致的快照.
 		var checkErr error
@@ -159,6 +167,15 @@ func (h *History) logResult(ctx context.Context, reason string, count int) {
 	} else {
 		diagnostics.Warn(ctx, "traffic.archive", "failed", diagnostics.Reason(reason), slog.Int("count", count))
 	}
+}
+
+// 运行参数变化会影响整份缓存. 即使服务由外部修复, 也要从新的统计目录重新汇总.
+func (h *History) discardMismatchedCache(err error) bool {
+	if !errors.Is(err, openwrt.ErrNLBWMismatch) {
+		return false
+	}
+	h.Invalidate()
+	return true
 }
 
 func (h *History) Invalidate() {
