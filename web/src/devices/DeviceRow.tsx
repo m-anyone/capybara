@@ -11,7 +11,7 @@ interface Props {
   device: Device;
   expanded: boolean;
   toggle: () => void;
-  edit: () => void;
+  edit: (field: "hostname" | "note") => void;
   onChange: SessionExpired;
 }
 
@@ -28,13 +28,19 @@ export function DeviceRow({ device, expanded, toggle, edit, onChange }: Props) {
   return (
     <div className="device-entry" data-expanded={expanded}>
       <div className="device-line device-summary" onClick={toggle}>
-        <button type="button" className="device-identity" aria-expanded={expanded}>
-          <Icon name="chevron" />
-          <span>
-            <strong>{hostname || "未知设备"}</strong>
-            <small>{mac.toUpperCase()}</small>
-          </span>
-        </button>
+        <div className="device-heading">
+          <div className="device-name">
+            <button type="button" className="device-identity" aria-expanded={expanded} aria-describedby={mac}>
+              <Icon name="chevron" />
+              <strong>{hostname || "未知设备"}</strong>
+            </button>
+            <span onClick={event => event.stopPropagation()}>
+              <Button variant="ghost" size="sm" isIconOnly aria-label="编辑主机名" aria-describedby={mac}
+                onPress={() => edit("hostname")}><Icon name="edit" /></Button>
+            </span>
+          </div>
+          <small id={mac} className="pl-6">{mac.toUpperCase()}</small>
+        </div>
         <div className="device-link">
           <span><Icon name={icon} />{band ? title + " " + band : title}</span>
           {(ssid || device.interface) && <small>{ssid || device.interface}</small>}
@@ -45,10 +51,10 @@ export function DeviceRow({ device, expanded, toggle, edit, onChange }: Props) {
         </div>
         <div className="device-note" onClick={event => event.stopPropagation()}>
           {note ? <span>{note}</span> : (
-            <Button size="sm" variant="ghost" onPress={edit}>添加备注<Icon name="edit" /></Button>
+            <Button size="sm" variant="ghost" onPress={() => edit("note")}>添加备注<Icon name="edit" /></Button>
           )}
           {note && <Button variant="ghost" size="sm" isIconOnly aria-label="编辑备注"
-            onPress={edit}><Icon name="edit" /></Button>}
+            onPress={() => edit("note")}><Icon name="edit" /></Button>}
         </div>
       </div>
       {expanded && (
