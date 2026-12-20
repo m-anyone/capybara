@@ -48,11 +48,16 @@ func (s *Store) Create(ctx context.Context, old string, version [32]byte) (strin
 	if err := tx.Commit(); err != nil {
 		return "", 0, err
 	}
+	// 登录事务已写入新会话和此前待保存的访问, 新登录可立即使用.
 	clear(s.sessions.pending)
+	s.sessions.renewalSucceeded(ctx)
 	return id, cfg.SessionTTL, nil
 }
 
-// Access 验证持久记录和当前 root 凭据, 成功时返回浏览器应使用的完整闲置时长.
+// ErrSessionRenewal 表示身份和有效期均已核实, 仅续期写入暂时不可用.
+var ErrSessionRenewal = errors.New("session renewal unavailable")
+
+// Access 验证持久记录和当前 root 凭据, 续期成功时返回浏览器应使用的完整闲置时长.
 func (s *Store) Access(ctx context.Context, id string, version [32]byte) (time.Duration, error) {
 	if id == "" {
 		return 0, nil
@@ -60,28 +65,55 @@ func (s *Store) Access(ctx context.Context, id string, version [32]byte) (time.D
 	s.sessions.mu.Lock()
 	defer s.sessions.mu.Unlock()
 	key := sha256.Sum256([]byte(id))
-	var tag []byte
-	var saved, ttl int64
-	err := s.db.QueryRowContext(ctx, "SELECT account_tag, last_access_at, idle_seconds FROM sessions WHERE id_hash=?", key[:]).Scan(&tag, &saved, &ttl)
-	if errors.Is(err, sql.ErrNoRows) {
-		delete(s.sessions.pending, key)
-		return 0, nil
-	}
-	if err != nil {
+	tag := accountTag(id, version)
+	session, err := s.validateSessionLocked(ctx, key, tag)
+	if err != nil || session.ttl == 0 {
 		return 0, err
 	}
-	// 高频请求按最近一次已验证的访问时间判定过期, 包括尚待批量保存的访问.
-	last := max(saved, s.sessions.pending[key])
-	now := s.now().Unix()
-	if now < last || now-last >= ttl || !hmac.Equal(tag, accountTag(id, version)) {
-		return 0, s.revokeLocked(ctx, key)
+	if s.sessions.delay != 0 && (session.now.Before(s.sessions.retryAt) || session.now.Unix() == session.last) {
+		return 0, ErrSessionRenewal
 	}
-	if now > last {
-		if err := s.recordAccess(ctx, key, saved, now, ttl); err != nil {
-			return 0, err
+	if session.now.Unix() > session.last {
+		if err := s.recordAccess(ctx, key, session); err != nil {
+			if ctx.Err() != nil {
+				return 0, ctx.Err()
+			}
+			// SQLite 等待写锁时会话可能已到期或被其他进程撤销. 再核对一次才允许查询.
+			current, err := s.validateSessionLocked(ctx, key, tag)
+			if err != nil || current.ttl == 0 {
+				return 0, err
+			}
+			s.sessions.renewalFailed(ctx, current.now)
+			return 0, ErrSessionRenewal
 		}
 	}
-	return time.Duration(ttl) * time.Second, nil
+	return time.Duration(session.ttl) * time.Second, nil
+}
+
+type sessionTimes struct {
+	saved, last, ttl int64
+	now              time.Time
+}
+
+func (s *Store) validateSessionLocked(ctx context.Context, key [32]byte, expected []byte) (sessionTimes, error) {
+	var tag []byte
+	var times sessionTimes
+	err := s.db.QueryRowContext(ctx, "SELECT account_tag, last_access_at, idle_seconds FROM sessions WHERE id_hash=?", key[:]).Scan(&tag, &times.saved, &times.ttl)
+	if errors.Is(err, sql.ErrNoRows) {
+		delete(s.sessions.pending, key)
+		return sessionTimes{}, nil
+	}
+	if err != nil {
+		return sessionTimes{}, err
+	}
+	// 高频请求按最近一次已验证的访问时间判定过期, 包括尚待批量保存的访问.
+	times.last = max(times.saved, s.sessions.pending[key])
+	times.now = s.now()
+	now := times.now.Unix()
+	if now < times.last || now-times.last >= times.ttl || !hmac.Equal(tag, expected) {
+		return sessionTimes{}, s.revokeLocked(ctx, key)
+	}
+	return times, nil
 }
 
 func (s *Store) Revoke(ctx context.Context, id string) error {
