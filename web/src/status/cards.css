@@ -11,21 +11,27 @@
 .status-card .card__title { margin-bottom: 12px; }
 .status-card small { color: var(--muted); font-size: 13px; font-weight: 500; margin-left: -4px; }
 .status-card .chip { margin-left: auto; }
-.details div, .memory-heading {
+.details div, .resource-heading {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  padding-block: 10px;
 }
+.details div { gap: 12px; padding-block: 10px; }
 .details div + div { border-top: 1px solid var(--separator); }
-.status-card dt, .memory-heading, .resources h4 { color: var(--muted); }
+.status-card dt, .resource-heading, .resources h4 { color: var(--muted); }
 .details dt { flex: none; }
 .details dd { font-weight: 550; overflow-wrap: anywhere; text-align: right; }
 .network .details div:first-child dd { color: var(--accent); font-weight: 650; }
-.memory-heading { align-items: baseline; flex-wrap: wrap; gap: 2px 10px; }
-.memory-heading strong { color: var(--accent); margin-left: 4px; font-size: 16px; }
-.memory-heading span + span { font-size: 13px; }
-.resources h4 { margin: 22px 0 10px; }
+.resource-heading {
+  grid-column: 1 / -1;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-variant-numeric: tabular-nums;
+}
+.resource-heading .meter__output { color: var(--accent); margin-left: 4px; font-size: 16px; font-weight: 700; }
+.resource-heading > span + span { font-size: 13px; }
+.resources > :is(.meter, .resource-heading) { margin-bottom: 12px; }
+.resources h4 { margin-bottom: 8px; }
 .load-average { display: grid; grid-template-columns: repeat(3, 1fr); }
 .load-average div { display: flex; flex-direction: column-reverse; text-align: center; gap: 2px; }
 .load-average div + div { border-left: 1px solid var(--separator); }

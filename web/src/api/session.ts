@@ -26,6 +26,8 @@ export interface Session {
     memoryTotal: number;
     memoryFree: number;
     memoryAvailable: number;
+    // 根文件系统容量, 和内存一样以字节为单位.
+    disk?: { used: number; total: number };
     lan: NetworkInterface;
     wan: NetworkInterface;
   };

@@ -19,9 +19,15 @@ export function memory(bytes: number) {
   return `${Math.round(bytes / 1024 / 1024)} MiB`;
 }
 
-// 所需空间向上取整, 可用空间向下取整, 让差额很小的两个值仍能区分.
-export function capacity(bytes: number, round: (n: number) => number) {
-  if (bytes < 1024) return `${bytes} B`;
-  const unit = bytes < 1024 ** 2 ? 1024 : 1024 ** 2;
-  return `${round(bytes / unit * 100) / 100} ${unit === 1024 ? "KiB" : "MiB"}`;
+const capacityUnits = ["B", "KiB", "MiB", "GiB", "TiB"];
+
+// 状态页按容量选择单位. 空间检查按 MiB 或更小单位向上或向下取整, 保留细小差额.
+export function capacity(bytes: number, round?: (n: number) => number) {
+  const maxUnit = round ? 2 : capacityUnits.length - 1;
+  let unit = 0;
+  while (bytes >= 1024 && unit < maxUnit) {
+    bytes /= 1024;
+    unit++;
+  }
+  return `${(round ?? Math.round)(bytes * 100) / 100} ${capacityUnits[unit]}`;
 }

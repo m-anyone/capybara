@@ -5,20 +5,21 @@ import (
 	"encoding/json"
 )
 
-// System 使用 OpenWrt 原生单位, 运行时间为秒, 内存为字节.
+// System 的运行时间以秒为单位, 内存和硬盘容量以字节为单位.
 type System struct {
-	Hostname        string    `json:"hostname"`
-	Model           string    `json:"model"`
-	Version         string    `json:"version"`
-	Uptime          uint64    `json:"uptime"`
-	MemoryTotal     uint64    `json:"memoryTotal"`
-	MemoryFree      uint64    `json:"memoryFree"`
-	Kernel          string    `json:"kernel"`
-	Target          string    `json:"target"`
-	Load            []float64 `json:"load"`
-	MemoryAvailable uint64    `json:"memoryAvailable"`
-	LAN             Interface `json:"lan"`
-	WAN             Interface `json:"wan"`
+	Hostname        string     `json:"hostname"`
+	Model           string     `json:"model"`
+	Version         string     `json:"version"`
+	Uptime          uint64     `json:"uptime"`
+	MemoryTotal     uint64     `json:"memoryTotal"`
+	MemoryFree      uint64     `json:"memoryFree"`
+	Kernel          string     `json:"kernel"`
+	Target          string     `json:"target"`
+	Load            []float64  `json:"load"`
+	MemoryAvailable uint64     `json:"memoryAvailable"`
+	Disk            *DiskUsage `json:"disk,omitempty"`
+	LAN             Interface  `json:"lan"`
+	WAN             Interface  `json:"wan"`
 }
 
 // Status 由服务端在会话授权后调用. 一次启动 ucode 读取系统与网络状态.
@@ -39,6 +40,7 @@ func (c *Client) Status(ctx context.Context) (System, error) {
 		} `json:"board"`
 		Info struct {
 			Load   json.RawMessage `json:"load"`
+			Root   json.RawMessage `json:"root"`
 			Uptime *uint64         `json:"uptime"`
 			Memory struct {
 				Available json.RawMessage `json:"available"`
@@ -62,7 +64,7 @@ func (c *Client) Status(ctx context.Context) (System, error) {
 	}
 	return System{
 		Kernel: optional[string](board.Kernel), Target: optional[string](board.Release.Target),
-		Load: loadAverage(info.Load), MemoryAvailable: available,
+		Load: loadAverage(info.Load), MemoryAvailable: available, Disk: readDiskUsage(info.Root),
 		LAN: readInterface(result.LAN), WAN: readInterface(result.WAN),
 		Hostname: board.Hostname, Model: board.Model, Version: board.Release.Version,
 		Uptime: *info.Uptime, MemoryTotal: info.Memory.Total, MemoryFree: *info.Memory.Free,

@@ -2,8 +2,14 @@ package openwrt
 
 import (
 	"encoding/json"
+	"math"
 	"net/netip"
 )
+
+type DiskUsage struct {
+	Total uint64 `json:"total"`
+	Used  uint64 `json:"used"`
+}
 
 type Interface struct {
 	Up       bool   `json:"up"`
@@ -34,6 +40,19 @@ func loadAverage(raw json.RawMessage) []float64 {
 		values[i] = float64(value) / 65536.0
 	}
 	return values
+}
+
+func readDiskUsage(raw json.RawMessage) *DiskUsage {
+	// ubus 的 root 按 KiB 上报. 直接使用 used, 让文件系统的预留空间保持在空闲容量中.
+	const kib = 1024
+	root := optional[struct {
+		Total uint64  `json:"total"`
+		Used  *uint64 `json:"used"`
+	}](raw)
+	if root.Total == 0 || root.Total > math.MaxUint64/kib || root.Used == nil || *root.Used > root.Total {
+		return nil
+	}
+	return &DiskUsage{Total: root.Total * kib, Used: *root.Used * kib}
 }
 
 func readInterface(raw json.RawMessage) Interface {

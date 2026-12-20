@@ -5,12 +5,13 @@ const routerTime = "2026-12-20T09:10:11+08:00";
 const mac = "02:12:34:56:78:9a";
 const ipv6 = "2001:db8:1234:5678:abcd:abcd:abcd:abcd";
 const link = { up: true, device: "br-lan", address: "192.168.1.1", protocol: "static", uptime: 12345 };
-const session = {
+export const session = {
   user: "root",
   system: {
     hostname: "OpenWrt", model: "GL.iNet GL-MT6000", version: "24.10.2", kernel: "6.6.93",
     target: "mediatek/filogic", uptime: 1234567, load: [0.11, 0.06, 0.03],
     memoryTotal: 1073741824, memoryAvailable: 768606208, memoryFree: 536870912,
+    disk: { total: 901256 * 1024, used: 44084 * 1024 },
     lan: link, wan: { ...link, device: "eth1", protocol: "dhcp", address: "10.1.2.3" },
   },
 };

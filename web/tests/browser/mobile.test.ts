@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { after, before, test, type TestContext } from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
-import { openRouter } from "./router.ts";
+import { openRouter, session } from "./router.ts";
 
 let browser: Browser;
 before(async () => { browser = await chromium.launch(); });
@@ -20,6 +20,36 @@ async function phone(t: TestContext, width: number, height: number, signedIn = t
 function button(page: Page, name: string) {
   return page.getByRole("button", { name, exact: true });
 }
+
+test("状态页在手机和桌面展示硬盘使用率, 刷新时独立处理缺失和满盘读数", async t => {
+  const page = await phone(t, 320, 844);
+  const disk = page.getByRole("meter", { name: "硬盘使用率" });
+  const memory = page.getByRole("meter", { name: "内存使用率" });
+  await disk.getByText("43.05 MiB / 880.13 MiB").waitFor();
+  assert.equal(await disk.getAttribute("aria-valuetext"), "5%");
+  assert.equal(await disk.getAttribute("aria-valuenow"), String(session.system.disk.used));
+  assert.equal(await disk.getAttribute("aria-valuemax"), String(session.system.disk.total));
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.ok(await page.locator(".resources").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    assert.equal((await disk.boundingBox())?.width, (await memory.boundingBox())?.width);
+  }
+
+  // 用手动刷新模拟设备先缺少统计, 随后恢复上报.
+  await page.getByText("自动刷新", { exact: true }).tap();
+  let usage: typeof session.system.disk | undefined;
+  await page.route("**/api/session", route => route.fulfill({ json: {
+    ...session, system: { ...session.system, disk: usage },
+  } }));
+  await button(page, "刷新").tap();
+  await page.locator(".resources").getByText("暂不可用").waitFor();
+  assert.equal(await disk.count(), 0);
+  assert.equal(await memory.getAttribute("aria-valuetext"), "28%");
+  usage = { used: 2 ** 30, total: 2 ** 30 };
+  await button(page, "刷新").tap();
+  await disk.getByText("1 GiB / 1 GiB").waitFor();
+  assert.equal(await disk.getAttribute("aria-valuetext"), "100%");
+});
 
 async function navigate(page: Page, name: string) {
   await button(page, "打开主菜单").tap();
