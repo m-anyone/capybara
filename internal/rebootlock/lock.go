@@ -13,8 +13,21 @@ const Path = "/var/run/capybara-reboot.lock"
 var ErrBusy = errors.New("rebootlock: system busy")
 
 // 关键操作可以并行持有共享锁. 两种重启都必须即时取得独占锁, 避免排队补执行.
-func Activity(path string) (*os.File, error) { return acquire(path, syscall.LOCK_SH) }
-func Reboot(path string) (*os.File, error)   { return Exclusive(path) }
+func Activity(path string) (*os.File, error) { return guarded(path, syscall.LOCK_SH) }
+func Reboot(path string) (*os.File, error)   { return guarded(path, syscall.LOCK_EX) }
+
+// 拿锁后再读同一文件的重启标记. 重启命令返回到停服之间, 其他进程也能看到保护状态.
+func guarded(path string, mode int) (*os.File, error) {
+	f, err := acquire(path, mode)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkPending(f); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
 
 // 独立的服务实例锁也使用相同的文件校验和非阻塞独占语义.
 func Exclusive(path string) (*os.File, error) { return acquire(path, syscall.LOCK_EX) }
