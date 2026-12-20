@@ -10,7 +10,8 @@ import (
 )
 
 // 模拟开机, fw4 重载和接口事件. 脚本独立读取临时 UCI, 由命令替身截获完整 nft 批次.
-func TestAccessNativeWiFiLimitsUCI(t *testing.T) {
+func nativeAccessUCI(t *testing.T) (func(string, string), func(string, bool) string) {
+	t.Helper()
 	if _, err := exec.LookPath("ucode"); err != nil {
 		t.Skip("requires OpenWrt ucode")
 	}
@@ -29,20 +30,6 @@ func TestAccessNativeWiFiLimitsUCI(t *testing.T) {
 	write("overlay/empty", "")
 	write("sys/eth0/type", "1\n")
 	write("ports", accessInput("80 443 8080"))
-	write("network", `config interface 'lan'
- option device 'eth0'
-config interface 'cbw12345678'
- option device 'br-cbw12345678'
- option ipaddr '192.168.240.1'
-`)
-	const zone = `config zone 'cbw12345678'
- option name 'cbw12345678'
-`
-	const limit = `config capybara_wifi_limit 'cbw12345678_limit'
- option upload '1000'
- option download '2000'
-`
-	write("firewall", zone+limit)
 	write("input", "")
 	write("active", "")
 	write("batch", "")
@@ -51,16 +38,18 @@ if test -f "$1/reject" && grep -q cb-limit "$1/batch"; then exit 1; fi
 `)
 	script := strings.NewReplacer(
 		"cursor()", fmt.Sprintf("cursor(%q,%q,%q)", dir, dir+"/delta", dir+"/overlay"),
+		`require("ubus").connect(null, 1)`, `{call: (obj) => json(fs.readfile("`+dir+`/" + obj) || "{}")}`,
 		"/etc/config/", dir+"/", accessInputPath, dir+"/ports",
 		"/sys/class/net/", dir+"/sys/", "/var/run/capybara-access.lock", dir+"/lock",
 		"/usr/sbin/nft -n list chain inet fw4 input", "cat "+dir+"/input",
+		"/usr/sbin/nft -n list chain inet fw4 capybara_ssh", "cat "+dir+"/ssh-chain",
 		"/usr/sbin/nft -n list chain inet fw4 capybara_access", "cat "+dir+"/active",
 		"/usr/sbin/nft -n list table inet capybara_wire", "cat "+dir+"/previous",
 		"/usr/sbin/nft list tables inet", "true",
 		"/usr/sbin/nft -c -f -", "false", "/usr/sbin/nft -f -", "sh "+dir+"/apply "+dir,
 		"logger -t capybara-access", "exit 2 #",
 	).Replace(accessHook)
-	for _, live := range []string{"/usr/sbin/nft", "/usr/bin/capybara", "/etc/", "/sys/class/net/", "/var/run/", "cursor()", "logger -t"} {
+	for _, live := range []string{"/usr/sbin/nft", "/usr/bin/capybara", "/etc/", "/sys/class/net/", "/var/run/", "cursor()", `require("ubus")`, "logger -t"} {
 		if strings.Contains(script, live) {
 			t.Fatalf("unisolated command or path %q", live)
 		}
@@ -78,6 +67,25 @@ if test -f "$1/reject" && grep -q cb-limit "$1/batch"; then exit 1; fi
 		}
 		return string(data)
 	}
+	return write, run
+}
+
+func TestAccessNativeWiFiLimitsUCI(t *testing.T) {
+	write, run := nativeAccessUCI(t)
+	write("network", `config interface 'lan'
+ option device 'eth0'
+config interface 'cbw12345678'
+ option device 'br-cbw12345678'
+ option ipaddr '192.168.240.1'
+`)
+	const zone = `config zone 'cbw12345678'
+ option name 'cbw12345678'
+`
+	const limit = `config capybara_wifi_limit 'cbw12345678_limit'
+ option upload '1000'
+ option download '2000'
+`
+	write("firewall", zone+limit)
 	if got := run("ifup", true); got != "" {
 		t.Fatal("missing fw4 entry", got)
 	}
@@ -95,7 +103,7 @@ if test -f "$1/reject" && grep -q cb-limit "$1/batch"; then exit 1; fi
 		}
 		cmd := exec.CommandContext(t.Context(), nft, "-c", "-f", "-")
 		safe := strings.NewReplacer("inet fw4", "inet cb_test_fw4", "inet capybara_wire", "inet cb_test_wire").Replace(batch)
-		cmd.Stdin = strings.NewReader("table inet cb_test_fw4 {\n " + accessTable + "}\n" + safe)
+		cmd.Stdin = strings.NewReader("table inet cb_test_fw4 {\n chain input { }\n " + accessTable + "}\n" + safe)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("nft: %v %s", err, out)
 		}

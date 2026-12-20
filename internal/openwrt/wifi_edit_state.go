@@ -52,7 +52,7 @@ func editDigest(snapshot string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// 新旧策略的交集同时约束公网, 有线 LAN 和管理页. 一项收紧和另一项放宽可以同时发生.
+// 新旧策略的交集同时约束公网, 有线 LAN 以及管理页和 SSH. 一项收紧和另一项放宽可以同时发生.
 func (j wifiJournal) restricted() wifiZone {
 	old, next := j.Zone, j.Edit.Target
 	// 仅限速变化时直接提交并核对防火墙, 停用的热点也可调整或取消限速.
