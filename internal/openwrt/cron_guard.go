@@ -13,15 +13,22 @@ const previousScheduledCommand = `/usr/bin/ucode -e '` +
 
 // cron 独立执行单行命令. 持锁后以运行秒数检查和写入标记, 重启失败时立即清空.
 // writefile 原地改写同一个 inode, 保留当前进程的独占锁.
-var scheduledCommand = `/usr/bin/ucode -e '` +
-	`let fs=require("fs"),p="` + rebootlock.Path + `",f=fs.open(p,"a",0600),reason=f?"busy":"unavailable"; ` +
-	`if(f && f.lock("xn")){ ` +
-	`let s=fs.readfile(p),t=int(s),u=fs.readfile("/proc/uptime"),v=u && split(u,".")[0],n=int(v); ` +
-	`if(s==null || !u || !(n>=0)) reason="unavailable"; ` +
-	`else if(s=="" || !(t>=0 && t<=n && n-t<` + strconv.Itoa(rebootlock.PendingSeconds) + `)){ ` +
-	`if(fs.writefile(p,v)==length(v)){ let rc=system("/sbin/reboot"); if(rc!==0) fs.writefile(p,""); exit(rc); } ` +
-	`reason="unavailable"; }} ` +
-	cronLog + `reason:reason}); log.close();'`
+var previousTimedCommand = guardedCommand("")
+
+// 断电会清空运行锁. 再核对持久标记, 覆盖开机后 cron 先于卡皮巴拉启动的窗口.
+var scheduledCommand = guardedCommand(`if(fs.stat("` + importRebootMarker + `")) reason="busy"; else `)
+
+func guardedCommand(check string) string {
+	return `/usr/bin/ucode -e '` +
+		`let fs=require("fs"),p="` + rebootlock.Path + `",f=fs.open(p,"a",0600),reason=f?"busy":"unavailable"; ` +
+		`if(f && f.lock("xn")){ ` +
+		`let s=fs.readfile(p),t=int(s),u=fs.readfile("/proc/uptime"),v=u && split(u,".")[0],n=int(v); ` +
+		check + `if(s==null || !u || !(n>=0)) reason="unavailable"; ` +
+		`else if(s=="" || !(t>=0 && t<=n && n-t<` + strconv.Itoa(rebootlock.PendingSeconds) + `)){ ` +
+		`if(fs.writefile(p,v)==length(v)){ let rc=system("/sbin/reboot"); if(rc!==0) fs.writefile(p,""); exit(rc); } ` +
+		`reason="unavailable"; }} ` +
+		cronLog + `reason:reason}); log.close();'`
+}
 
 const previousSkipLog = cronLog + `reason:f?"busy":"unavailable"}); log.close();'`
 

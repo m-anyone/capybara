@@ -19,13 +19,15 @@ func TestCronGuardUCode(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "activity")
+	pause := filepath.Join(dir, "import-pending")
 	cmd := strings.NewReplacer(
 		rebootlock.Path, path,
+		importRebootMarker, pause,
 		"/sbin/reboot", "echo reboot >> ran",
 		`/usr/bin/logger -p user.info -t \"capybara[$$]\"`, "cat >> log",
 	).Replace(scheduledCommand)
 	if strings.Contains(cmd, "/sbin/reboot") || strings.Contains(cmd, "/usr/bin/logger") ||
-		strings.Contains(cmd, rebootlock.Path) || strings.ContainsAny(cmd, "\r\n%") {
+		strings.Contains(cmd, rebootlock.Path) || strings.Contains(cmd, importRebootMarker) || strings.ContainsAny(cmd, "\r\n%") {
 		t.Fatal("unsafe test command")
 	}
 	run := func(command string, want int) {
@@ -98,5 +100,21 @@ func TestCronGuardUCode(t *testing.T) {
 	run(cmd, 0)
 	if strings.Count(read("ran"), "reboot") != 3 {
 		t.Fatal("retry failed")
+	}
+	// 模拟断电清空 /var/run. cron 先于服务启动时仍能识别待恢复的重启计划.
+	clearPending()
+	if err := pauseImportReboot(pause, true); err != nil {
+		t.Fatal(err)
+	}
+	run(cmd, 0)
+	if strings.Count(read("ran"), "reboot") != 3 || strings.Count(read("log"), "skipped") != 5 {
+		t.Fatal("ran interrupted plan", read("log"))
+	}
+	if err := pauseImportReboot(pause, false); err != nil {
+		t.Fatal(err)
+	}
+	run(cmd, 0)
+	if strings.Count(read("ran"), "reboot") != 4 {
+		t.Fatal("plan still paused")
 	}
 }

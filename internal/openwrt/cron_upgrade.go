@@ -23,11 +23,15 @@ func (m cronManager) upgradeRebootGuard(ctx context.Context, marker string) erro
 	old, section, err := m.load()
 	next := old
 	if errors.Is(err, ErrCronConflict) && old.exists {
-		section, err = parseCronCommand(old.body, previousScheduledCommand)
-		if err == nil {
+		for _, previous := range []string{previousTimedCommand, previousScheduledCommand} {
+			section, err = parseCronCommand(old.body, previous)
+			if err != nil {
+				continue
+			}
 			// 仅替换已核实的受管段内的命令, 保留原来的星期顺序, 空白和停用注释.
 			block := old.body[section.start:section.end]
-			next.body = old.body[:section.start] + strings.Replace(block, previousScheduledCommand, scheduledCommand, 1) + old.body[section.end:]
+			next.body = old.body[:section.start] + strings.Replace(block, previous, scheduledCommand, 1) + old.body[section.end:]
+			break
 		}
 	}
 	if err != nil {
