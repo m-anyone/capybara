@@ -11,7 +11,7 @@ interface Props {
   device: Device;
   expanded: boolean;
   toggle: () => void;
-  edit: (field: "hostname" | "note") => void;
+  edit: (field: "hostname" | "ip" | "note") => void;
   onChange: SessionExpired;
 }
 
@@ -25,6 +25,7 @@ export function DeviceRow({ device, expanded, toggle, edit, onChange }: Props) {
   const { mac, hostname, connection, ssid, signal, connectedSeconds, addresses, note } = device;
   const { title, icon } = connections[connection];
   const band = deviceBand(device);
+  const ipAction = device.fixedIp ? "编辑固定 IP" : "设置固定 IP";
   return (
     <div className="device-entry" data-expanded={expanded}>
       <div className="device-line device-summary" onClick={toggle}>
@@ -46,7 +47,16 @@ export function DeviceRow({ device, expanded, toggle, edit, onChange }: Props) {
           {(ssid || device.interface) && <small>{ssid || device.interface}</small>}
         </div>
         <div className="device-address">
-          {addresses[0] || "-"}
+          <div className="device-ip">
+            <span>{addresses[0] || "-"}</span>
+            <span title={ipAction} onClick={event => event.stopPropagation()}>
+              <Button variant="ghost" size="sm" isIconOnly={!!device.fixedIp} aria-label={ipAction}
+                aria-haspopup="dialog" aria-describedby={mac} onPress={() => edit("ip")}>
+                {device.fixedIp ? <Icon name="edit" /> : "固定 IP"}
+              </Button>
+            </span>
+          </div>
+          {device.fixedIp && <small>{device.fixedIp === addresses[0] ? "已固定" : "固定 IP " + device.fixedIp}</small>}
           {addresses.length > 1 && <small>另有 {addresses.length - 1} 个地址</small>}
         </div>
         <div className="device-note" onClick={event => event.stopPropagation()}>

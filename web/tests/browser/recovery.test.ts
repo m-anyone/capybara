@@ -43,6 +43,7 @@ for (const width of [320, 1280]) {
       const tasks = state === "done" ? [] : [
         { id: "timezone", state }, { id: "wifi", state: "blocked" }, { id: "limits", state: "running" },
         { id: "device-hostname", state: "blocked" },
+        { id: "device-ip", state: "blocked" },
         { id: current === revision ? "update" : "reboot", state: "waiting" },
       ];
       return route.fulfill({ status: post ? 202 : 200, json: { revision: current, tasks } });
@@ -51,6 +52,8 @@ for (const width of [320, 1280]) {
     await panel.getByText(/时区或定时任务服务仍待恢复/).waitFor();
     await panel.getByText(/手动修改.*记录已损坏/).waitFor();
     await panel.getByText("连接设备主机名", { exact: true }).waitFor();
+    await panel.getByText("设备固定 IP", { exact: true }).waitFor();
+    await panel.getByText(/固定 IP 恢复记录/).waitFor();
     await panel.getByText(/待应用的 DHCP 配置/).waitFor();
     await panel.getByText(/数据库快照和临时文件仍待清理/).waitFor();
     await panel.getByText("正在处理", { exact: true }).waitFor();

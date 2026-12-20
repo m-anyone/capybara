@@ -20,7 +20,7 @@
 
 手机和电脑可以同时打开管理页. 保存时, 卡皮巴拉会核对打开编辑器时读到的原值或版本. 如果配置已变化, 请按提示加载最新值, 核对后再次确认. 升级后请先刷新已打开的页面, 让表单使用新版接口.
 
-- 设备主机名, 备注, 限速和流量重置按 MAC 地址分别核对. 日常流量增长或其他设备的配置变动后, 当前编辑仍然有效.
+- 设备主机名, 固定 IP, 备注, 限速和流量重置按 MAC 地址分别核对. 日常流量增长或其他设备的配置变动后, 当前编辑仍然有效.
 - 双频 WiFi 的两个频段共用一个热点版本, 包括密码和访问权限. 连接设备数量变化时版本保持有效. 卡皮巴拉服务重启后请重新打开 WiFi 编辑弹窗.
 - 安装, 启动或修复流量统计服务前会再次核对服务状态. 需要的操作发生变化时, 页面会刷新按钮, 由用户重新确认.
 
@@ -43,6 +43,12 @@
 主机名按 MAC 地址写入 OpenWrt `/etc/config/dhcp` 的 `host` 段. 新建的记录沿用动态地址分配, 已有静态租约保留固定 IP 和租期. 如果多个设备共用租约或同一 MAC 匹配多条规则, 请先在 LuCI 中核对. 保存后卡皮巴拉重载 dnsmasq 并刷新列表, 客户端可在下次 DHCP 续租时获取新名称. 服务重载失败时会核对原值并尝试回滚, 中断后的处理进度可在 "设置" 页查看.
 
 设备列表实时合并 hostapd 和 iwinfo 的无线关联, LAN 网桥转发表与邻居表, 再用系统主机名和 DHCP 租约补充信息. 有线设备的显示受网桥学习和老化时间影响. SQLite 的 `device_notes` 只保存关联用的 MAC 和用户填写的备注. 设备切换随机 MAC 后会作为新设备显示.
+
+### 固定 IP
+
+在设备行的 "编辑" 菜单中选择 "设置固定 IP", 核对 MAC 和网段. 可以直接保存预填的当前 IPv4, 也可以输入同一网段内的空闲地址. 例如网关为 `192.168.240.1/24` 时, 可选用空闲的 `192.168.240.24`. 设备端选择 DHCP 自动获取地址, 保存后重新连接或续租. 已绑定的设备可选择 "编辑固定 IP" 修改地址, 或在弹窗中点击 "取消固定" 并确认恢复动态分配.
+
+固定 IP 和主机名共用 OpenWrt 的 DHCP `host` 段. 保存时按 MAC 重新核对绑定, 保留主机名和租期, 检查当前内网的网络地址, 广播地址, 路由器地址, 其它静态绑定, 活跃租约和邻居表. 请同时避开离线设备手动配置的地址. 列表分别显示当前地址和预留地址. 设备的私有 WiFi 地址变化后, 需使用新的 MAC 重新绑定.
 
 ### 可选流量统计
 
@@ -226,7 +232,7 @@ Go 服务使用 `log/slog` 输出单行 JSON, 通过 procd 接入 OpenWrt 的 lo
 
 ### 系统恢复
 
-有待处理的任务时, "设置" 页显示 "系统恢复". 可查看 WiFi, 系统时区, 连接设备主机名, 设备限速, 重启计划保护, 流量归档计划和更新文件清理的进度. 这些任务使用各自的持久化记录或 OpenWrt 实际配置, 共用后台调度器. 临时故障按 5, 10, 20, 40, 60 秒的间隔重试, 之后每分钟重试一次. 关闭浏览器后继续执行.
+有待处理的任务时, "设置" 页显示 "系统恢复". 可查看 WiFi, 系统时区, 连接设备主机名, 固定 IP, 设备限速, 重启计划保护, 流量归档计划和更新文件清理的进度. 这些任务使用各自的持久化记录或 OpenWrt 实际配置, 共用后台调度器. 临时故障按 5, 10, 20, 40, 60 秒的间隔重试, 之后每分钟重试一次. 关闭浏览器后继续执行.
 
 点击 "立即重试" 可提前执行一次核对. 已到期的互斥任务排队执行, 其他任务可独立恢复. 等待重试期间会释放系统锁. 检测到人工修改或恢复记录异常时, 保留相关文件并记录日志. 页面提示需要核对时, 处理后点击 "重新检查".
 
@@ -372,8 +378,9 @@ capybara config -session-ttl 72h
 - `GET /api/session/hostname` 返回运行名称 `hostname` 和已保存名称 `configured`. PUT 提交新名称 `hostname`, 并将读取的原值分别填入 `expectedHostname` 和 `expectedConfigured`. 409 表示结果待确认, 412 表示设备名已变化, 423 表示 OpenWrt 有待应用的系统配置.
 - `internal/openwrt` 先确认本机 root 已设置密码, 再由 `http://127.0.0.1:80/ubus` 上的 rpcd 校验. 登录时仅借助 rpcd 校验密码. 后续请求通过卡皮巴拉的持久会话校验后, 用本机 ucode 和 ubus 查询设备状态.
 - `GET /api/session/timezone` 返回时区名称和规则对应的 `revision`. PUT 提交 `zone` 和原 `revision`. HTTP 412 表示时区配置已变化.
-- `GET /api/session/devices` 读取设备并合并备注. PUT 提交 `mac`, `note` 和原备注 `expectedNote`, 空备注用空字符串表示. HTTP 412 返回该设备的最新备注.
+- `GET /api/session/devices` 读取设备并合并备注, 有固定 IPv4 的设备另带 `fixedIp`. PUT 提交 `mac`, `note` 和原备注 `expectedNote`, 空备注用空字符串表示. HTTP 412 返回该设备的最新备注.
 - `GET /api/session/device-hostname?mac=...` 读取设备的 `mac`, 已配置的 `hostname` 和 `revision`. 自动识别时 `hostname` 为空字符串. `PUT /api/session/device-hostname` 提交同一 MAC, 新主机名和原版本. HTTP 409 表示名称占用, 412 返回最新配置供重新确认, 422 表示需核对租约, 423 表示 DHCP 有暂存修改, 424 表示上次变更待恢复.
+- `GET /api/session/device-ip?mac=...` 读取设备的 `mac`, 固定 IPv4 `ip`, `revision` 和可用网段 `subnets` (含 `cidr` 和 `gateway`). `PUT /api/session/device-ip` 提交 `mac`, `ip` 和原 `revision`. 空地址表示取消固定. HTTP 409 表示地址占用, 412 返回最新状态供核对, 416 表示当前网段无法使用该地址, 422 表示租约需在 LuCI 中核对, 423 表示有暂存修改, 424 表示上次变更待恢复.
 - `GET /api/session/device-traffic?mac=...` 读取流量汇总, `states` 分别标记五档数据的状态, `resetAt` 表示设备重置时间.
 - `GET /api/session/traffic-reset?mac=...` 读取重置基准的 `revision`. POST 提交 `mac` 和 `revision`, 需要确认头 `X-Capybara-Confirm: reset-device-traffic`. 204 表示完成, 202 表示等待有效采样, 412 带 `X-Capybara-Reset-Changed: 1` 表示重置基准已变化.
 - `POST /api/session/traffic-setup` 提交操作前看到的状态 `expected`, 取值为 `missing`, `stopped`, `monthly` 或 `mismatch`. GET 查询进度, 收到 `changed` 后刷新服务状态并等待用户重新确认.

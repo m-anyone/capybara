@@ -1,9 +1,12 @@
 import { logRequestId, readJSON, request, responseError, SessionError } from "./session.ts";
+import { validUnicastIPv4 } from "./ipv4.ts";
 
 export interface Device {
   mac: string;
   hostname: string;
   addresses: string[];
+  // DHCP 预留地址独立于设备此刻正在使用的地址.
+  fixedIp?: string;
   connection: "wifi" | "wired" | "unknown";
   interface: string;
   ssid: string;
@@ -32,6 +35,7 @@ function readDevice(row: Device, response: Response): Device {
   if (!validMAC(row?.mac) || noteError(row.note)
     || typeof row.hostname !== "string" || typeof row.interface !== "string" || typeof row.ssid !== "string"
     || (row.band !== undefined && typeof row.band !== "string")
+    || (row.fixedIp !== undefined && !validUnicastIPv4(row.fixedIp))
     || !Array.isArray(row.addresses) || !row.addresses.every(value => typeof value === "string" && value.length > 0)
     || !["wifi", "wired", "unknown"].includes(row.connection)
     || (row.signal !== null && !Number.isSafeInteger(row.signal))

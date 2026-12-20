@@ -14,7 +14,7 @@
 .device-search .input-group__input { padding-inline-start: 12px; }
 .device-line {
   display: grid;
-  grid-template-columns: minmax(162px, 1.18fr) minmax(120px, .72fr) minmax(114px, 1fr) minmax(98px, 1fr);
+  grid-template-columns: minmax(162px, 1.18fr) minmax(120px, .72fr) minmax(160px, 1.1fr) minmax(98px, 1fr);
   align-items: center;
   gap: 16px;
   padding: 12px;
@@ -28,11 +28,16 @@
   .device-summary:hover { background: color-mix(in srgb, var(--default) 50%, transparent); }
 }
 .device-summary small { @apply mt-1 block text-xs text-muted; }
-/* 两列主信息共用行高, 长设备名换行时箭头仍对齐首行. */
-.device-heading, .device-link { align-self: start; }
+/* 主信息共用行高, 长设备名换行时编辑图标仍对齐首行. */
+.device-heading, .device-link, .device-address { align-self: start; }
 .device-name { @apply -my-2.5 flex items-start; }
-.device-name > span { @apply flex shrink-0; }
-.device-name .button { @apply size-10 text-accent; }
+.device-name > span, .device-ip > span:last-child { @apply flex shrink-0; }
+.device-name .button, .device-ip .button--icon-only { @apply size-10 text-accent; }
+/* 优先完整展示地址, 空间有限时将固定 IP 操作移到下一行. */
+.device-ip { @apply -mt-2.5 flex flex-wrap items-start; }
+.device-ip > span:first-child { @apply min-w-0 pt-2.5 text-sm; }
+.device-ip > span:last-child { @apply -mb-2.5; }
+.device-ip .button:not(.button--icon-only) { @apply h-10 px-2 text-accent; }
 .device-identity, .device-link span { @apply flex gap-2 text-sm; }
 .device-identity { @apply min-w-0 cursor-pointer items-start py-2.5 text-left; }
 .device-identity strong { display: block; font-weight: 600; }
@@ -70,6 +75,7 @@
   .device-summary .device-link { text-align: right; max-width: 120px; }
   .device-link span { justify-content: flex-end; }
   .device-address { @apply pl-6; }
+  .device-ip { @apply mt-0; }
   .device-details { padding: 14px; }
   .device-note { justify-content: end; max-width: 152px; }
   .device-filters { flex: 1 1 235px; }
@@ -81,7 +87,8 @@
   .device-line.device-summary { gap: 6px 8px; padding-bottom: 8px; align-items: start; }
   .device-summary .device-link { max-width: min(34vw, 124px); }
   .device-address, .device-note { grid-column: 1 / -1; }
-  .device-address { display: flex; gap: 0 8px; align-items: baseline; flex-wrap: wrap; }
+  .device-address { display: flex; gap: 0 8px; align-items: baseline; flex-wrap: wrap; padding-bottom: 10px; }
+  .device-ip { max-width: 100%; }
   .device-note { @apply max-w-none items-start justify-between pl-6; }
   .device-note > span { @apply py-2.5 text-sm; }
   .device-note .button--icon-only { width: 40px; }

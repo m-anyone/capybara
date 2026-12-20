@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { Device } from "../api/devices";
 import { Icon } from "../components/Icon";
 import { DeviceHostnameDialog } from "./DeviceHostnameDialog";
+import { DeviceIPDialog } from "./DeviceIPDialog";
 import { DeviceNote } from "./DeviceNote";
 import { DeviceRow } from "./DeviceRow";
 import type { DeviceList, SessionExpired } from "./useDeviceList";
@@ -25,14 +26,14 @@ export function DevicesPage({ list, onChange }: { list: DeviceList; onChange: Se
   const [filter, setFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState("");
-  const [editing, setEditing] = useState<{ device: Device; field: "hostname" | "note" }>();
+  const [editing, setEditing] = useState<{ device: Device; field: "hostname" | "ip" | "note" }>();
   const { rows, error } = list;
 
   if (!rows && !error) return <Spinner className="mx-auto my-10" />;
   const term = search.trim().toLowerCase();
   const visible = rows?.filter(row =>
     (filter === "all" || row.connection === filter) &&
-    [row.hostname, row.mac, row.note, row.ssid, row.interface, ...row.addresses]
+    [row.hostname, row.mac, row.note, row.ssid, row.interface, row.fixedIp ?? "", ...row.addresses]
       .some(text => text.toLowerCase().includes(term)),
   );
 
@@ -76,6 +77,8 @@ export function DevicesPage({ list, onChange }: { list: DeviceList; onChange: Se
       {editing?.field === "note" && <DeviceNote device={editing.device} onSave={list.saved} onChange={onChange}
         onClose={() => setEditing(undefined)} />}
       {editing?.field === "hostname" && <DeviceHostnameDialog device={editing.device} onRefresh={list.refresh} onChange={onChange}
+        onClose={() => setEditing(undefined)} />}
+      {editing?.field === "ip" && <DeviceIPDialog device={editing.device} onRefresh={list.refresh} onChange={onChange}
         onClose={() => setEditing(undefined)} />}
     </Card>
   );

@@ -1,6 +1,7 @@
 import type { HostList } from "./hosts";
 import type { HostnameUpdate } from "./hostname";
 import type { DeviceHostname } from "./deviceHostname";
+import type { DeviceIPUpdate } from "./deviceIP";
 import type { DeviceLimitUpdate } from "./limits";
 import type { RecoveryCommand } from "./recovery";
 import type { RebootPlan } from "./reboot";
@@ -40,7 +41,7 @@ export interface Session {
 }
 
 type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
-  | "hosts" | "saveHosts" | "devices" | "deviceHostname" | "saveDeviceNote"
+  | "hosts" | "saveHosts" | "devices" | "deviceHostname" | "deviceIP" | "saveDeviceNote"
   | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
   | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered" | "wifiHealth"
   | "limits" | "logs" | "settings" | "update" | "recovery";
@@ -48,12 +49,13 @@ type SystemSettings = {
   "/api/session/hostname": HostnameUpdate;
   "/api/session/hosts": HostList;
   "/api/session/device-hostname": DeviceHostname;
+  "/api/session/device-ip": DeviceIPUpdate;
   "/api/session/timezone": { zone: string; revision: string };
   "/api/session/reboot-plan": RebootPlan & { expected: RebootPlan };
 };
 type Endpoint = "/api/session" | keyof SystemSettings
   | "/api/session/reboot" | "/api/session/power-history"
-  | `/api/session/device-hostname?mac=${string}`
+  | `/api/session/device-hostname?mac=${string}` | `/api/session/device-ip?mac=${string}`
   | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup" | "/api/session/traffic-archive"
   | "/api/session/traffic-reset" | `/api/session/traffic-reset?mac=${string}`
   | "/api/session/recovery" | "/api/session/wifi" | "/api/session/wifi-health" | "/api/session/device-limits"
@@ -144,6 +146,17 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     503: "主机记录保存失败, 请稍后重试",
   },
   devices: { 503: "连接设备加载失败, 请稍后重试" },
+  deviceIP: {
+    0: "固定 IP 响应异常, 请重新加载",
+    400: "MAC 地址或 IPv4 地址无效",
+    409: "此 IP 地址已被占用, 请换一个地址",
+    412: "该设备的固定 IP 已变化, 请核对后再次确认",
+    416: "请重新加载可用网段, 选择设备地址时避开网关, 网络地址和广播地址",
+    422: "请在 LuCI 中核对此设备的静态租约, 确保一个 MAC 地址对应一个 IPv4 地址",
+    423: "OpenWrt 有待应用的 DHCP 配置, 请先处理这些更改后重试",
+    424: "固定 IP 配置等待恢复, 可在设置页查看进度",
+    503: "固定 IP 暂时无法读取或更改, 请稍后重试",
+  },
   deviceHostname: {
     0: "设备主机名响应异常, 请重新加载",
     400: "MAC 地址或主机名无效",

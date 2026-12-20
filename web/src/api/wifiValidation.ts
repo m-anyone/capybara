@@ -1,17 +1,14 @@
 import type { WiFiAccess, WiFiConfig, WiFiInput, WiFiNetwork, WiFiRef, WiFiUpdate } from "./wifi.ts";
 import { validRateLimit, type RateLimit } from "./limits.ts";
 import { isRevision } from "./revision.ts";
+import { validIPv4 as validGateway } from "./ipv4.ts";
+
+export { validGateway };
 
 const encoder = new TextEncoder();
 
 export function validID(id: string): boolean {
   return typeof id === "string" && /^[A-Za-z0-9_]+$/.test(id);
-}
-
-export function validGateway(value: string): boolean {
-  if (typeof value !== "string") return false;
-  const parts = value.split(".");
-  return parts.length === 4 && parts.every(part => /^(?:0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255);
 }
 
 export function ssidError(ssid: string): string {

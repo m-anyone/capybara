@@ -13,7 +13,7 @@ const endpoint = "/api/session/devices";
 
 test("同源读取支持取消, 返回小写 MAC 和缺少地址或信号的设备", async t => {
   const { signal } = new AbortController();
-  const wired: Device = { ...row, mac: "00:00:00:00:00:01", connection: "wired", signal: null, ssid: "" };
+  const wired: Device = { ...row, mac: "00:00:00:00:00:01", connection: "wired", signal: null, ssid: "", fixedIp: "192.168.1.80" };
   const unknown: Device = {
     ...wired, mac: "fe:00:00:00:00:02", connection: "unknown", addresses: [], connectedSeconds: null,
     interface: "", hostname: "", note: "",
@@ -98,7 +98,7 @@ test("校验连接设备响应结构和备注保存结果中的设备标识", as
   const api = t.mock.method(globalThis, "fetch", async () => Response.json({}));
   for (const patch of [
     { mac: null }, { note: "a\nb" }, { addresses: [1] }, { connection: "bad" }, { connectedSeconds: -1 },
-    { signal: "none" }, { ssid: null }, { band: 5 }, { interface: [] }, { hostname: undefined },
+    { signal: "none" }, { ssid: null }, { band: 5 }, { interface: [] }, { hostname: undefined }, { fixedIp: "fd00::1" },
   ]) {
     api.mock.mockImplementation(() => Response.json({ devices: [{ ...row, ...patch }] }));
     await assert.rejects(loadDevices(), SessionError);
