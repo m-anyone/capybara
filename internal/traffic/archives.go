@@ -10,15 +10,14 @@ import (
 )
 
 const (
-	ready        = "ready"
-	loading      = "loading"
-	incomplete   = "incomplete"
-	retainedDays = 30
-	lifetime     = 4
+	ready      = "ready"
+	loading    = "loading"
+	incomplete = "incomplete"
+	lifetime   = 4
 )
 
 // 统计窗口的最大日龄, 当天为 0. 按归档的日期而非本地经过的小时数划分窗口.
-var lastAge = [...]int{0, 2, 6, retainedDays - 1, math.MaxInt}
+var lastAge = [...]int{0, 2, 6, 29, math.MaxInt}
 
 func cycleStart(now time.Time) time.Time {
 	return now.UTC().Truncate(24 * time.Hour).In(now.Location())
@@ -120,7 +119,7 @@ func (a *archives) fill(r *Report, maxAge int) {
 		limit := min(lastAge[i], maxAge)
 		pending := len(a.queue) > 0 && a.queue[0].age <= limit
 		switch {
-		case i == lifetime && a.archiveFailed && maxAge >= retainedDays:
+		case i == lifetime && a.archiveFailed:
 			r.States[i] = incomplete
 		case a.listFailed || (len(a.failed) > 0 && a.failed[0].age <= limit) || (pending && a.retrying):
 			r.States[i] = incomplete
@@ -131,9 +130,10 @@ func (a *archives) fill(r *Report, maxAge int) {
 			if row := a.totals[r.MAC]; row != nil {
 				sum = row[i]
 			}
-			if i == lifetime && maxAge >= retainedDays {
-				old := a.archived[r.MAC]
-				sum.add(openwrt.Traffic{Upload: old.Upload, Download: old.Download})
+			// SQLite 在重置时清除对应设备的累计. 即使时区变化缩短了本地日期差,
+			// 已归档的增量仍属于当前基准, 只合并到累计.
+			if i == lifetime {
+				sum.add(openwrt.Traffic(a.archived[r.MAC]))
 			}
 			sum.add(r.Totals[0])
 			if sum.overflow {

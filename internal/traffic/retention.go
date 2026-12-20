@@ -10,6 +10,8 @@ import (
 	"capybara/internal/store"
 )
 
+const retainedDays = 30
+
 var (
 	ErrArchiveRead    = errors.New("traffic: archive unavailable or changed")
 	ErrArchiveWrite   = errors.New("traffic: could not commit archive")

@@ -19,7 +19,7 @@ const (
 )
 
 // 采样请求只读取缓存. 所有设备共用一个归档任务, 耗时的系统查询始终在锁外完成.
-func (h *History) includeHistory(ctx context.Context, src Source, r *Report, maxAge int) {
+func (h *History) includeHistory(ctx context.Context, src Source, r *Report, reset store.TrafficReset) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
@@ -29,7 +29,9 @@ func (h *History) includeHistory(ctx context.Context, src Source, r *Report, max
 	now := time.Now()
 	cycle := r.Start.Format(time.RFC3339)
 	a := h.cache
-	if a == nil || a.cycle != cycle || (h.done == nil && !a.expires.IsZero() && !now.Before(a.expires)) {
+	// 校时后可能回到相同周期. 重置基准变化时, 明细增量和 SQLite 累计需要一起重读.
+	resetChanged := a != nil && a.listed && a.resets[r.MAC] != reset
+	if a == nil || a.cycle != cycle || resetChanged || (h.done == nil && !a.expires.IsZero() && !now.Before(a.expires)) {
 		if h.cancel != nil {
 			h.cancel()
 		}
@@ -44,7 +46,7 @@ func (h *History) includeHistory(ctx context.Context, src Source, r *Report, max
 		h.startScanLocked(ctx, src, a, r.Start)
 	}
 	r.Storage = h.storage.warning
-	a.fill(r, maxAge)
+	a.fill(r, resetAge(r.Start, reset))
 }
 
 func (h *History) startScanLocked(ctx context.Context, src Source, a *archives, start time.Time) {

@@ -176,6 +176,6 @@ func (h *History) Report(ctx context.Context, src Source, mac string) (Report, e
 		}
 	}
 	r.Totals[0], r.States[0] = s.row, ready
-	h.includeHistory(ctx, src, &r, resetAge(start, reset))
+	h.includeHistory(ctx, src, &r, reset)
 	return r, nil
 }
