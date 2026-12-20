@@ -1,6 +1,7 @@
 import { readJSON, request, responseError, SessionError } from "./session.ts";
 import { validRateLimit, type RateLimit } from "./limits.ts";
 import { readRuntime, type WiFiBandRuntime } from "./wifiRuntime.ts";
+import { checkWiFiHealth } from "./wifiHealth.ts";
 import { readRadioSettings, wiFiRadioDfs, wiFiRadioError, type WiFiRadioInput, type WiFiRadioSettings } from "./radio.ts";
 import {
   activeLimit, expectedAccess, expectedRadios, passwordError, prepareWiFiUpdate, ssidError, validAccess,
@@ -204,6 +205,6 @@ export async function setWiFiRadio(radio: WiFiRadio, input: WiFiRadioInput): Pro
 }
 
 export const wifiAPI = {
-  loadWiFi, addWiFi, editWiFi, updateWiFi, deleteWiFi, setWiFiAccess, setWiFiEnabled, setWiFiBands, setWiFiRadio,
+  loadWiFi, checkWiFiHealth, addWiFi, editWiFi, updateWiFi, deleteWiFi, setWiFiAccess, setWiFiEnabled, setWiFiBands, setWiFiRadio,
 };
 export type WiFiAPI = typeof wifiAPI;

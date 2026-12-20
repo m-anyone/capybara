@@ -1,6 +1,6 @@
 import { Button, Card, Chip, Spinner } from "@heroui/react";
 import { useState } from "react";
-import { wifiAPI, type WiFiAPI } from "../api/wifi";
+import { wifiAPI, type WiFiAPI, type WiFiNetwork } from "../api/wifi";
 import { Icon } from "../components/Icon";
 import { useSetting } from "../hooks/useSetting";
 import { RadioDialog } from "./RadioDialog";
@@ -9,14 +9,17 @@ import type { EditableRadio } from "./radioOptions";
 import { WiFiRow } from "./WiFiRow";
 import type { WiFiAction } from "./actions";
 import { WiFiDialog } from "./WiFiDialog";
+import { WiFiHealthDialog } from "./WiFiHealthDialog";
 
 interface Props {
   onChange: (session: null) => void;
   api?: WiFiAPI;
 }
 
+type Action = WiFiAction | { kind: "radio"; radio: EditableRadio } | { kind: "health"; network: WiFiNetwork };
+
 export function WiFiPage({ onChange, api = wifiAPI }: Props) {
-  const [action, setAction] = useState<WiFiAction | { kind: "radio"; radio: EditableRadio }>();
+  const [action, setAction] = useState<Action>();
   // 弹窗期间冻结列表, 让提交结果成为下一次轮询的起点.
   const { saved, apply, clear, error, retry } = useSetting(api.loadWiFi, onChange, action ? null : 10_000);
 
@@ -53,6 +56,7 @@ export function WiFiPage({ onChange, api = wifiAPI }: Props) {
             </div>
             {networks.map(network => (
               <WiFiRow key={network.id} network={network} radios={radios}
+                onCheck={() => setAction({ kind: "health", network })}
                 onEdit={() => setAction({ kind: "edit", network })} />
             ))}
           </div>
@@ -64,6 +68,8 @@ export function WiFiPage({ onChange, api = wifiAPI }: Props) {
       </Card>
       {action && (action.kind === "radio" ? (
         <RadioDialog api={api} radio={action.radio} networks={networks} onClose={closeDialog} onSave={apply} />
+      ) : action.kind === "health" ? (
+        <WiFiHealthDialog api={api} network={action.network} radios={radios} onClose={closeDialog} onChange={onChange} />
       ) : (
         <WiFiDialog api={api} action={action} config={saved} onClose={closeDialog} onSave={apply} />
       ))}

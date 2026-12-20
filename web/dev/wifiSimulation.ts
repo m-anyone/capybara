@@ -6,6 +6,7 @@ import {
 import { activeLimit } from "../src/api/wifiValidation.ts";
 import { bandIDs } from "../src/wifi/bands.ts";
 import { editRadio, mt6000Radios, radioSnapshot, type FiveGHzState } from "./radioSimulation.ts";
+import { simulateHealth } from "./wifiHealth.ts";
 
 // 每个独立 WiFi 占用一个 /24 网段, 同名双频共用网关. 删除后可重新分配空闲网段.
 function nextGateway(config: WiFiConfig, action: "wifi" | "wifiEdit"): string {
@@ -114,6 +115,12 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
   return {
     set5GHzState(state) { fiveGHz = state; },
     async loadWiFi() { return snapshot(); },
+    async checkWiFiHealth(ref, signal) {
+      signal?.throwIfAborted();
+      const current = snapshot().networks.find(n => n.id === ref.id);
+      if (!current || current.revision !== ref.revision) throw new SessionError(409, "wifiHealth");
+      return simulateHealth(current);
+    },
     async setWiFiRadio(ref, input) {
       editRadio(config, ref, input);
       return snapshot();

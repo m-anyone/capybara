@@ -81,10 +81,11 @@ async function expandOnPhone(t: TestContext, api: ReturnType<typeof simulateWiFi
   assert.deepEqual(mobile.writes, [{ method: "PATCH", body: { ...single, update: { radios: ["radio0", "radio1"] } } }]);
 }
 
-test("WiFi 仅显示信息和编辑入口, 编辑多项设置只需一次保存", async t => {
+test("WiFi 显示健康检查和编辑入口, 编辑多项设置只需一次保存", async t => {
   const { rows, dialog, name, button, writes } = await wifi(t, 320);
   assert.equal(await rows.getByRole("switch").count(), 0);
-  assert.equal(await rows.getByRole("button").count(), 2);
+  assert.equal(await rows.getByRole("button", { name: /编辑 WiFi$/ }).count(), 2);
+  assert.equal(await rows.getByRole("button", { name: /健康检查$/ }).count(), 2);
   assert.equal(await rows.first().locator(".wifi-permissions .check").count(), 3);
   assert.equal(await rows.last().locator(".wifi-permissions .close").count(), 3);
   assert.match(await rows.last().textContent() ?? "", /管理页已关闭/);
@@ -218,7 +219,7 @@ test("手机添加双频 WiFi 时设置总限速, 电脑读取并单独取消限
 
 test("桌面编辑支持选择加密方式, 取消删除保留草稿, 确认删除使用原名称和频段", async t => {
   const { rows, page, dialog, name, button, writes } = await wifi(t, 1280);
-  assert.equal(await rows.getByRole("button").count(), 2);
+  assert.equal(await rows.getByRole("button", { name: /编辑 WiFi$/ }).count(), 2);
   await button("客厅 编辑 WiFi").tap();
   await dialog.locator(".select__trigger").tap();
   await page.getByRole("option", { name: "WPA3", exact: true }).tap();

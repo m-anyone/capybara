@@ -40,7 +40,7 @@ export interface Session {
 type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
   | "hosts" | "saveHosts" | "devices" | "deviceHostname" | "saveDeviceNote"
   | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
-  | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered"
+  | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered" | "wifiHealth"
   | "limits" | "logs" | "settings" | "update" | "recovery";
 type SystemSettings = {
   "/api/session/hostname": HostnameUpdate;
@@ -54,13 +54,14 @@ type Endpoint = "/api/session" | keyof SystemSettings
   | `/api/session/device-hostname?mac=${string}`
   | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup" | "/api/session/traffic-archive"
   | "/api/session/traffic-reset" | `/api/session/traffic-reset?mac=${string}`
-  | "/api/session/recovery" | "/api/session/wifi" | "/api/session/device-limits"
+  | "/api/session/recovery" | "/api/session/wifi" | "/api/session/wifi-health" | "/api/session/device-limits"
   | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update";
 type WiFiUpdateBody = Omit<WiFiUpdate, "access"> & {
   access?: WiFiUpdate["access"] & { expectedAccess: WiFiAccess & { gateway: string } };
 };
 type WiFiTarget = Omit<WiFiRef, "secondary"> & { expectedRadios: string[] };
 type WiFiBody = (Omit<WiFiInput, "radio" | "secondary"> & WiFiAccess & { radio: string | string[] })
+  | Pick<WiFiRef, "id" | "revision">
   | WiFiTarget | (WiFiTarget & WiFiAccess) | (WiFiTarget & { radios: string[] }) | (WiFiTarget & { enabled: boolean })
   | (WiFiTarget & { newSSID: string; password?: string })
   | (WiFiTarget & { update: WiFiUpdateBody })
@@ -169,6 +170,13 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     503: "WiFi 操作暂时失败, 请稍后重试",
   },
   wifiEdit: { 409: "WiFi 配置冲突, 本次修改已取消" },
+  wifiHealth: {
+    0: "健康检查结果不完整, 请重新检查",
+    400: "WiFi 信息无效, 请刷新列表后重试",
+    409: "WiFi 配置已变化, 请重新加载列表后再检查",
+    429: "路由器正在进行健康检查, 请稍后重试",
+    503: "暂时无法读取 WiFi 状态, 请稍后重试",
+  },
   wifiDelete: { 409: "WiFi 配置冲突, 已取消删除" },
   wifiRecovered: { 409: "上次 WiFi 编辑已恢复, 请刷新后重新确认本次操作" },
   wifiRadio: {
