@@ -38,7 +38,7 @@ func TestHostnameUpdate(t *testing.T) {
 		t.Fatalf("update: %d, router: %+v", res.Code, r)
 	}
 	// 修改前签发的 Cookie 继续有效, PUT 返回的状态与后续 GET 一致.
-	if c.Path != "/api/session" || len(res.Result().Cookies()) != 0 ||
+	if c.Path != "/api/session" || !hasRenewedSession(res, c) ||
 		res.Body.String() != request(h, "GET", "", c, "").Body.String() ||
 		!strings.Contains(res.Body.String(), `"hostname":"capybara-2"`) {
 		t.Fatalf("unexpected session: %s", res.Body)

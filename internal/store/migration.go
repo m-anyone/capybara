@@ -9,7 +9,7 @@ import (
 )
 
 // 独立的版本号让程序在启动检查时识别结构不匹配的数据库.
-const schemaVersion = 9
+const schemaVersion = 10
 
 // Migration 将所有表结构变更保留在同一个写事务中. 在线更新时, 候选程序
 // 可先检查监听和管理访问, 等程序文件切换并同步到磁盘后再提交数据库.

@@ -34,7 +34,7 @@ func TestRebootPlanLifecycle(t *testing.T) {
 		t.Helper()
 		got := planRequest(h, c, method, body, nil)
 		if got.Code != 200 || got.Header().Get("Content-Type") != "application/json" ||
-			len(got.Result().Cookies()) != 0 || strings.TrimSpace(got.Body.String()) != want {
+			!hasRenewedSession(got, c) || strings.TrimSpace(got.Body.String()) != want {
 			t.Fatalf("%s: %d %s", method, got.Code, got.Body)
 		}
 	}

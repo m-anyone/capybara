@@ -43,7 +43,7 @@ func TestConfigBackupLifecycle(t *testing.T) {
 		w := configRequest(h, c, "GET", "", nil)
 		if w.Code != 200 || w.Header().Get("Content-Type") != "application/json" ||
 			w.Header().Get("Content-Disposition") != `attachment; filename="capybara.json"` ||
-			w.Header().Get("Cache-Control") != "no-store" || len(w.Result().Cookies()) != 0 {
+			w.Header().Get("Cache-Control") != "no-store" || !hasRenewedSession(w, c) {
 			t.Fatalf("invalid export response: %d", w.Code)
 		}
 		cfg, err := parseBackup(w.Body.Bytes())
@@ -92,7 +92,14 @@ func TestConfigBackupLifecycle(t *testing.T) {
 			t.Fatalf("import: %d, writes=%d", w.Code, r.writes)
 		}
 	}
-
+	// 备份中的闲置超时应用于新会话, 当前登录的有效期保持原值.
+	login := request(h, "POST", valid, nil, "http://example.com")
+	if cookies := login.Result().Cookies(); login.Code != 200 || len(cookies) != 1 || cookies[0].MaxAge != 3600 {
+		t.Fatalf("second login after import: HTTP %d", login.Code)
+	}
+	if w := request(h, "GET", "", c, ""); w.Code != 200 || !hasRenewedSession(w, c) {
+		t.Fatalf("original session after import: HTTP %d", w.Code)
+	}
 }
 
 func TestConfigTransferRoutes(t *testing.T) {

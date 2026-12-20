@@ -84,16 +84,18 @@ func (a *api) authorized(w http.ResponseWriter, r *http.Request, id string) bool
 		failure(w, err)
 		return false
 	}
-	valid, err := a.db.Valid(r.Context(), id, version)
+	ttl, err := a.db.Access(r.Context(), id, version)
 	if err != nil {
 		failure(w, err)
 		return false
 	}
-	if !valid {
+	if ttl == 0 {
 		cookie(w, r, "", -1)
 		w.WriteHeader(http.StatusUnauthorized)
 		return false
 	}
+	// 沿用本次验证的会话, 浏览器与路由器都从最后一次访问重新计算闲置时长.
+	cookie(w, r, id, int(ttl.Seconds()))
 	return true
 }
 

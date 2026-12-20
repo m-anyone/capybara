@@ -76,7 +76,7 @@ func TestRejectIncompatibleSchema(t *testing.T) {
 	if _, err := raw.Exec("CREATE TABLE original AS SELECT 42 AS value"); err != nil {
 		t.Fatal(err)
 	}
-	for _, version := range []int{0, 8, schemaVersion + 1} {
+	for _, version := range []int{0, 9, schemaVersion + 1} {
 		if _, err := raw.Exec(fmt.Sprintf("PRAGMA user_version=%d", version)); err != nil {
 			t.Fatal(err)
 		}

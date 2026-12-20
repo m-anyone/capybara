@@ -91,7 +91,7 @@ func TestManualRebootRetry(t *testing.T) {
 			t.Helper()
 			got := rebootRequest(h, c, nil)
 			if got.Code != code || got.Header().Get("Retry-After") != retry ||
-				got.Body.Len() != 0 || len(got.Result().Cookies()) > 0 {
+				got.Body.Len() != 0 || !hasRenewedSession(got, c) {
 				t.Fatalf("got %d %s, retry %q", got.Code, got.Body, got.Header().Get("Retry-After"))
 			}
 		}

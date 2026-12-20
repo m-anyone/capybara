@@ -8,8 +8,8 @@ import (
 
 func checkSession(t *testing.T, db *Store, id string, version [32]byte, want bool) {
 	t.Helper()
-	if got, err := db.Valid(t.Context(), id, version); err != nil || got != want {
-		t.Fatalf("valid: got %t, %v, want %t", got, err, want)
+	if got, err := db.Access(t.Context(), id, version); err != nil || (got > 0) != want {
+		t.Fatalf("valid: got %t, %v, want %t", got > 0, err, want)
 	}
 }
 
@@ -31,13 +31,15 @@ func TestSessionLifecycle(t *testing.T) {
 		return id
 	}
 
-	// 重新登录替换当前会话. 检查有效期时沿用签发时刻.
+	// 重新登录替换当前会话, 到期前访问后可跨过原到期时间.
 	first := login("")
 	next := login(first)
 	checkSession(t, db, first, version, false)
 	now = now.Add(59 * time.Second)
 	checkSession(t, db, next, version, true)
 	now = now.Add(time.Second)
+	checkSession(t, db, next, version, true)
+	now = now.Add(time.Minute)
 	checkSession(t, db, next, version, false)
 
 	// 账号凭据或系统时间恢复后, 已拒绝的会话仍然失效.
