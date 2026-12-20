@@ -36,7 +36,7 @@ export function LimitDialog({ device, limit, active, offloading, busy, error, on
     <Modal.Backdrop isOpen isDismissable={!busy} isKeyboardDismissDisabled={busy}
       onOpenChange={open => { if (!open && !busy) onClose(); }}>
       <Modal.Container placement="center" size="md" scroll="inside">
-        <Modal.Dialog className="limit-dialog">
+        <Modal.Dialog>
           <Form onSubmit={submit}>
             <Modal.Header><Modal.Heading>{limit ? "修改限速" : "设置限速"}</Modal.Heading></Modal.Header>
             <Modal.Body className="flex flex-col gap-3">

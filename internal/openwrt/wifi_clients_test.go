@@ -73,7 +73,7 @@ const checkWiFiCounts = `
 let ids = ["first","second","ambiguous","anon","both","partial","empty","unknown","disabled","stale","collision","other"];
 let config = { networks: map(ids, id => ({ id, disabled: id === "disabled" })) };
 function verify(expected) {
-    addConnected(config);
+    addRuntime(config, wirelessData());
     for (let i = 0; i < length(ids); i++) {
         if (config.networks[i].connected !== expected[i]) {
             printf("unexpected count for %s: %J", ids[i], config.networks[i].connected);

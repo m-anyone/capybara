@@ -6,14 +6,17 @@ import (
 	"os"
 	"os/exec"
 	"time"
+
+	"capybara/internal/diagnostics"
 )
 
 var (
-	ErrNLBWStopped    = errors.New("openwrt: nlbwmon is not running")
-	ErrPackageInstall = errors.New("openwrt: failed to install nlbwmon")
-	ErrTrafficConfig  = errors.New("openwrt: failed to configure nlbwmon")
-	ErrTrafficStart   = errors.New("openwrt: failed to start nlbwmon")
-	trafficWrites     = make(chan struct{}, 1)
+	ErrNLBWStopped         = errors.New("openwrt: nlbwmon is not running")
+	ErrPackageInstall      = errors.New("openwrt: failed to install nlbwmon")
+	ErrTrafficConfig       = errors.New("openwrt: failed to configure nlbwmon")
+	ErrTrafficStart        = errors.New("openwrt: failed to start nlbwmon")
+	ErrTrafficSetupChanged = errors.New("openwrt: traffic setup state changed")
+	trafficWrites          = make(chan struct{}, 1)
 )
 
 const nlbwService = "/etc/init.d/nlbwmon"
@@ -29,8 +32,15 @@ func (c *Client) nlbwExecutable(path string) error {
 	return nil
 }
 
-// SetupTraffic 由已授权的安装任务调用. 串行检查实际状态, 重试时只执行仍需完成的步骤.
-func (c *Client) SetupTraffic(ctx context.Context) error {
+func ValidTrafficSetupExpectation(expected string) bool {
+	return expected == "missing" || expected == "monthly" || expected == "stopped" || expected == "mismatch"
+}
+
+// SetupTraffic 在串行锁内复核用户点击时的状态, 安装软件包需要明确的安装操作.
+func (c *Client) SetupTraffic(ctx context.Context, expected string) error {
+	if !ValidTrafficSetupExpectation(expected) {
+		return ErrTrafficSetupChanged
+	}
 	select {
 	case trafficWrites <- struct{}{}:
 		defer func() { <-trafficWrites }()
@@ -42,40 +52,71 @@ func (c *Client) SetupTraffic(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
+	start := time.Now()
 	err := c.nlbwExecutable(nlbwPath)
 	fresh := errors.Is(err, os.ErrNotExist)
 	if fresh {
-		if !c.installNLBW(ctx) {
-			return ErrPackageInstall
+		if expected != "missing" {
+			return ErrTrafficSetupChanged
 		}
-	} else if err != nil {
+		err = c.installNLBW(ctx)
+	}
+	// 软件包安装成功后还要检查启动脚本与守护程序是否就绪.
+	if err == nil {
+		err = c.nlbwExecutable(nlbwService)
+	}
+	if err == nil {
+		err = c.nlbwExecutable("/usr/sbin/nlbwmon")
+	}
+	if fresh || err != nil {
+		logStep(ctx, "traffic.install", start, err)
+	}
+	if err != nil {
 		return ErrPackageInstall
 	}
-	if c.nlbwExecutable(nlbwService) != nil || c.nlbwExecutable("/usr/sbin/nlbwmon") != nil {
-		return ErrPackageInstall
-	}
-	return c.enableNLBW(ctx, fresh)
+	return c.enableNLBW(ctx, fresh, expected)
 }
 
 // 使用系统已配置的签名软件源和包管理器. apk 按需下载索引, 失败后尝试更新再安装.
-func (c *Client) installNLBW(ctx context.Context) bool {
-	run := func(path string, args ...string) bool {
-		return ctx.Err() == nil && c.run(exec.CommandContext(ctx, path, args...)) == nil
+func (c *Client) installNLBW(ctx context.Context) error {
+	run := func(path string, args ...string) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return c.run(exec.CommandContext(ctx, path, args...))
+	}
+	update := func(path string) error {
+		start := time.Now()
+		err := run(path, "update")
+		logStep(ctx, "traffic.update", start, err)
+		return err
 	}
 	const apk, opkg = "/usr/bin/apk", "/bin/opkg"
 	switch {
 	case c.nlbwExecutable(apk) == nil:
-		if !run(apk, "add", "nlbwmon") {
-			if !run(apk, "update") || !run(apk, "add", "nlbwmon") {
-				return false
+		start := time.Now()
+		if err := run(apk, "add", "nlbwmon"); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			diagnostics.Warn(ctx, "traffic.install", "retry", diagnostics.Elapsed(start),
+				diagnostics.Reason(stepReason(ctx, err)), diagnostics.ExitCode(err))
+			if err := update(apk); err != nil {
+				return err
+			}
+			if err := run(apk, "add", "nlbwmon"); err != nil {
+				return err
 			}
 		}
 	case c.nlbwExecutable(opkg) == nil:
-		if !run(opkg, "update") || !run(opkg, "install", "nlbwmon") {
-			return false
+		if err := update(opkg); err != nil {
+			return err
+		}
+		if err := run(opkg, "install", "nlbwmon"); err != nil {
+			return err
 		}
 	default:
-		return false
+		return errUnavailable
 	}
-	return c.nlbwExecutable(nlbwPath) == nil
+	return c.nlbwExecutable(nlbwPath)
 }

@@ -18,14 +18,13 @@
 .limit-actions { margin-left: auto; }
 .limit-actions .button { padding-inline: 10px; }
 .device-limits p { margin-top: 8px; }
-.limit-dialog form { display: flex; flex-direction: column; min-height: 0; }
 @container (max-width: 540px) {
   .limit-values { width: 100%; }
   .limit-actions { margin-left: 0; }
 }
-@container (max-width: 300px) {
+@container (max-width: 345px) {
   .limit-values { display: grid; }
   .limit-values div { justify-content: space-between; }
-  .limit-actions { gap: 4px; }
-  .limit-actions .button { padding-inline: 8px; font-size: 13px; }
+  .limit-actions { width: 100%; }
+  .limit-actions .button { flex: 1; padding-inline: 8px; font-size: 13px; }
 }

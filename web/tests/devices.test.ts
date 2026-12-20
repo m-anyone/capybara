@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { loadDevices, noteError, saveDeviceNote, type Device } from "../src/api/devices.ts";
+import { DeviceNoteChanged, loadDevices, noteError, saveDeviceNote, type Device } from "../src/api/devices.ts";
 import { message, SessionError } from "../src/api/session.ts";
 import { deviceBand } from "../src/devices/connection.ts";
 
@@ -42,7 +42,7 @@ test("同名 WiFi 按设备显示连接频段, 兼容缺少频段的设备", asy
   assert.equal(deviceBand({ connection: "unknown", band: "5g" }), "");
 });
 
-test("备注按 Unicode 码点计数, 保存和清空只发送规范化的 MAC 和备注", async t => {
+test("备注按 Unicode 码点计数, 保存和清空携带规范化的 MAC 和原值", async t => {
   const note = "灯💡".repeat(32);
   assert.equal(noteError("  " + note + "　"), "");
   assert.match(noteError(note + "a"), /64/);
@@ -62,21 +62,35 @@ test("备注按 Unicode 码点计数, 保存和清空只发送规范化的 MAC �
     sent.push(body);
     return Response.json({ ...body, mac: row.mac });
   });
-  assert.deepEqual(await saveDeviceNote(row.mac, " " + note + "　"), { mac, note });
-  assert.deepEqual(await saveDeviceNote(mac, " 　 "), { mac, note: "" });
-  assert.deepEqual(sent, [{ mac, note }, { mac, note: "" }]);
+  assert.deepEqual(await saveDeviceNote(row.mac, " " + note + "　", ""), { mac, note });
+  assert.deepEqual(await saveDeviceNote(mac, " 　 ", note), { mac, note: "" });
+  assert.deepEqual(sent, [{ mac, note, expectedNote: "" }, { mac, note: "", expectedNote: note }]);
+});
+
+test("备注冲突只接受同一设备的最新值, 保留请求编号并等待用户确认", async t => {
+  const id = "1234567890abcdef";
+  const conflict = { status: 412, headers: { "X-Request-ID": id } };
+  const api = t.mock.method(globalThis, "fetch", async () => Response.json({ mac, note: "" }, conflict));
+  await assert.rejects(saveDeviceNote(mac, "客厅", "平板"), err => err instanceof DeviceNoteChanged &&
+    err.current === "" && err.message.includes(id) && /备注已变化/.test(message(err)));
+  assert.equal(api.mock.callCount(), 1);
+  for (const latest of [{ mac, note: null }, { mac, note: "a\nb" }, { mac: "02:00:00:00:00:02", note: "他人" }]) {
+    api.mock.mockImplementation(() => Response.json(latest, conflict));
+    await assert.rejects(saveDeviceNote(mac, "", "平板"), err => err instanceof SessionError && err.status === 502);
+  }
 });
 
 test("校验原始控制字符, 非法 Unicode 和非单播 MAC, 避免发送无效写请求", async t => {
   const api = t.mock.method(globalThis, "fetch", async () => Response.json({}));
   for (const note of ["\n", "a\r", "\ta", "b\0", "设备\u0085", "\u007f", "\ud800", "🖥".repeat(65)]) {
     assert.ok(noteError(note));
-    await assert.rejects(saveDeviceNote(mac, note), SessionError);
+    await assert.rejects(saveDeviceNote(mac, note, ""), SessionError);
+    await assert.rejects(saveDeviceNote(mac, "", note), SessionError);
   }
   for (const invalid of [
     "", "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff", "01:23:45:67:89:ab", "33:33:00:00:00:01",
     "02:00:00:00:00", "02:00:00:00:00:00:01", "0:00:00:00:00:01", "02-00-00-00-00-01", mac + " ", mac + "\n",
-  ]) await assert.rejects(saveDeviceNote(invalid, "平板"), /MAC/);
+  ]) await assert.rejects(saveDeviceNote(invalid, "平板", ""), /MAC/);
   assert.equal(api.mock.callCount(), 0);
 });
 
@@ -92,16 +106,18 @@ test("校验连接设备响应结构和备注保存结果中的设备标识", as
   api.mock.mockImplementation(() => Response.json({ devices: null }));
   await assert.rejects(loadDevices(), SessionError);
   api.mock.mockImplementation(() => Response.json({ mac: "02:00:00:00:00:02", note: "平板" }));
-  await assert.rejects(saveDeviceNote(mac, "平板"), SessionError);
+  await assert.rejects(saveDeviceNote(mac, "平板", ""), SessionError);
+  api.mock.mockImplementation(() => Response.json({ mac, note: "旧值" }));
+  await assert.rejects(saveDeviceNote(mac, "平板", ""), SessionError);
 });
 
 test("设备接口处理登录过期与读写错误, 使用本地文案", async t => {
   const api = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 401 }));
   assert.equal(await loadDevices(), null);
-  assert.equal(await saveDeviceNote(mac, "平板"), null);
+  assert.equal(await saveDeviceNote(mac, "平板", ""), null);
   api.mock.mockImplementation(() => new Response("internal detail", { status: 400 }));
-  await assert.rejects(saveDeviceNote(mac, ""), /备注无效/);
+  await assert.rejects(saveDeviceNote(mac, "", "平板"), /备注无效/);
   api.mock.mockImplementation(() => new Response("internal detail", { status: 503 }));
   await assert.rejects(loadDevices(), err => message(err) === "连接设备加载失败, 请稍后重试");
-  await assert.rejects(saveDeviceNote(mac, "平板"), err => message(err) === "设备备注保存失败, 请稍后重试");
+  await assert.rejects(saveDeviceNote(mac, "平板", ""), err => message(err) === "设备备注保存失败, 请稍后重试");
 });

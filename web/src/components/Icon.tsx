@@ -1,10 +1,11 @@
 const icons = {
+  logs: <><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 8h8m-8 4h8m-8 4h5"/></>,
+  copy: <><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></>,
   speed: <path d="M3.5 18a10 10 0 1 1 17 0H3.5ZM12 14l5-6M5 12h1m6-7v1m6 6h1"/>,
   stop: <rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none"/>,
   exchange: <path d="M8 21V3L4 7M16 3v18l4-4"/>,
   download: <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>,
   upload: <path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>,
-  archive: <><rect x="3" y="4" width="18" height="4" rx="1.5"/><path d="M4.5 8v10a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8M10 12h4"/></>,
   edit: <path d="m15.5 5.5 3 3M4 20l4.5-1L20 7.5a2.12 2.12 0 0 0-3-3L5 16l-1 4Z"/>,
   devices: <><path d="M11 16H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v1M7 20h4m-2-4v4"/>
     <rect x="14" y="9" width="8" height="12" rx="1.7"/><path d="M17.5 18.5h1"/></>,
@@ -18,6 +19,9 @@ const icons = {
   power: <path d="M12 3v9M6.5 5.5a9 9 0 1 0 11 0"/>,
   plus: <path d="M5 12h14M12 5v14"/>,
   activity: <path d="M2 12h5l3-9 4 18 3-9h5"/>,
+  menu: <path d="M3 5h18M3 12h18M3 19h18"/>,
+  check: <path d="m4 12 5 5L20 6"/>,
+  close: <path d="m5 5 14 14M19 5 5 19"/>,
   panelClose: <><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16m7-11-3 3 3 3"/></>,
   panelOpen: <><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16m5-11 3 3-3 3"/></>,
   calendar: <><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-9 3v2.5l2 1"/></>,

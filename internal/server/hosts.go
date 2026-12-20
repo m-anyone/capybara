@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
+	"time"
 
 	"capybara/internal/openwrt"
 )
@@ -37,14 +39,23 @@ func (a *api) hosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	var target []openwrt.Host
 	if r.Method == http.MethodPut {
 		var input hostRecords
-		if !readObject(w, r, 96<<10, map[string]any{"hosts": &input}) {
+		var revision string
+		if !readObject(w, r, 96<<10, map[string]any{"hosts": &input, "revision": &revision}) {
 			return
 		}
-		records, err := openwrt.NormalizeHosts(input)
+		if !openwrt.ValidRevision(revision) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var err error
+		target, err = openwrt.NormalizeHosts(input)
 		if err == nil {
-			err = a.router.SetHosts(ctx, records)
+			// 为 UCI 超时后的回读, DNS 重载和必要的回滚预留响应时间.
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
+			err = a.router.SetHosts(ctx, revision, target)
 		}
 		if err != nil {
 			switch {
@@ -52,6 +63,10 @@ func (a *api) hosts(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusBadRequest)
 			case errors.Is(err, openwrt.ErrHostConflict):
 				w.WriteHeader(http.StatusConflict)
+			case errors.Is(err, openwrt.ErrHostsChanged):
+				w.WriteHeader(http.StatusPreconditionFailed)
+			case errors.Is(err, openwrt.ErrHostsPending):
+				w.WriteHeader(http.StatusLocked)
 			default:
 				failure(w, err)
 			}
@@ -63,11 +78,17 @@ func (a *api) hosts(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
+	// 写锁释放后列表仍可能变化, 成功响应只确认本次提交的目标.
+	if r.Method == http.MethodPut && !slices.Equal(records, target) {
+		w.WriteHeader(http.StatusPreconditionFailed)
+		return
+	}
 	if records == nil {
 		records = []openwrt.Host{}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(struct {
-		Hosts []openwrt.Host `json:"hosts"`
-	}{records})
+		Hosts    []openwrt.Host `json:"hosts"`
+		Revision string         `json:"revision"`
+	}{records, openwrt.HostsRevision(records)})
 }

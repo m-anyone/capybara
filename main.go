@@ -5,18 +5,17 @@ import (
 	"embed"
 	"errors"
 	"flag"
-	"io/fs"
-	"log"
-	"net/http"
+	"fmt"
+	"net"
 	"os"
 	"os/signal"
-	"sync"
 	"syscall"
-	"time"
 
+	"capybara/internal/diagnostics"
 	"capybara/internal/openwrt"
-	"capybara/internal/server"
+	"capybara/internal/rebootlock"
 	"capybara/internal/store"
+	"capybara/internal/update"
 )
 
 // 前端和后端以同一个可执行文件部署到 OpenWrt.
@@ -24,67 +23,108 @@ import (
 //go:embed web/dist
 var assets embed.FS
 
+// 发布构建与侧边栏共用同一个版本标签.
+var version string
+
 func main() {
-	addr := flag.String("listen", "0.0.0.0:8080", "HTTP listen address")
+	addr := flag.String("listen", "", "override saved HTTP address (default 0.0.0.0:8080)")
 	dbPath := flag.String("db", store.DefaultPath, "SQLite database file in a private directory")
 	flag.Parse()
 	if err := run(*addr, *dbPath, flag.Args()); err != nil {
-		log.Fatal(err)
+		if flag.NArg() == 1 && flag.Arg(0) == archiveCommand {
+			archiveFailure(err)
+		} else if flag.NArg() > 0 && flag.Arg(0) != "record-shutdown" {
+			fmt.Fprintln(os.Stderr, err)
+		} else {
+			reason := "database"
+			var network *net.OpError
+			if errors.As(err, &network) {
+				reason = "listener"
+			}
+			if errors.Is(err, openwrt.ErrManagementAccess) {
+				reason = "management"
+			}
+			if errors.Is(err, update.ErrStorage) {
+				reason = "storage"
+			}
+			if errors.Is(err, rebootlock.ErrBusy) {
+				reason = "busy"
+			}
+			if flag.NArg() > 0 {
+				reason = "unavailable"
+			}
+			diagnostics.Error(context.Background(), "service.fatal", "failed", diagnostics.Reason(reason))
+		}
+		os.Exit(1)
 	}
 }
 
 func run(addr, path string, args []string) error {
+	// 下载校验只读取构建标签, 保持本机数据库和服务状态.
+	if len(args) == 1 && args[0] == "version" {
+		fmt.Println(version)
+		return nil
+	}
 	shutdown := len(args) == 1 && args[0] == "record-shutdown"
-	if len(args) > 0 && args[0] != "config" && !shutdown {
-		return errors.New("usage: capybara [-db path] [-listen address] [config [options] | record-shutdown]")
+	archive := len(args) == 1 && args[0] == archiveCommand
+	if len(args) > 0 && args[0] != "config" && !shutdown && !archive {
+		return errors.New("usage: capybara [-db path] [-listen address] [config [options] | version | record-shutdown | archive-traffic]")
 	}
-	db, err := store.Open(path)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	if shutdown {
-		return recordShutdown(db, openwrt.New())
+	// 关机记录在系统已经进入关机流程后执行. 常规启动、配置命令和升级先保护数据库迁移.
+	guard := &rebootlock.Transition{Path: rebootlock.Path}
+	if !shutdown {
+		if err := guard.Begin(); err != nil {
+			return err
+		}
+		defer guard.End()
 	}
 	if len(args) > 0 {
+		// 命令行也可能是切换文件后的首个进程. 在打开数据库前保证程序目录落盘.
+		if err := update.SyncInstalled(); err != nil {
+			return update.ErrStorage
+		}
+		if archive {
+			return runTrafficArchive(path)
+		}
+		db, err := store.Open(path)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		if shutdown {
+			return recordShutdown(db, openwrt.New())
+		}
 		return configure(context.Background(), db, args[1:], os.Stdout)
 	}
-	web, err := fs.Sub(assets, "web/dist")
+	lock, err := update.LockService()
 	if err != nil {
 		return err
 	}
-	device := openwrt.NewForListener(addr)
-	handler := server.New(device, web, db)
-	srv := &http.Server{
-		Addr: addr, Handler: handler,
-		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
-		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
-		MaxHeaderBytes: 16 << 10,
+	if lock != nil {
+		defer lock.Close()
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	// 定时任务随服务启动, 退出时等待任务停止后再关闭数据库.
-	var tasks sync.WaitGroup
-	tasks.Go(func() { handler.RunRebootPlan(ctx) })
-	tasks.Go(func() { handler.RunDeviceLimits(ctx) })
-	defer func() {
-		stop()
-		tasks.Wait()
-	}()
-	done := make(chan struct{})
-	go func() {
-		<-ctx.Done()
-		grace, cancel := context.WithTimeout(context.Background(), 65*time.Second)
-		defer cancel()
-		if err := srv.Shutdown(grace); err != nil {
-			log.Println(err)
-		}
-		close(done)
-	}()
-	log.Printf("Capybara listening on %s", addr)
-	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+	trial, err := update.BeginTrial(path)
+	if err != nil {
+		diagnostics.Error(context.Background(), "service.recovery", "failed", diagnostics.Reason("storage"))
 		return err
 	}
-	<-done
-	handler.WaitForSetup()
-	return nil
+	if trial != nil {
+		// defer 逆序执行, 回退前关闭候选版本的监听和数据库.
+		defer func() {
+			if trial.Rollback() != nil {
+				diagnostics.Error(context.Background(), "service.restart", "failed", diagnostics.Reason("rollback"))
+			}
+		}()
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return serve(ctx, addr, path, trial, guard)
+}
+
+// net/http 的底层报错可能包含对端输入. 仅写入固定故障码.
+type httpErrorLog struct{}
+
+func (httpErrorLog) Write(data []byte) (int, error) {
+	diagnostics.Error(context.Background(), "http.request", "failed", diagnostics.Reason("response"))
+	return len(data), nil
 }

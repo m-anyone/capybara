@@ -1,79 +1,75 @@
-import { Button, Label, Switch, Tooltip } from "@heroui/react";
-import { canEditWiFiPassword, type WiFiNetwork, type WiFiRadio } from "../api/wifi";
+import { Button, Chip } from "@heroui/react";
+import type { WiFiNetwork, WiFiRadio } from "../api/wifi";
 import { Icon } from "../components/Icon";
 import { permissions } from "./access";
-import { isDualBandRadio } from "./bands";
-import { bandName, encryptionName } from "./labels";
-import type { WiFiAction } from "./actions";
+import { encryptionName } from "./labels";
+import { networkRuntime, runtimeLabels } from "./runtime";
+
+const colors = {
+  running: "success", starting: "accent", dfs: "warning", failed: "danger", disabled: "default", unknown: "default",
+} as const;
 
 interface Props {
   network: WiFiNetwork;
   radios: WiFiRadio[];
-  onAction: (action: WiFiAction) => void;
+  onEdit: () => void;
 }
 
-export function WiFiRow({ network, radios, onAction }: Props) {
-  const disabled = network.disabled || radios.some(r =>
-    r.disabled && (r.id === network.radio || r.id === network.secondary));
-  const editLabel = canEditWiFiPassword(network.encryption) ? "编辑名称和密码" : "编辑名称";
-  const canEditBands = network.canChangeBands && radios.filter(isDualBandRadio).length > 1;
+function AccessSummary({ network }: { network: WiFiNetwork }) {
+  if (!network.canToggle) return <span className="text-sm text-muted">由系统管理</span>;
+  const visible = network.gateway ? permissions : permissions.filter(p => p.key === "internet");
   return (
-    <div className="wifi-row wifi-network">
-      <div>
+    <div className="wifi-permissions">
+      {visible.map(({ key, label }) => (
+        <Chip key={key} size="sm" variant="soft" color={network[key] ? "success" : "default"}
+          className={network[key] ? undefined : "text-muted"}>
+          <Icon name={network[key] ? "check" : "close"} />
+          {label}<span className="sr-only">{network[key] ? "已开启" : "已关闭"}</span>
+        </Chip>
+      ))}
+    </div>
+  );
+}
+
+export function WiFiRow({ network, radios, onEdit }: Props) {
+  const { bands, partial, details } = networkRuntime(network, radios);
+  return (
+    <article className="wifi-row wifi-network">
+      <div className="wifi-heading">
         <div className="wifi-identity">
           <strong className="wifi-name"><bdi>{network.ssid}</bdi></strong>
-          <Tooltip delay={350}>
-            <Button isIconOnly size="sm" variant="ghost" aria-label={network.ssid + " " + editLabel}
-              onPress={() => onAction({ kind: "edit", network })}><Icon name="edit" /></Button>
-            <Tooltip.Content>{editLabel}</Tooltip.Content>
-          </Tooltip>
+          <Chip size="sm" variant="soft" color={network.disabled ? "default" : "success"}>
+            {network.disabled ? "已停用" : "已启用"}
+          </Chip>
         </div>
-        <p className="wifi-subnet">{network.gateway
-          ? network.gateway.replace(/\.\d+$/, ".0/24") : network.canToggle ? "共享网段" : "自定义网络"}</p>
+        <span className="wifi-subnet">{network.gateway
+          ? network.gateway.replace(/\.\d+$/, ".0/24") : network.canToggle ? "共享网段" : "自定义网络"}</span>
       </div>
+      {/* 顶部显示保存的启用状态, 每个频段单独展示运行结果. */}
       <div className="wifi-radio">
-        <span>{bandName(network, radios)}</span>
-        {canEditBands && (
-          <Button isIconOnly size="sm" variant="ghost" aria-label={network.ssid + " 编辑频段"}
-            onPress={() => onAction({ kind: "bands", network })}><Icon name="edit" /></Button>
-        )}
+        {bands.map(band => (
+          <div key={band.id} className="wifi-band">
+            <span>{band.name}</span>
+            <Chip size="sm" variant="soft" color={colors[band.state]}>{runtimeLabels[band.state]}</Chip>
+          </div>
+        ))}
       </div>
-      <span className="wifi-clients" title={network.connected == null ? "暂时无法读取连接设备数" : undefined}>
+      <span className="wifi-clients" title={network.connected == null ? "暂时无法读取连接设备数" : "连接设备"}>
         <Icon name="devices" />{network.connected == null ? "—" : network.connected + " 台"}
       </span>
-      <span className="wifi-encryption">{encryptionName(network.encryption)}</span>
-      <div className="wifi-state">
-        <Switch aria-label={network.ssid + " 启用"} isSelected={!disabled}
-          onChange={enabled => onAction({ kind: "power", network, enabled })}>
-          <Switch.Content>
-            <Label>{disabled ? "已停用" : "已启用"}</Label>
-            <Switch.Control><Switch.Thumb /></Switch.Control>
-          </Switch.Content>
-        </Switch>
+      <div className="wifi-policy">
+        <span className="wifi-encryption">{encryptionName(network.encryption)}</span>
+        <AccessSummary network={network} />
       </div>
-      {network.canToggle && network.gateway ? (
-        <div className="wifi-permissions">
-          {permissions.map(({ key: kind, label }) => (
-            <div className="wifi-access" key={kind}>
-              <Switch aria-label={network.ssid + " " + label} isSelected={!!network[kind]}
-                onChange={() => onAction({ kind, network })}>
-                <Switch.Content>
-                  <Label>{label}</Label>
-                  <Switch.Control><Switch.Thumb /></Switch.Control>
-                </Switch.Content>
-              </Switch>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="wifi-existing">
-          {network.canToggle ? (
-            <Button variant="secondary" size="sm" onPress={() => onAction({ kind: "isolate", network })}>启用独立网段</Button>
-          ) : <span className="text-muted">由系统管理</span>}
+      <Button size="sm" variant="secondary" className="wifi-edit" aria-label={network.ssid + " 编辑 WiFi"} onPress={onEdit}>
+        <Icon name="edit" />编辑
+      </Button>
+      {(partial || details.length > 0) && (
+        <div className="wifi-runtime-detail">
+          {partial && <Chip size="sm" color="warning" variant="soft">部分异常</Chip>}
+          {details.map(detail => <span key={detail}>{detail}</span>)}
         </div>
       )}
-      <Button variant="ghost" size="sm" className="wifi-delete text-danger"
-        onPress={() => onAction({ kind: "delete", network })}>删除</Button>
-    </div>
+    </article>
   );
 }

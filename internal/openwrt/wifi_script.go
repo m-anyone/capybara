@@ -106,22 +106,35 @@ for (let s in interfaces) {
 }
 `
 
-const wifiReadCode = wifiCursor + wifiClientsCode + `
-let config = {radios, networks};
-addConnected(config);
+const wifiReadCode = wifiCursor + wifiRevisionCode + wifiClientsCode + wifiRadioDetailsCode + `
+for (let entry in networks) entry.revision = apRevision(entry);
+let wireless = wirelessData();
+let config = {radios, networks, details:radioDetails(null, wireless)};
+addRuntime(config, wireless);
 printf("%J", config);
 `
 
-const wifiWriteCode = wifiCursor + `
+const wifiWritePrelude = wifiCursor + `
 let req = json(fs.stdin.read("all"));
 function done(state) { printf("%J", {state}); exit(0); }
 function pending() { return length(uci.cursor().changes("wireless")) > 0; }
 function set(id, key, value) {
     if (!cfg.set("wireless", id, key, value)) exit(1);
 }
+`
+
+const wifiWriteCode = wifiWritePrelude + wifiEditSnapshotCode + wifiWriteGuardCode + wifiRevisionCode + `
+let preview = null;
+function reportPlan() {
+    preview.planned = editSnapshot(preview.current);
+    printf("%J", preview);
+    exit(0);
+}
 function newGroupID() {
+    if (req.groupTag) return req.groupTag;
     let tag = trim(fs.readfile("/proc/sys/kernel/random/uuid") || "");
     if (!tag) exit(1);
+    if (preview) preview.groupTag = tag;
     return tag;
 }
 function remove(s) {
@@ -137,14 +150,41 @@ function checkRadio(dev, ownID) {
 let item = req.add || req.delete || req.toggle || req.bands || req.power || req.edit;
 if (!item || !devices[item.radio] || pending()) done("conflict");
 let group = req.add ? [] : groups[item.id], ap = group ? group[0] : null;
-if (!req.add && (!ap || ap.device !== item.radio || ap.ssid !== item.ssid)) done("conflict");
+// 预检和提交共用原始网卡分组. 在修改网段或无线配置前拦截过期的编辑和删除.
+if (!req.add) {
+    if (!ap || ap.device !== item.radio || ap.ssid !== item.ssid) done("conflict");
+    if (length(group) !== (item.secondary ? 2 : 1) ||
+        (item.secondary && group[1].device !== item.secondary)) done("conflict");
+}
+let off = req.add ? item.disabled : (req.power ? !req.power.enabled : inactive(ap));
+let wanted = req.radios || map(group, s => s.device);
+if (req.add) {
+    wanted = [item.radio];
+    if (item.secondary) push(wanted, item.secondary);
+}
+// 预检先于网段和防火墙变更. 二次提交时由 expect 核对同一份无线文件.
+if (!req.expect)
+    guardWiFi(req.guarded, ap, req.delete || off ? [] : filter(wanted, dev => devices[dev]?.disabled));
+// 先处理待恢复任务, 再核对弹窗中的热点版本. 后续阶段由 expect 及目标权限校验保护.
+if (!req.expect && item.revision && apRevision(filter(networks, n => n.id === item.id)[0]) !== item.revision)
+    done("conflict");
 let owner = ap ? policy(network(ap)) : null;
 let current = owner ? network(ap) : "", target = req.target;
 if ((req.toggle || req.bands) && current && referenced(cfg, current, group)) done("conflict");
 // 网段配置分两步执行. 在写入无线前核实原配置、目标权限和网络归属.
 function verifyTarget() {
     if (req.check) {
-        printf("%J", {state:"checked", current, before:b64enc(source), lan:owner ? owner.lan : false, admin:owner ? owner.admin : false});
+        let checked = {state:"checked", current, before:b64enc(source),
+            internet:owner ? owner.internet : !!ap && network(ap) !== "cb_local",
+            lan:owner ? owner.lan : false, admin:owner ? owner.admin : false};
+        // 在仅驻内存的 UCI 游标中预演同一次编辑, 生成断电后可识别的目标状态.
+        if (req.toggle && current) {
+            preview = checked;
+            preview.zone = owner;
+            preview.initial = editSnapshot(current);
+            return;
+        }
+        printf("%J", checked);
         exit(0);
     }
     if (!req.expect || b64dec(req.expect) !== source || (req.current || "") !== current ||
@@ -154,82 +194,21 @@ function verifyTarget() {
         p.internet !== access.internet || p.lan !== access.lan || p.admin !== access.admin) done("conflict");
 }
 if (req.delete) {
+    // 只为最后一个使用独立网段的热点准备清理记录. 双频接口作为一个整体检查.
+    if (current && referenced(cfg, current, group)) current = "";
+    if (req.check) {
+        printf("%J", {state:"checked", before:b64enc(source), current, zone:current ? owner : null});
+        exit(0);
+    }
+    if (!req.expect || b64dec(req.expect) !== source || (req.current || "") !== current) done("conflict");
     for (let s in group) remove(s);
-} else if (req.edit) {
-` + wifiEditCode + `
-} else if (req.power) {
-    // 按目标状态幂等更新. 一次提交双频接口, 停用热点时保持共用射频原状.
-    if (inactive(ap) === !item.enabled) done("same");
-    // 旧配置中分开展示的同名热点在切换状态后仍各自独立. 已有分组标记的另一频段可恢复合一.
-    let peers = byID[item.id] ? candidates[groupSignature(ap, !item.enabled)] : null;
-    let pair = length(group) === 1 && length(peers) === 1 && dual(ap.device, peers[0].device);
-    if (item.enabled) {
-        let members = pair && ap.capybara_group ? [ap, peers[0]] : group;
-        if (current && referenced(cfg, current, members)) done("conflict");
-        for (let s in group) checkRadio(s.device, s[".name"]);
-    }
-    if (pair && !ap.capybara_group) set(item.id, "capybara_group", newGroupID());
-    for (let s in group) {
-        if (item.enabled && devices[s.device].disabled) set(s.device, "disabled", "0");
-        set(s[".name"], "disabled", item.enabled ? "0" : "1");
-    }
-} else if (req.toggle) {
-    if (!managed(ap)) done("conflict");
-    verifyTarget();
-    if (current) done("same");
-    for (let s in group) set(s[".name"], "network", target);
 } else {
-    let wanted = req.radios;
-    if (req.add) {
-        wanted = [item.radio];
-        if (item.secondary) push(wanted, item.secondary);
-    } else if (!byID[item.id]) done("conflict");
-    if (type(wanted) !== "array" || length(wanted) < 1 || length(wanted) > 2) done("invalid");
-    for (let dev in wanted) if (!devices[dev]) done("conflict");
-    if (length(wanted) === 2 && !dual(wanted[0], wanted[1])) done("invalid");
-    if (req.bands && index(["2g","5g"], devices[wanted[0]].band) < 0) done("invalid");
-    if (req.add && devices[item.radio].band === "6g" && item.encryption !== "sae") done("invalid");
-
-    // 停用状态下允许预配频段, 新增或迁移的接口继承整个热点的状态.
-    let off = ap ? inactive(ap) : item.disabled;
-    let keep = [], extra = [], missing = [];
-    for (let s in group) push(index(wanted, s.device) < 0 ? extra : keep, s);
-    for (let dev in wanted) {
-        if (length(filter(keep, s => s.device === dev))) continue;
-        if (!off) checkRadio(dev, null);
-        for (let s in interfaces)
-            if (s.device === dev && s.mode === "ap" && s.ssid === item.ssid) done("conflict");
-        push(missing, dev);
-    }
-    if (!length(missing) && !length(extra)) done("same");
-    if (req.add) verifyTarget();
-
-    // 原有频段优先保留. 迁移时复用旧段, 扩展至双频时才复制必要的认证字段.
-    let tag = ap?.capybara_group;
-    if (length(missing) && !tag) {
-        tag = newGroupID();
-        for (let s in keep) set(s[".name"], "capybara_group", tag);
-    }
-    for (let dev in missing) {
-        let old = shift(extra);
-        let id = old ? old[".name"] : cfg.add("wireless", "wifi-iface");
-        if (!id) exit(1);
-        set(id, "device", dev);
-        set(id, "capybara_group", tag);
-        if (!old) {
-            let values = {
-                mode: "ap", network: ap ? network(ap) : target, ssid: item.ssid,
-                encryption: ap ? ap.encryption : item.encryption, key: ap ? ap.key : item.password
-            };
-            if (ap && ap.ieee80211w != null) values.ieee80211w = ap.ieee80211w;
-            if (!ap && item.encryption !== "psk2") values.ieee80211w = item.encryption === "sae" ? "2" : "1";
-            for (let key, value in values) set(id, key, value);
-        }
-        if (off) set(id, "disabled", "1");
-        else if (devices[dev].disabled) set(dev, "disabled", "0");
-    }
-    for (let s in extra) remove(s);
+` + wifiEditCode + `
 }
+if (preview) reportPlan();
+` + wifiCommitCode
+
+const wifiCommitCode = `
 if (pending() || fs.readfile(path) !== source) done("conflict");
 if (!cfg.commit("wireless")) exit(1);
 // 原始文件只交给服务进程用于失败回滚, 按字节保留匿名段和其它接口配置.

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"capybara/internal/openwrt"
@@ -48,6 +49,11 @@ func (a *api) wifi(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
+	a.serveWiFi(w, r, a.writeWiFi)
+}
+
+// 网卡和热点共用同源校验, 写入超时和最新配置回读.
+func (a *api) serveWiFi(w http.ResponseWriter, r *http.Request, write func(http.ResponseWriter, *http.Request) bool) {
 	if !sameOrigin(r) {
 		w.WriteHeader(http.StatusForbidden)
 		return
@@ -60,18 +66,20 @@ func (a *api) wifi(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodGet {
 		// 访问权限切换可能触发无线网络和防火墙重载, 为结果校验预留时间.
-		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Minute))
-		if !a.writeWiFi(w, r) {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(90 * time.Second))
+		if !write(w, r) {
 			return
 		}
 	}
 
 	// 各方法统一读取仅含公开字段的最新状态, 密码仅用于新增和编辑请求.
+	sample := a.wifiFaults.started.Add(1)
 	config, err := a.router.WiFi(r.Context())
 	if err != nil {
 		failure(w, err)
 		return
 	}
+	a.wifiFaults.record(r.Context(), sample, config)
 	if config.Radios == nil {
 		config.Radios = []openwrt.WiFiRadio{}
 	}
@@ -109,37 +117,72 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 		input.Internet = *internet
 		err = a.router.AddWiFi(ctx, input)
 	} else {
-		// 原接口由 id, radio 和修改前的 ssid 联合标识.
+		// 编辑和删除共用弹窗中的原始网卡集合, 与用户选择的目标频段分开解析.
 		var ref openwrt.WiFiRef
+		var expectedRadios []string
 		var patch wifiPatch
 		// 更新时省略字段表示保留各自的权限, 明确传入 false 才关闭.
 		var lan, admin *bool
+		var expected *wifiAccessSnapshot
 		fields := map[string]any{
 			"id": &ref.ID, "radio": &ref.Radio, "ssid": (*wifiText)(&ref.SSID),
+			"expectedRadios": &expectedRadios, "revision": &ref.Revision,
 		}
 		switch r.Method {
 		case http.MethodPut:
 			fields["internet"] = &internet
 			fields["lan"] = &optionalField{&lan}
 			fields["admin"] = &optionalField{&admin}
+			fields["expectedAccess"] = &optionalField{&expected}
 		case http.MethodPatch:
 			patch.addFields(fields)
 		}
 		if !readObject(w, r, 2048, fields) {
 			return false
 		}
+		if !openwrt.ValidRevision(ref.Revision) || !openwrt.ValidWiFiBands(expectedRadios) || !slices.Contains(expectedRadios, ref.Radio) {
+			w.WriteHeader(http.StatusBadRequest)
+			return false
+		}
+		// 主网卡由原接口指定, 允许双频数组以任意顺序提交.
+		for _, id := range expectedRadios {
+			if id != ref.Radio {
+				ref.Secondary = id
+			}
+		}
 		switch {
 		case !openwrt.ValidWiFiRef(ref):
 			err = openwrt.ErrInvalidWiFi
 		case r.Method == http.MethodPut && internet != nil:
-			err = a.router.SetWiFiAccess(ctx, ref, *internet, lan, admin)
+			err = a.router.SetWiFiAccess(ctx, ref, *internet, lan, admin, (*openwrt.WiFiAccessSnapshot)(expected))
 		case r.Method == http.MethodPatch:
+			switch {
+			case patch.update != nil || patch.newSSID != nil || patch.password != nil:
+				setAction(w, "wifi.edit")
+			case patch.enabled != nil && *patch.enabled:
+				setAction(w, "wifi.enable")
+			case patch.enabled != nil:
+				setAction(w, "wifi.disable")
+			case patch.radios != nil:
+				setAction(w, "wifi.bands")
+			}
 			err = patch.apply(ctx, a.router, ref)
 		case r.Method == http.MethodDelete:
 			err = a.router.DeleteWiFi(ctx, ref)
 		default:
 			err = openwrt.ErrInvalidWiFi
 		}
+	}
+	return a.wifiWriteOK(w, err)
+}
+
+// 热点和网卡写入共用恢复流程. 恢复完成后由前端刷新配置并重新确认本次操作.
+func (a *api) wifiWriteOK(w http.ResponseWriter, err error) bool {
+	// 成功写入后也可能留下待清理的记录. 统一核对新增、编辑、删除和关联的网卡操作.
+	if errors.Is(err, openwrt.ErrWiFiEditPending) || errors.Is(err, openwrt.ErrWiFiRollback) {
+		a.scheduleWiFiRecovery()
+	} else if a.runtime.WiFiRecoveryStatus != nil {
+		a.checkWiFiRecovery()
 	}
 	switch {
 	case err == nil:
@@ -148,8 +191,13 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 		w.WriteHeader(http.StatusBadRequest)
 	case errors.Is(err, openwrt.ErrWiFiSharedLAN):
 		w.WriteHeader(http.StatusUnprocessableEntity)
+	case errors.Is(err, openwrt.ErrWiFiEditPending):
+		w.WriteHeader(http.StatusFailedDependency)
 	case errors.Is(err, openwrt.ErrWiFiRollback):
 		w.WriteHeader(http.StatusInternalServerError)
+	case errors.Is(err, openwrt.ErrWiFiEditRecovered):
+		w.Header().Set("X-Capybara-WiFi-Recovered", "1")
+		w.WriteHeader(http.StatusConflict)
 	case errors.Is(err, openwrt.ErrWiFiConflict):
 		w.WriteHeader(http.StatusConflict)
 	default:

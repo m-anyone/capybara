@@ -18,11 +18,21 @@ import (
 const DefaultPath = "/etc/capybara/capybara.db"
 
 type Store struct {
-	db  *sql.DB
-	now func() time.Time
+	db       *sql.DB
+	now      func() time.Time
+	sessions sessionActivity
 }
 
 func Open(path string) (*Store, error) {
+	m, err := Prepare(path)
+	if err != nil {
+		return nil, err
+	}
+	defer m.Close()
+	return m.Commit()
+}
+
+func connect(path string) (*sql.DB, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -31,21 +41,18 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	// 单连接串行写入. 命令行和服务进程共享文件时, 写事务在读配置前取得锁.
-	dsn := url.URL{Scheme: "file", Path: path, RawQuery: "_pragma=busy_timeout(3000)&_txlock=immediate"}
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: "_pragma=busy_timeout(3000)&_pragma=synchronous(FULL)&_txlock=immediate"}
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, now: time.Now}
-	if err := s.migrate(); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("initialize SQLite: %w", err)
-	}
-	return s, nil
+	return db, nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	return errors.Join(s.flushSessions(context.Background()), s.db.Close())
+}
 
 func prepareFile(path string) error {
 	dir := filepath.Dir(path)
@@ -79,45 +86,20 @@ func prepareFile(path string) error {
 	return nil
 }
 
-func (s *Store) migrate() error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var version int
-	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		return err
-	}
-	// 每项迁移从对应的 user_version 向前升级一级, 新建数据库也走同一路径.
-	migrations := []string{schema, rebootSchema, powerSchema, deviceNotesSchema}
-	if version < 0 || version > len(migrations) {
-		return fmt.Errorf("unsupported schema version %d", version)
-	}
-	for _, migration := range migrations[version:] {
-		if _, err = tx.Exec(migration); err != nil {
-			return err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	_, err = s.Settings(context.Background())
-	return err
-}
-
+// 所有表和索引在同一个事务中初始化. 会话保存登录时的闲置超时, 由数据库计算到期时间.
 const schema = `
 CREATE TABLE settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   session_ttl_seconds INTEGER NOT NULL CHECK (session_ttl_seconds BETWEEN 60 AND 259200),
-  max_sessions INTEGER NOT NULL CHECK (max_sessions BETWEEN 1 AND 1024)
+  port INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535)
 ) STRICT;
-INSERT INTO settings VALUES(1,259200,64);
+INSERT INTO settings VALUES(1,259200,8080);
 CREATE TABLE sessions (
   id_hash BLOB PRIMARY KEY CHECK(length(id_hash) = 32),
   account_tag BLOB NOT NULL CHECK(length(account_tag) = 32),
-  created_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL CHECK (expires_at > created_at)
+  last_access_at INTEGER NOT NULL,
+  idle_seconds INTEGER NOT NULL CHECK (idle_seconds BETWEEN 60 AND 259200),
+  expires_at INTEGER GENERATED ALWAYS AS (last_access_at + idle_seconds) VIRTUAL
 ) STRICT, WITHOUT ROWID;
-PRAGMA user_version = 1;
-`
+CREATE INDEX sessions_expiry ON sessions(expires_at);
+` + powerSchema + deviceNotesSchema + trafficResetSchema + trafficArchiveSchema

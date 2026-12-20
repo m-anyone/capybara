@@ -1,4 +1,5 @@
 @import "@heroui/styles/components/select.css" layer(components);
+@import "./radio.css";
 
 .wifi-list { container-type: inline-size; padding: 24px 26px; gap: 20px; font-size: 14px; }
 .wifi-list .card__header {
@@ -8,7 +9,6 @@
   align-items: center;
   justify-content: space-between;
 }
-.wifi-list .card__title { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 650; }
 .wifi-empty {
   display: grid;
   justify-items: center;
@@ -20,35 +20,59 @@
 .wifi-empty svg { width: 36px; height: 36px; stroke-width: 1.4; }
 .wifi-row {
   display: grid;
-  grid-template-columns: minmax(124px, 1.5fr) minmax(172px, 1.3fr) minmax(62px, .75fr) minmax(70px, .8fr) 68px 60px 68px 60px 54px;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 12px;
-  overflow-wrap: anywhere;
+  grid-template-columns: minmax(154px, 1.5fr) minmax(152px, 1.1fr) 76px minmax(72px, .7fr) 208px 72px;
+  @apply items-center gap-3 px-3 py-4 wrap-anywhere;
 }
-.wifi-columns { padding-block: 11px; background: var(--background); color: var(--muted); border-radius: 10px; font-size: 13px; }
-.wifi-columns span:nth-last-child(-n+5) { text-align: center; }
+.wifi-columns { @apply rounded-xl bg-background py-3 text-sm text-muted; }
+.wifi-columns span:last-child { text-align: center; }
 .wifi-network + .wifi-network { border-top: 1px solid var(--separator); }
 .wifi-network:last-child { padding-bottom: 0; }
-.wifi-name { white-space: pre-wrap; font-size: 15px; font-weight: 600; }
-.wifi-subnet { color: var(--muted); font-size: 12px; margin-top: 2px; font-variant-numeric: tabular-nums; }
-.wifi-identity, .wifi-radio, .wifi-clients, .wifi-access { display: flex; gap: 4px; align-items: center; }
-.wifi-identity .wifi-name { min-width: 0; }
-.wifi-identity .button, .wifi-radio .button { flex-shrink: 0; color: var(--accent); min-width: 26px; width: 26px; height: 28px; }
-.wifi-identity .button svg, .wifi-radio .button svg, .wifi-clients svg { width: 16px; height: 16px; }
-.wifi-clients { gap: 6px; font-variant-numeric: tabular-nums; }
-.wifi-clients svg { color: var(--muted); }
-.wifi-permissions { display: contents; }
-.wifi-existing { grid-column: span 3; text-align: center; }
-.wifi-state { display: flex; }
-.wifi-state, .wifi-access { justify-content: center; }
-.wifi-state .label, .wifi-access .label { display: none; }
-.wifi-delete.button { min-width: 0; padding-inline: 8px; }
-.wifi-delete.button:hover { color: var(--danger); }
+.wifi-identity { @apply flex items-start gap-2; }
+.wifi-name { @apply min-w-0 font-semibold whitespace-pre-wrap; }
+.wifi-subnet { @apply mt-1 block text-xs text-muted tabular-nums; }
+.wifi-radio { @apply grid gap-2; }
+.wifi-band { @apply flex items-center gap-2 tabular-nums; }
+.wifi-band > span:first-child { min-width: 4rem; }
+.wifi-clients { @apply flex items-center gap-1 tabular-nums; }
+.wifi-clients svg { @apply size-4 text-muted; }
+.wifi-policy { display: contents; }
+.wifi-permissions { @apply flex flex-wrap items-center gap-1; }
+.wifi-permissions svg { @apply size-3.5 shrink-0 stroke-2; }
+.wifi-runtime-detail { @apply col-span-full flex flex-wrap items-center gap-2 text-sm text-muted; }
+.wifi-edit { justify-self: end; }
+
+/* 窄屏改为每个网络一张信息卡, 状态与频段保持配对. */
+@container (max-width: 866px) {
+  .wifi-columns { display: none; }
+  .wifi-network {
+    grid-template-columns: minmax(0, 1fr) auto;
+    @apply gap-2 rounded-2xl bg-background p-4;
+  }
+  .wifi-network + .wifi-network { border: 0; margin-top: 12px; }
+  .wifi-network:last-child { padding-bottom: 16px; }
+  .wifi-heading { display: contents; }
+  .wifi-identity { @apply self-start py-2 text-base; }
+  .wifi-identity .chip { margin-top: 2px; }
+  .wifi-edit { grid-area: 1 / 2; @apply min-h-10 self-start; }
+  .wifi-subnet { grid-area: 2 / 1; margin: 0; }
+  .wifi-clients { grid-area: 2 / 2; @apply justify-self-end text-xs text-muted; }
+  .wifi-radio, .wifi-policy { @apply col-span-full flex flex-wrap items-center justify-between gap-2; }
+  .wifi-band > span:first-child { min-width: 0; }
+  .wifi-policy { @apply mt-1 border-t border-separator pt-3 text-sm; }
+  .wifi-runtime-detail { grid-row: 4; }
+}
+@container (max-width: 340px) {
+  .wifi-network { padding-inline: 12px; }
+  .wifi-policy { @apply gap-1; }
+  .wifi-permissions svg { @apply size-3; }
+  .wifi-encryption { @apply text-xs; }
+}
+@media (max-width: 850px) { .wifi-list { padding: 16px; gap: 14px; } }
+@media (max-width: 440px) { .wifi-list { padding-inline: 12px; } }
+
 .wifi-switches { display: grid; gap: 12px; }
 .wifi-switches .switch, .wifi-switches .switch__content { width: 100%; }
 .wifi-switches .switch__content { justify-content: space-between; }
-.wifi-dialog form { display: flex; flex-direction: column; min-height: 0; }
 .wifi-dialog .wifi-name { color: var(--foreground); }
 .wifi-dialog .input-group__suffix { padding-inline: 0 2px; border: 0; }
 .wifi-picker { display: grid; gap: 8px; }
@@ -59,29 +83,4 @@
   --toggle-button-bg-selected-hover: var(--accent-hover);
   --toggle-button-bg-selected-pressed: var(--accent-hover);
   --toggle-button-fg-selected: var(--accent-foreground);
-}
-@container (max-width: 866px) {
-  .wifi-columns { display: none; }
-  .wifi-network {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px;
-    border-top: 1px solid var(--separator);
-    padding: 16px 0;
-  }
-  .wifi-state { grid-area: 1 / 2; justify-self: end; }
-  .wifi-radio, .wifi-encryption, .wifi-clients { color: var(--muted); font-size: 13px; }
-  .wifi-clients { justify-self: end; }
-  .wifi-encryption { grid-row: 3; grid-column: 1 / -1; }
-  .wifi-permissions { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 8px; }
-  .wifi-access .switch__content { flex-direction: column; gap: 6px; }
-  .wifi-state .label, .wifi-access .label { display: block; font-size: 13px; }
-  .wifi-existing { text-align: left; grid-column: 1; }
-  .wifi-delete.button { grid-column: 2; justify-self: end; }
-}
-@media (max-width: 850px) { .wifi-list { padding: 16px; gap: 14px; } }
-@media (max-width: 440px) {
-  .wifi-list { padding-inline: 12px; }
-  .wifi-list .card__title { font-size: 15px; gap: 5px; }
-  .wifi-list .card__header .button { padding-inline: 10px; gap: 4px; font-size: 13px; }
-  .wifi-list .card__header .button svg { width: 15px; }
 }

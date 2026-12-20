@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,13 +12,25 @@ import (
 )
 
 const hostsPath = "/api/session/hosts"
-const hostsBody = `{"hosts":[{"ip":"192.168.1.1","name":"Router.LAN."},{"name":"router.lan","ip":"2001:db8:0::1"}]}`
+
+var emptyHostsRevision = openwrt.HostsRevision(nil)
+var hostsBody = hostPayload(`[{"ip":"192.168.1.1","name":"Router.LAN."},{"name":"router.lan","ip":"2001:db8:0::1"}]`, emptyHostsRevision)
+
+func hostPayload(rows, revision string) string {
+	return fmt.Sprintf(`{"hosts":%s,"revision":%q}`, rows, revision)
+}
 
 func (r *fakeRouter) Hosts(context.Context) ([]openwrt.Host, error) {
 	return r.hosts, r.failure
 }
 
-func (r *fakeRouter) SetHosts(_ context.Context, records []openwrt.Host) error {
+func (r *fakeRouter) SetHosts(_ context.Context, revision string, records []openwrt.Host) error {
+	if slices.Equal(records, r.hosts) {
+		return nil
+	}
+	if revision != openwrt.HostsRevision(r.hosts) {
+		return openwrt.ErrHostsChanged
+	}
 	r.writes++
 	if r.writeErr != nil {
 		return r.writeErr
@@ -38,16 +51,22 @@ func TestHostsLifecycle(t *testing.T) {
 		t.Helper()
 		got := settingRequest(h, c, hostsPath, method, body, nil)
 		if got.Code != 200 || got.Header().Get("Content-Type") != "application/json" ||
-			len(got.Result().Cookies()) != 0 || strings.TrimSpace(got.Body.String()) != want {
+			!hasRenewedSession(got, c) || strings.TrimSpace(got.Body.String()) != want {
 			t.Fatalf("%s: %d %s", method, got.Code, got.Body)
 		}
 	}
-	const empty = `{"hosts":[]}`
-	const saved = `{"hosts":[{"name":"router.lan","ip":"192.168.1.1"},{"name":"router.lan","ip":"2001:db8::1"}]}`
+	empty := hostPayload("[]", emptyHostsRevision)
+	revision := openwrt.HostsRevision([]openwrt.Host{{Name: "router.lan", IP: "192.168.1.1"}, {Name: "router.lan", IP: "2001:db8::1"}})
+	saved := hostPayload(`[{"name":"router.lan","ip":"192.168.1.1"},{"name":"router.lan","ip":"2001:db8::1"}]`, revision)
 	check("GET", "", empty)
 	check("PUT", hostsBody, saved)
+	check("PUT", hostsBody, saved)
+	// 第二个页面使用先前读取的空列表保存. 只有重新加载后才能清空现有记录.
+	if got := settingRequest(h, c, hostsPath, "PUT", empty, nil); got.Code != 412 || got.Body.Len() != 0 || r.writes != 1 {
+		t.Fatalf("stale page: HTTP %d, writes=%d", got.Code, r.writes)
+	}
 	check("GET", "", saved)
-	check("PUT", empty, empty)
+	check("PUT", hostPayload("[]", revision), empty)
 	check("GET", "", empty)
 	if r.writes != 2 || r.hosts == nil || len(r.hosts) != 0 {
 		t.Fatal("expected two writes and explicit empty list")
@@ -58,6 +77,12 @@ func TestHostsValidation(t *testing.T) {
 	r := &fakeRouter{}
 	h := newHandler(t, r)
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+	invalid := []string{
+		`{"hosts":[]}`, `{"hosts":[],"revision":null}`, `{"hosts":[],"revision":1}`,
+		hostPayload("[]", ""), hostPayload("[]", strings.Repeat("g", 32)), hostPayload("[]", emptyHostsRevision+"0"),
+		fmt.Sprintf(`{"hosts":[],"revision":%q,"revision":%q}`, emptyHostsRevision, emptyHostsRevision),
+		hostsBody + "{}", hostsBody + strings.Repeat(" ", 96<<10),
+	}
 	for _, body := range []string{
 		"null", "{}", "[]", `{"Hosts":[]}`, `{"hosts":null}`, `{"hosts":"[]"}`, `{"hosts":{}}`,
 		`{"hosts":[],"hosts":[]}`, `{"hosts":[],"extra":true}`, `{"hosts":[null]}`, `{"hosts":[{}]}`,
@@ -66,8 +91,10 @@ func TestHostsValidation(t *testing.T) {
 		`{"hosts":[{"name":"router","name":"router","ip":"::"}]}`, `{"hosts":[{"name":"x","ip":null}]}`,
 		`{"hosts":[{"name":"*.local","ip":"::"}]}`, `{"hosts":[{"name":"x","ip":"::/0"}]}`,
 		`{"hosts":[{"name":"x","ip":"::"},{"name":"X.","ip":"::1"}]}`,
-		hostsBody + "{}", hostsBody + strings.Repeat(" ", 96<<10),
 	} {
+		invalid = append(invalid, strings.Replace(body, "{", `{"revision":"`+emptyHostsRevision+`",`, 1))
+	}
+	for _, body := range invalid {
 		got := settingRequest(h, c, hostsPath, "PUT", body, nil)
 		if got.Code != 400 || r.writes != 0 {
 			t.Fatalf("unexpected HTTP %d and %d writes for %.96q", got.Code, r.writes, body)
@@ -78,7 +105,7 @@ func TestHostsValidation(t *testing.T) {
 		rows = append(rows, fmt.Sprintf(`{"name":"router%d","ip":"::"}`, i))
 	}
 	for size, want := range map[int]int{256: 200, 257: 400} {
-		body := `{"hosts":[` + strings.Join(rows[:size], ",") + "]}"
+		body := hostPayload("["+strings.Join(rows[:size], ",")+"]", emptyHostsRevision)
 		if got := settingRequest(h, c, hostsPath, "PUT", body, nil); got.Code != want {
 			t.Fatalf("size %d: HTTP %d, want %d", size, got.Code, want)
 		}
@@ -97,6 +124,8 @@ func TestHostsFailures(t *testing.T) {
 	}{
 		{"PUT", &r.writeErr, openwrt.ErrInvalidHosts, 400},
 		{"PUT", &r.writeErr, fmt.Errorf("wrapped: %w", openwrt.ErrHostConflict), 409},
+		{"PUT", &r.writeErr, fmt.Errorf("wrapped: %w", openwrt.ErrHostsChanged), 412},
+		{"PUT", &r.writeErr, fmt.Errorf("wrapped: %w", openwrt.ErrHostsPending), 423},
 		{"PUT", &r.writeErr, errors.New("write failed"), 503},
 		{"GET", &r.failure, errors.New("read failed"), 503},
 	} {

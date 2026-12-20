@@ -4,34 +4,11 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
-
-// 先检查程序及计费周期. 切换到按日统计也会启动服务, 可以一次完成配置.
-func (c *Client) TrafficDaily(ctx context.Context) (bool, error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	err := c.nlbwExecutable(nlbwPath)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, ErrNLBWMissing
-	}
-	if err != nil {
-		return false, errUnavailable
-	}
-	// 单个数字是每月开始计费的日期. 固定起点加 /1 才表示每日归档.
-	out, err := c.readNLBW(ctx, "/sbin/uci", "-q", "get", "nlbwmon.@nlbwmon[0].database_interval")
-	if err != nil || !dailyInterval(string(out)) {
-		return false, err
-	}
-	if err := c.nlbwSocketStatus(); err != nil {
-		return false, err
-	}
-	return true, nil
-}
 
 func (c *Client) nlbwSocketStatus() error {
 	socket, err := c.stat(nlbwSocket)
@@ -51,24 +28,43 @@ func dailyInterval(raw string) bool {
 	return err == nil && date.Year() >= 2000 && date.Year() <= 3000 && interval == "1"
 }
 
+type TrafficFiles struct {
+	Days      []string
+	Managed   bool
+	Missing   bool
+	Available *uint64
+}
+
+// 日期和空间来自同一个已核对的运行目录. 挂载点暂时无法查询时仍可展示统计.
+func (c *Client) TrafficFiles(ctx context.Context) (TrafficFiles, error) {
+	active, err := c.activeNLBW(ctx)
+	if err != nil {
+		return TrafficFiles{}, err
+	}
+	files := TrafficFiles{Managed: active.Managed && managedTrafficDir(active.Dir)}
+	var fs syscall.Statfs_t
+	if syscall.Statfs(active.Dir, &fs) == nil && fs.Bsize > 0 {
+		available := uint64(fs.Bavail) * uint64(fs.Bsize)
+		files.Available = &available
+	}
+	files.Days, err = trafficDays(active.Dir)
+	if errors.Is(err, os.ErrNotExist) {
+		// 初装时首份明细可能尚未写入. 缺失的目录保留已有告警, 同时允许空历史.
+		files.Missing, files.Days = true, []string{}
+		return files, nil
+	}
+	if err != nil {
+		return files, errUnavailable
+	}
+	return files, nil
+}
+
 // nlbw -c list 遇到缺失日期会提前停止. 读取配置目录的文件名可保留间断的历史.
 // 归档内容仍由 nlbw 按日期解析, 日期从新到旧返回, 同一天只计一次.
-func (c *Client) TrafficDays(ctx context.Context) ([]string, error) {
-	out, err := c.readNLBW(ctx, "/sbin/uci", "-q", "get", "nlbwmon.@nlbwmon[0].database_directory")
+func trafficDays(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
-	}
-	dir := strings.TrimSpace(string(out))
-	if dir == "" {
-		dir = "/var/lib/nlbwmon"
-	}
-	dir = strings.TrimRight(dir, "/")
-	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || strings.ContainsAny(dir, "\x00\r\n") {
-		return nil, errResponse
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, errUnavailable
 	}
 	days := make([]string, 0, len(entries))
 	// ReadDir 按名称排序, YYYYMMDD 的字典序与时间顺序一致.

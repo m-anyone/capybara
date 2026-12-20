@@ -9,17 +9,20 @@ import (
 	"sync"
 	"time"
 
+	"capybara/internal/diagnostics"
 	"capybara/internal/openwrt"
 )
 
 type setupStatus struct {
-	State  string `json:"state"`
-	Reason string `json:"reason"`
+	RequestID string `json:"requestId,omitempty"`
+	State     string `json:"state"`
+	Reason    string `json:"reason"`
 }
 
 type trafficTask struct {
 	mu       sync.Mutex
 	status   setupStatus
+	archive  archiveMonitor
 	done     chan struct{}
 	stopping bool
 }
@@ -44,11 +47,31 @@ func (a *api) trafficSetup(w http.ResponseWriter, r *http.Request) {
 	if !a.authorized(w, r, sessionID(r)) {
 		return
 	}
-	if _, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 0)); err != nil || r.URL.RawQuery != "" {
+	if r.URL.RawQuery != "" {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	status, ok := a.taskStatus(r.Method == http.MethodPost)
+	repair := r.URL.Path == archivePath
+	var expected string
+	if r.Method == http.MethodPost {
+		var ok bool
+		expected, ok = readField(w, r, "expected", 128)
+		if !ok {
+			return
+		}
+		valid := openwrt.ValidTrafficSetupExpectation
+		if repair {
+			valid = openwrt.ValidRevision
+		}
+		if !valid(expected) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+	} else if _, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 0)); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	status, ok := a.taskStatus(w, r.Context(), expected, repair)
 	if !ok {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -60,46 +83,78 @@ func (a *api) trafficSetup(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(status)
 }
 
-// 所有登录会话共享一个安装任务. 状态切换和启动在同一把锁下完成.
-func (a *api) taskStatus(start bool) (setupStatus, bool) {
+// 安装和归档修复共享写入名额, 各自保留任务结果. 同类请求复用正在执行的任务.
+func (a *api) taskStatus(w http.ResponseWriter, ctx context.Context, expected string, repair bool) (setupStatus, bool) {
+	start := expected != ""
 	job := &a.setup
 	job.mu.Lock()
 	defer job.mu.Unlock()
-	if start && job.stopping {
+	status := &job.status
+	if repair {
+		status = &job.archive.status
+	}
+	if start && (job.stopping || job.done != nil && status.State != "running") {
 		return setupStatus{}, false
 	}
 	if start && job.done == nil {
-		if !a.migration.TryRLock() {
+		if repair && (job.archive.issue == nil || job.archive.issue.Revision != expected) {
+			return setupStatus{State: "changed"}, true
+		}
+		finish := a.beginActivity(w, sharedChange)
+		if finish == nil {
 			return setupStatus{}, false
 		}
-		job.status = setupStatus{State: "running"}
+		job.archive.cancelProbe()
+		*status = setupStatus{State: "running"}
 		job.done = make(chan struct{})
-		go a.runTrafficSetup()
+		if repair {
+			diagnostics.Info(ctx, "traffic.repair", "started")
+			go a.repairArchive(context.WithoutCancel(ctx), *job.archive.issue, finish)
+		} else {
+			diagnostics.Info(ctx, "traffic.setup", "started")
+			go a.runTrafficSetup(context.WithoutCancel(ctx), expected, finish)
+		}
 	}
-	if job.status.State == "" {
+	if status.State == "" {
 		return setupStatus{State: "idle"}, true
 	}
-	return job.status, true
+	return *status, true
 }
 
-func (a *api) runTrafficSetup() {
-	defer a.migration.RUnlock()
+func (a *api) runTrafficSetup(parent context.Context, expected string, finish func()) {
+	start := time.Now()
 	// 浏览器关闭页面后继续完成安装, 独立限定操作时长.
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	defer cancel()
-	err := a.router.SetupTraffic(ctx)
+	err := a.router.SetupTraffic(ctx, expected)
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}
 	result := setupStatus{State: "success"}
-	if err != nil {
-		result = setupStatus{State: "failed", Reason: setupReason(err)}
+	if errors.Is(err, openwrt.ErrTrafficSetupChanged) {
+		// 轮询端收到 changed 后重新读取服务状态, 等待用户选择当前操作.
+		result.State = "changed"
+		a.traffic.Invalidate()
+		diagnostics.Warn(ctx, "traffic.setup", "skipped", diagnostics.Reason("conflict"), diagnostics.Elapsed(start))
+	} else if err != nil {
+		result = setupStatus{State: "failed", Reason: setupReason(err), RequestID: diagnostics.RequestID(ctx)}
+		diagnostics.Error(ctx, "traffic.setup", "failed", diagnostics.Reason(result.Reason), diagnostics.Elapsed(start))
 	} else {
+		// 计数服务已可用. 归档检查沿用安装时限, 超时后由后台独立重试.
+		a.scheduleTraffic(ctx)
+		diagnostics.Info(ctx, "traffic.setup", "success", diagnostics.Elapsed(start))
 		a.traffic.Invalidate()
 	}
-	job := &a.setup
+	a.setup.complete(&a.setup.status, result, finish)
+}
+
+func (job *trafficTask) complete(status *setupStatus, result setupStatus, finish func()) {
 	job.mu.Lock()
-	job.status = result
+	// 先释放安装占用, 再向轮询者发布完成状态.
+	if finish != nil {
+		finish()
+	}
+	*status = result
 	close(job.done)
 	job.done = nil
 	job.mu.Unlock()
@@ -111,7 +166,7 @@ func setupReason(err error) string {
 		return "timeout"
 	case errors.Is(err, openwrt.ErrPackageInstall), errors.Is(err, openwrt.ErrNLBWMissing):
 		return "install"
-	case errors.Is(err, openwrt.ErrTrafficConfig):
+	case errors.Is(err, openwrt.ErrTrafficConfig), errors.Is(err, openwrt.ErrNLBWMismatch):
 		return "config"
 	case errors.Is(err, openwrt.ErrTrafficStart), errors.Is(err, openwrt.ErrNLBWStopped):
 		return "start"
@@ -120,13 +175,21 @@ func setupReason(err error) string {
 	}
 }
 
-// WaitForSetup 在 HTTP 停止接收请求后等待已启动的系统包操作收尾.
+// WaitForSetup 在 HTTP 停止接收请求后关闭后台任务, 再移交更新保护锁.
 func (a *api) WaitForSetup() {
 	job := &a.setup
 	job.mu.Lock()
 	job.stopping = true
+	job.archive.cancelProbe()
+	probe := job.archive.probe
 	done := job.done
 	job.mu.Unlock()
+	a.recovery.stop()
+	a.traffic.Stop()
+	a.updates.stop()
+	if probe != nil {
+		<-probe
+	}
 	if done != nil {
 		<-done
 	}

@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -54,9 +56,24 @@ type testZones struct {
 	changes []zoneChange
 }
 
+func testWiFiFiles(t *testing.T, c *Client) {
+	t.Helper()
+	c.wifiRoot = t.TempDir()
+	dir := filepath.Join(c.wifiRoot, "etc/config")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, pkg := range []string{"network", "dhcp", "firewall", "wireless"} {
+		if err := os.WriteFile(filepath.Join(dir, pkg), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func (z *testZones) fake(t *testing.T) *Client {
 	t.Helper()
 	c := testClient(t)
+	testWiFiFiles(t, c)
 	c.run = func(cmd *exec.Cmd) error {
 		var event, output string
 		switch strings.Join(cmd.Args, " ") {
@@ -85,6 +102,9 @@ func (z *testZones) fake(t *testing.T) *Client {
 			}
 			if (req.Before == nil) != (z.zone == nil) || z.zone != nil && *req.Before != *z.zone {
 				t.Fatal("previous zone mismatch")
+			}
+			if req.Validate {
+				return json.NewEncoder(cmd.Stdout).Encode(zoneResult{State: "applied"})
 			}
 			z.changes = append(z.changes, req)
 			z.zone = req.After
@@ -137,7 +157,7 @@ func (z *testZones) fake(t *testing.T) *Client {
 func TestIndependentWiFiLifecycle(t *testing.T) {
 	z := testZones{}
 	c := z.fake(t)
-	setup, err := c.prepareWiFiNetwork(t.Context(), "", true, nil, nil)
+	setup, err := c.prepareWiFiNetwork(t.Context(), "", true, nil, nil, nil)
 	if err != nil || setup.Name != z.name || *z.zone != (wifiZone{Gateway: "192.168.241.1", Internet: true}) ||
 		strings.Join(z.events, " ") != "probe routes apply check network firewall dnsmasq forward out in admin" {
 		t.Fatalf("create: %v, %+v", err, z)
@@ -146,7 +166,7 @@ func TestIndependentWiFiLifecycle(t *testing.T) {
 		for _, internet := range []bool{true, false} {
 			for _, admin := range []bool{true, false} {
 				z.events = nil
-				_, err := c.prepareWiFiNetwork(t.Context(), setup.Name, internet, &lan, &admin)
+				_, err := c.prepareWiFiNetwork(t.Context(), setup.Name, internet, &lan, &admin, nil)
 				if err != nil || *z.zone != (wifiZone{Gateway: "192.168.241.1", Internet: internet, LAN: lan, Admin: admin}) ||
 					strings.Join(z.events, " ") != "probe apply check firewall forward out in admin" {
 					t.Fatalf("access: %v, %+v", err, z)
@@ -155,7 +175,7 @@ func TestIndependentWiFiLifecycle(t *testing.T) {
 		}
 	}
 	z.events = nil
-	if err := c.removeWiFiNetwork(t.Context(), setup.Name); err != nil || z.zone != nil ||
+	if err := c.removeWiFiNetwork(t.Context(), setup.Name, *z.zone); err != nil || z.zone != nil ||
 		strings.Join(z.events, " ") != "probe apply check network firewall dnsmasq" {
 		t.Fatalf("cleanup: %v, %+v", err, z)
 	}
@@ -165,7 +185,7 @@ func TestZoneRollback(t *testing.T) {
 	for _, fail := range []string{"apply", "check", "network", "firewall", "dnsmasq", "forward", "out", "in", "admin", "block"} {
 		t.Run(fail, func(t *testing.T) {
 			z := testZones{fail: fail}
-			_, err := z.fake(t).prepareWiFiNetwork(t.Context(), "", true, nil, nil)
+			_, err := z.fake(t).prepareWiFiNetwork(t.Context(), "", true, nil, nil, nil)
 			if err == nil || z.zone != nil || len(z.changes) != 2 || !z.changes[1].Undo {
 				t.Fatalf("failure: %v, %+v", err, z)
 			}
@@ -175,7 +195,7 @@ func TestZoneRollback(t *testing.T) {
 	z := testZones{zone: &previous}
 	c := z.fake(t)
 	const name = "cbw1234abcd"
-	setup, err := c.prepareWiFiNetwork(t.Context(), name, true, nil, nil)
+	setup, err := c.prepareWiFiNetwork(t.Context(), name, true, nil, nil, nil)
 	if err != nil || !z.zone.LAN || !z.zone.Internet {
 		t.Fatal("preserve LAN", err)
 	}
@@ -183,18 +203,18 @@ func TestZoneRollback(t *testing.T) {
 		t.Fatal("undo access", err)
 	}
 	z.fail = "network"
-	if err = c.removeWiFiNetwork(t.Context(), name); err == nil || *z.zone != previous {
+	if err = c.removeWiFiNetwork(t.Context(), name, previous); err == nil || *z.zone != previous {
 		t.Fatal("undo delete", err)
 	}
 	z.fail = "shared"
-	if _, err = c.prepareWiFiNetwork(t.Context(), name, false, nil, nil); err != ErrWiFiSharedLAN || *z.zone != previous {
+	if _, err = c.prepareWiFiNetwork(t.Context(), name, false, nil, nil, nil); err != ErrWiFiSharedLAN || *z.zone != previous {
 		t.Fatal("shared LAN", err)
 	}
 	z.fail = "conflict"
-	if _, err = c.prepareWiFiNetwork(t.Context(), name, false, nil, nil); err != ErrWiFiConflict || *z.zone != previous {
+	if _, err = c.prepareWiFiNetwork(t.Context(), name, false, nil, nil, nil); err != ErrWiFiConflict || *z.zone != previous {
 		t.Fatal("conflict", err)
 	}
-	if _, err = c.prepareWiFiNetwork(t.Context(), "lan", false, nil, nil); err != ErrWiFiConflict {
+	if _, err = c.prepareWiFiNetwork(t.Context(), "lan", false, nil, nil, nil); err != ErrWiFiConflict {
 		t.Fatal("foreign zone")
 	}
 }

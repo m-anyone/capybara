@@ -2,6 +2,7 @@ package openwrt
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -26,10 +27,29 @@ func nlbwStat(files fstest.MapFS) func(string) (os.FileInfo, error) {
 	}
 }
 
+const testInterval = "2020-01-01/1"
+const testDirectory = "/etc/nlbwmon-data"
+
+func matchingNLBW(dir, interval string) nlbwRuntime {
+	return nlbwRuntime{Dir: dir, Interval: interval, Active: &nlbwInstance{Dir: dir, Interval: interval, PID: 77}}
+}
+
+func runtimeClient(t *testing.T, status nlbwRuntime) *Client {
+	t.Helper()
+	data, err := json.Marshal(status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return nlbwClient(t, string(data), "/usr/bin/ucode", "-e", nlbwRuntimeCode)
+}
+
 func nlbwClient(t *testing.T, output string, want ...string) *Client {
 	t.Helper()
 	return &Client{stat: nlbwStat(nlbwFiles()), run: func(cmd *exec.Cmd) error {
 		t.Helper()
+		if len(want) > 0 && want[0] == nlbwPath && slices.Equal(cmd.Args, []string{"/usr/bin/ucode", "-e", nlbwRuntimeCode}) {
+			return json.NewEncoder(cmd.Stdout).Encode(matchingNLBW(testDirectory, testInterval))
+		}
 		if !slices.Equal(cmd.Args, want) {
 			t.Fatalf("command %q, want %q", cmd.Args, want)
 		}
@@ -40,6 +60,9 @@ func nlbwClient(t *testing.T, output string, want ...string) *Client {
 
 func TestTrafficDay(t *testing.T) {
 	args := []string{"/usr/sbin/nlbw", "-c", "json", "-g", "mac", "-o", "mac"}
+	if _, err := nlbwClient(t, "broken", args...).TrafficDay(t.Context(), ""); err != ErrInvalidTrafficSample {
+		t.Fatal(err)
+	}
 	const empty = `{"columns":["mac","conns","rx_bytes","rx_pkts","tx_bytes","tx_pkts"],"data":[]}`
 	if got, err := nlbwClient(t, empty, args...).TrafficDay(t.Context(), ""); err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("current: %v, %v", got, err)
@@ -85,7 +108,13 @@ func TestTrafficDaily(t *testing.T) {
 		"2026-02-29/1": false, "2026-01-01/10": false, "2026-01-01/1/1": false,
 		"1999-01-01/1": false, "3001-01-01/1": false,
 	} {
-		c := nlbwClient(t, interval, "/sbin/uci", "-q", "get", "nlbwmon.@nlbwmon[0].database_interval")
+		if got := dailyInterval(interval); got != want {
+			t.Errorf("interval %q: %v", interval, got)
+		}
+		if interval == "" {
+			interval = "1" // 默认月度周期
+		}
+		c := runtimeClient(t, matchingNLBW(testDirectory, interval))
 		if got, err := c.TrafficDaily(t.Context()); err != nil || got != want {
 			t.Errorf("%q: %v, %v", interval, got, err)
 		}
@@ -106,7 +135,7 @@ func TestTrafficAvailability(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			files := nlbwFiles()
 			tc.change(files)
-			c := nlbwClient(t, "2020-01-01/1", "/sbin/uci", "-q", "get", "nlbwmon.@nlbwmon[0].database_interval")
+			c := runtimeClient(t, matchingNLBW(testDirectory, testInterval))
 			c.stat = nlbwStat(files)
 			if daily, err := c.TrafficDaily(t.Context()); daily || !errors.Is(err, tc.want) {
 				t.Fatalf("daily = %v, err = %v", daily, err)
@@ -116,7 +145,7 @@ func TestTrafficAvailability(t *testing.T) {
 	// 月度配置与服务停止同时出现时, 引导用户一次完成按日配置和启动.
 	files := nlbwFiles()
 	delete(files, "var/run/nlbwmon.sock")
-	monthly := nlbwClient(t, "1", "/sbin/uci", "-q", "get", "nlbwmon.@nlbwmon[0].database_interval")
+	monthly := runtimeClient(t, nlbwRuntime{Dir: testDirectory, Interval: "1", Stopped: true})
 	monthly.stat = nlbwStat(files)
 	if daily, err := monthly.TrafficDaily(t.Context()); daily || err != nil {
 		t.Fatalf("monthly offline: %v, %v", daily, err)
@@ -130,8 +159,9 @@ func TestTrafficAvailability(t *testing.T) {
 func TestTrafficDays(t *testing.T) {
 	dir := t.TempDir()
 	get := func(path string) ([]string, error) {
-		c := nlbwClient(t, path+"\n", "/sbin/uci", "-q", "get", "nlbwmon.@nlbwmon[0].database_directory")
-		return c.TrafficDays(t.Context())
+		c := runtimeClient(t, matchingNLBW(path, testInterval))
+		files, err := c.TrafficFiles(t.Context())
+		return files.Days, err
 	}
 	for _, path := range []string{"/", "relative", "/etc/../tmp", "/etc\n/nlbwmon"} {
 		if _, err := get(path); err != errResponse {
@@ -167,7 +197,7 @@ func TestTrafficErrors(t *testing.T) {
 	if _, err := c.TrafficDaily(t.Context()); err != errUnavailable {
 		t.Fatal(err)
 	}
-	if _, err := c.TrafficDays(t.Context()); err != errUnavailable {
+	if _, err := c.TrafficFiles(t.Context()); err != errUnavailable {
 		t.Fatal(err)
 	}
 	if _, err := c.TrafficDay(t.Context(), ""); err != errUnavailable {

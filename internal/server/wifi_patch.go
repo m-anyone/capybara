@@ -7,21 +7,28 @@ import (
 )
 
 type wifiPatch struct {
+	update            *wifiUpdate
 	radios            []string
 	enabled           *bool
 	newSSID, password *wifiText
 }
 
 func (p *wifiPatch) addFields(fields map[string]any) {
+	fields["update"] = &optionalField{&p.update}
 	fields["radios"] = &optionalField{&p.radios}
 	fields["enabled"] = &optionalField{&p.enabled}
 	fields["newSSID"] = &optionalField{&p.newSSID}
 	fields["password"] = &optionalField{&p.password}
 }
 
-// 每次 PATCH 从名称和密码, 启用状态, 频段三种操作中选择一项.
+// 统一编辑由 update 单独承载, 旧版顶层字段仍按单项操作处理.
 func (p wifiPatch) apply(ctx context.Context, r router, ref openwrt.WiFiRef) error {
 	switch {
+	case p.update != nil:
+		if p.newSSID != nil || p.password != nil || p.radios != nil || p.enabled != nil {
+			return openwrt.ErrInvalidWiFi
+		}
+		return r.UpdateWiFi(ctx, ref, openwrt.WiFiUpdate(*p.update))
 	case p.newSSID != nil || p.password != nil:
 		if p.newSSID == nil || p.radios != nil || p.enabled != nil {
 			return openwrt.ErrInvalidWiFi

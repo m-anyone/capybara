@@ -3,12 +3,14 @@ import { test } from "node:test";
 import { message, SessionError } from "../src/api/session.ts";
 import {
   addWiFi, canEditWiFiPassword, deleteWiFi, editWiFi, loadWiFi, setWiFiBands, setWiFiAccess, setWiFiEnabled,
-  wifiAPI, wiFiBandError, wiFiEditError, wiFiError,
-  type WiFiConfig, type WiFiInput, type WiFiNetwork, type WiFiRef,
+  prepareWiFiUpdate, updateWiFi, wifiAPI, wiFiBandError, wiFiEditError, wiFiError,
+  type WiFiConfig, type WiFiInput, type WiFiNetwork, type WiFiRef, type WiFiUpdate,
 } from "../src/api/wifi.ts";
 
 const path = "/api/session/wifi";
-const ref: WiFiRef = { id: "default_radio0", radio: "radio0", ssid: "Home" };
+const ref: WiFiRef = { id: "default_radio0", revision: "a".repeat(32), radio: "radio0", ssid: "Home" };
+const singleTarget = { ...ref, expectedRadios: ["radio0"] };
+const dualTarget = { ...ref, expectedRadios: ["radio0", "radio1"] };
 const network: WiFiNetwork = {
   ...ref, encryption: "psk2", disabled: false, internet: true, canToggle: true, canChangeBands: true,
 };
@@ -74,13 +76,16 @@ test("新增保留 SSID 和密码首尾空格, 默认关闭有线 LAN 互访和�
   assert.deepEqual(await addWiFi(form), config);
   assert.deepEqual(await addWiFi({ ...form, lan: true }), config);
   assert.deepEqual(await deleteWiFi(network), config);
+  const dual = { ...network, secondary: "radio1", connected: 5, admin: true };
+  assert.deepEqual(await deleteWiFi(dual), config);
   assert.deepEqual(sent, [
-    ["POST", { ...input, lan: false, admin: false }], ["POST", { ...input, lan: true, admin: false }], ["DELETE", ref],
+    ["POST", { ...input, lan: false, admin: false }], ["POST", { ...input, lan: true, admin: false }],
+    ["DELETE", singleTarget], ["DELETE", dualTarget],
   ]);
-  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [60_000, 60_000, 60_000]);
+  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), Array(4).fill(60_000));
 });
 
-test("新增时可指定启用状态, 同源 PATCH 仅发送网络标识与目标状态", async t => {
+test("新增时可指定启用状态, 同源 PATCH 携带原始频段和目标状态", async t => {
   const timeout = t.mock.method(AbortSignal, "timeout", () => new AbortController().signal);
   const dual = { ...network, secondary: "radio1", lan: true, admin: true, connected: 5 };
   const sent: unknown[] = [];
@@ -100,7 +105,7 @@ test("新增时可指定启用状态, 同源 PATCH 仅发送网络标识与目�
     assert.deepEqual(await addWiFi({ ...input, enabled }), expected);
     assert.deepEqual(sent.at(-1), ["POST", { ...input, lan: false, admin: false, enabled }]);
     assert.deepEqual(await wifiAPI.setWiFiEnabled(dual, enabled), expected);
-    assert.deepEqual(sent.at(-1), ["PATCH", { ...ref, enabled }]);
+    assert.deepEqual(sent.at(-1), ["PATCH", { ...dualTarget, enabled }]);
   }
   assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), Array(4).fill(60_000));
 });
@@ -124,8 +129,8 @@ test("编辑 PATCH 以原 SSID 标识网络, 保留首尾空格, 密码留空时
   assert.deepEqual((await editWiFi(dual, dual.ssid, password))?.networks, [dual]);
   await editWiFi(dual, newSSID, password);
   assert.deepEqual(sent, [
-    { ...ref, newSSID }, { ...ref, newSSID },
-    { ...ref, newSSID: dual.ssid, password }, { ...ref, newSSID, password },
+    { ...dualTarget, newSSID }, { ...dualTarget, newSSID },
+    { ...dualTarget, newSSID: dual.ssid, password }, { ...dualTarget, newSSID, password },
   ]);
 });
 
@@ -156,7 +161,75 @@ test("个人认证和开放热点可设密码, 其他认证支持改名", () => 
   }
 });
 
-test("同源 PUT 仅提交原网络标识及三项权限, 支持旧共享网络迁移", async t => {
+test("综合编辑通过一次同源 PATCH 发送变化字段, 核对原始网卡, 网关和权限", async t => {
+  const sent: unknown[] = [];
+  const timeout = t.mock.method(AbortSignal, "timeout", () => new AbortController().signal);
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, path);
+    assert.equal(init.method, "PATCH");
+    assert.equal(init.mode, "same-origin");
+    assert.equal(new Headers(init.headers).get("X-Capybara-Request"), "1");
+    sent.push(JSON.parse(String(init.body)));
+    return Response.json({ ...config, networks: [{ ...network, password: "private" }] });
+  });
+  const existing = { ...network, gateway: "192.168.240.1", secondary: "radio1", admin: true, connected: 3 };
+  const expectedAccess = { gateway: existing.gateway, internet: true, lan: false, admin: true };
+  const access = { internet: false, lan: true, admin: false };
+  const changes = {
+    newSSID: input.ssid, password: input.password, enabled: false, encryption: input.encryption, radios: ["radio1"],
+  };
+  const draft = { ...changes, expectedRadios: ["radio1"], connected: 12, access: { ...access, expectedAccess: {}, extra: true } };
+  assert.deepEqual(await wifiAPI.updateWiFi(existing, draft), config);
+  assert.deepEqual(sent, [{ ...dualTarget, update: { ...changes, access: { ...access, expectedAccess } } }]);
+  await updateWiFi(existing, {
+    newSSID: existing.ssid, password: "", enabled: false, encryption: "psk2", radios: ["radio1", "radio0"],
+    access: expectedAccess,
+  });
+  await updateWiFi(network, { access: { internet: true, lan: false, admin: false } });
+  assert.deepEqual(sent.slice(1), [
+    { ...dualTarget, update: { enabled: false } },
+    { ...singleTarget, update: { access: {
+      internet: true, lan: false, admin: false, expectedAccess: { gateway: "", internet: true, lan: false, admin: false },
+    } } },
+  ]);
+  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [90_000, 90_000, 90_000]);
+});
+
+test("综合编辑按最终名称和频段查重, 按认证类型保护密码和加密套件", () => {
+  const other = { ...network, id: "other", ssid: "Guest" };
+  const current = { ...config, networks: [network, other] };
+  const rename = { newSSID: other.ssid };
+  const move = { ...rename, radios: ["radio1"] };
+  assert.deepEqual(prepareWiFiUpdate(network, move, current), move);
+  assert.match(String(prepareWiFiUpdate(network, { ...rename, radios: ["radio0", "radio1"] }, current)), /同名/);
+  assert.match(String(prepareWiFiUpdate(network, { radios: ["radio2"] }, current)), /切换频段/);
+  const six = { ...network, radio: "radio2", encryption: "sae" };
+  assert.match(String(prepareWiFiUpdate(six, { encryption: "psk2" }, current)), /6 GHz/);
+  const custom = { ...network, encryption: "wpa2", canToggle: false };
+  assert.deepEqual(prepareWiFiUpdate(custom, { newSSID: input.ssid, enabled: false }, current),
+    { newSSID: input.ssid, enabled: false });
+  const personal = { ...network, encryption: "psk2+ccmp" };
+  const password = " ".repeat(8);
+  assert.deepEqual(prepareWiFiUpdate(personal, { encryption: "psk2", password }, current), { password });
+  assert.deepEqual(prepareWiFiUpdate(personal, { encryption: "sae", password: "" }, current), { encryption: "sae" });
+});
+
+test("空变更, 无效字段和受保护的认证或权限在发请求前拦截", async t => {
+  const api = t.mock.method(globalThis, "fetch");
+  for (const patch of [
+    {}, { newSSID: ref.ssid, enabled: true, password: "" }, { newSSID: " " }, { password: "short" },
+    { encryption: "none" }, { enabled: 1 }, { radios: [] }, { radios: ["radio0", "radio0"] },
+    { access: { internet: false, lan: true } }, { access: null },
+  ]) await assert.rejects(updateWiFi(network, patch as WiFiUpdate), { status: 400 });
+  const custom = { ...network, encryption: "wpa2", canToggle: false };
+  await assert.rejects(updateWiFi(custom, { encryption: "sae", password: input.password }), { status: 400 });
+  await assert.rejects(updateWiFi(custom, { access: { internet: true, lan: false, admin: false } }), { status: 400 });
+  await assert.rejects(updateWiFi({ ...network, encryption: "none" }, { encryption: "sae" }), { status: 400 });
+  await assert.rejects(updateWiFi({ ...network, canChangeBands: false }, { radios: ["radio1"] }), { status: 400 });
+  assert.equal(api.mock.callCount(), 0);
+});
+
+test("同源 PUT 携带弹窗打开时的权限和网关, 支持旧共享网络迁移", async t => {
   const timeout = t.mock.method(AbortSignal, "timeout", () => new AbortController().signal);
   const sent: unknown[] = [];
   const managed = { ...network, gateway: "192.168.240.1", lan: true, admin: true, secondary: "radio1", connected: 5 };
@@ -175,15 +248,18 @@ test("同源 PUT 仅提交原网络标识及三项权限, 支持旧共享网络�
     for (const lan of [false, true]) {
       for (const admin of [false, true]) {
         const result = await wifiAPI.setWiFiAccess(internet ? network : managed, internet, lan, admin);
-        assert.deepEqual(sent.at(-1), { ...ref, internet, lan, admin });
+        const expectedAccess = internet
+          ? { gateway: "", internet: true, lan: false, admin: false }
+          : { gateway: managed.gateway, internet: true, lan: true, admin: true };
+        assert.deepEqual(sent.at(-1), { ...(internet ? singleTarget : dualTarget), internet, lan, admin, expectedAccess });
         assert.deepEqual(result?.networks, [{ ...managed, internet, lan, admin }]);
       }
     }
   }
-  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), Array(8).fill(60_000));
+  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), Array(8).fill(90_000));
 });
 
-test("双频新增发送有序 radio 数组, PATCH 只提交原网络标识和目标无线设备", async t => {
+test("双频新增发送有序 radio 数组, PATCH 分别提交原网卡和目标网卡", async t => {
   const sent: unknown[] = [];
   const timeout = t.mock.method(AbortSignal, "timeout", () => new AbortController().signal);
   const dual = { ...network, secondary: "radio1", connected: 2 };
@@ -204,8 +280,8 @@ test("双频新增发送有序 radio 数组, PATCH 只提交原网络标识和�
   assert.deepEqual(await setWiFiBands(network, radios), result);
   assert.deepEqual(sent, [
     ["POST", { ...input, radio: radios, lan: false, admin: true }],
-    ["PATCH", { ...ref, radios: ["radio1"] }],
-    ["PATCH", { ...ref, radios }],
+    ["PATCH", { ...dualTarget, radios: ["radio1"] }],
+    ["PATCH", { ...singleTarget, radios }],
   ]);
   assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [60_000, 60_000, 60_000]);
 });
@@ -255,12 +331,21 @@ test("校验标识, SSID, 密码, 加密方式和访问权限, 本地拦截无�
     assert.ok(wiFiError(value, config));
     await assert.rejects(addWiFi(value), SessionError);
   }
-  for (const patch of [...names, { id: "wifi.0" }, { radio: "@wifi[0]" }, { id: "" }]) {
+  for (const patch of [...names, { id: "wifi.0" }, { radio: "@wifi[0]" }, { id: "" }, { revision: "" }, { revision: "stale" }]) {
     await assert.rejects(editWiFi({ ...ref, ...patch }, input.ssid), SessionError);
     await assert.rejects(deleteWiFi({ ...ref, ...patch }), SessionError);
-    await assert.rejects(setWiFiAccess({ ...ref, ...patch }, false, false, false), SessionError);
+    await assert.rejects(setWiFiAccess({ ...network, ...patch }, false, false, false), SessionError);
     await assert.rejects(setWiFiEnabled({ ...ref, ...patch }, true), SessionError);
     await assert.rejects(setWiFiBands({ ...ref, ...patch }, ["radio1"]), SessionError);
+  }
+  for (const secondary of ["", "radio0", "radio-1", null as unknown as string]) {
+    const invalid = { ...network, secondary };
+    await assert.rejects(deleteWiFi(invalid), { status: 400 });
+    await assert.rejects(editWiFi(invalid, input.ssid), { status: 400 });
+    await assert.rejects(updateWiFi(invalid, { enabled: false }), { status: 400 });
+    await assert.rejects(setWiFiAccess(invalid, false, false, false), { status: 400 });
+    await assert.rejects(setWiFiEnabled(invalid, false), { status: 400 });
+    await assert.rejects(setWiFiBands(invalid, ["radio1"]), { status: 400 });
   }
   for (const { ssid } of names) {
     assert.ok(wiFiEditError(network, ssid, "", config));
@@ -278,9 +363,9 @@ test("校验标识, SSID, 密码, 加密方式和访问权限, 本地拦截无�
     await assert.rejects(setWiFiEnabled(ref, enabled as unknown as boolean), SessionError);
   }
   const invalid = null as unknown as boolean;
-  await assert.rejects(setWiFiAccess(ref, invalid, false, false), SessionError);
-  await assert.rejects(setWiFiAccess(ref, false, invalid, false), SessionError);
-  await assert.rejects(setWiFiAccess(ref, false, false, invalid), SessionError);
+  await assert.rejects(setWiFiAccess(network, invalid, false, false), SessionError);
+  await assert.rejects(setWiFiAccess(network, false, invalid, false), SessionError);
+  await assert.rejects(setWiFiAccess(network, false, false, invalid), SessionError);
   assert.equal(api.mock.callCount(), 0);
 });
 
@@ -288,7 +373,7 @@ test("加载和写入响应都校验无线设备及网络结构", async t => {
   const api = t.mock.method(globalThis, "fetch");
   for (const data of [
     null, {}, { ...config, networks: null }, { ...config, radios: [{ ...config.radios[0], disabled: 0 }] },
-    ...[{ id: "bad.id" }, { radio: "" }, { ssid: "" }, { encryption: null }, { disabled: null },
+    ...[{ id: "bad.id" }, { revision: undefined }, { revision: "stale" }, { radio: "" }, { ssid: "" }, { encryption: null }, { disabled: null },
       { canToggle: undefined }, { internet: "false" }, { canChangeBands: 0 }, { secondary: "radio0" },
       { secondary: "radio.1" }, { connected: -1 }, { connected: "2" }, { connected: 1.5 }, { connected: 2 ** 53 },
       { lan: "false" }, { admin: "true" }, { gateway: null }, { gateway: "192.168.256.1" }, { gateway: "10.0.0.1/24" },
@@ -307,11 +392,23 @@ test("WiFi 接口处理会话过期和配置冲突, 使用本地错误提示", a
   assert.equal(await loadWiFi(), null);
   assert.equal(await addWiFi(input), null);
   assert.equal(await editWiFi(ref, input.ssid), null);
+  assert.equal(await updateWiFi(network, { newSSID: input.ssid }), null);
   assert.equal(await deleteWiFi(ref), null);
   assert.equal(await setWiFiEnabled(ref, false), null);
-  assert.equal(await setWiFiAccess(ref, true, false, false), null);
+  assert.equal(await setWiFiAccess(network, true, false, false), null);
   assert.equal(await setWiFiBands(ref, ["radio1"]), null);
-  for (const [status, reason] of [[400, /配置无效/], [409, /同名网络.*无线设备状态.*局域网配置/], [422, /独立网段/], [500, /回滚失败/], [503, /暂时失败/]] as const) {
+  api.mock.mockImplementation(() => new Response(null, { status: 409, headers: { "X-Request-ID": "0123456789abcdef" } }));
+  await assert.rejects(deleteWiFi(network), err => err instanceof SessionError && err.status === 409
+    && /已取消删除.*0123456789abcdef/.test(message(err)));
+  for (const change of [
+    () => editWiFi(ref, input.ssid), () => updateWiFi(network, { enabled: false }),
+    () => setWiFiAccess(network, false, false, false), () => setWiFiBands(ref, ["radio1"]),
+    () => setWiFiEnabled(ref, false),
+  ]) {
+    await assert.rejects(change(), err => err instanceof SessionError && err.status === 409
+      && /配置冲突.*修改已取消.*0123456789abcdef/.test(message(err)));
+  }
+  for (const [status, reason] of [[400, /配置无效/], [409, /同名网络.*无线设备状态.*局域网配置/], [422, /独立网段/], [424, /等待恢复.*自动重试/], [500, /回滚失败/], [503, /暂时失败/]] as const) {
     api.mock.mockImplementation(() => new Response("internal detail", { status }));
     await assert.rejects(addWiFi(input), err => err instanceof SessionError && err.status === status
       && reason.test(message(err)) && !message(err).includes("internal detail"));

@@ -7,7 +7,9 @@ export const pages = {
   "reboot-plan": { title: "重启计划", icon: "calendar" },
   hosts: { title: "自定义 host", icon: "hosts" },
   speed: { title: "测速", icon: "speed" },
-  system: { title: "系统", icon: "settings" },
+  logs: { title: "日志", icon: "logs" },
+  system: { title: "系统", icon: "router" },
+  settings: { title: "设置", icon: "settings" },
 } as const;
 
 export type Page = keyof typeof pages;
@@ -25,7 +27,7 @@ export function useNavigation() {
   const [drawer, setDrawer] = useState(false);
 
   useEffect(() => {
-    // 窄屏使用浮层, 返回宽屏时沿用原来的折叠状态.
+    // 抽屉与桌面折叠状态独立, 跨过断点时关闭浮层并保留桌面偏好.
     function resize() {
       setNarrow(narrowScreen.matches);
       setDrawer(false);
@@ -50,8 +52,7 @@ export function useNavigation() {
   }
 
   return {
-    page, select, drawer, collapsed: narrow ? !drawer : compact,
-    toggle: () => narrow ? setDrawer(!drawer) : setCompact(!compact),
-    close: () => setDrawer(false),
+    page, select, narrow, drawer, setDrawer, collapsed: !narrow && compact,
+    toggle: () => setCompact(value => !value),
   };
 }

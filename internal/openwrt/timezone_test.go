@@ -29,7 +29,8 @@ func TestTimezones(t *testing.T) {
 			})
 		}
 		got, err := c.Timezones(t.Context())
-		if err != nil || got.Current != tc.want || !slices.Equal(got.Zones, []string{"Asia/Shanghai", "Europe/London", "UTC"}) {
+		if err != nil || got.Current != tc.want || got.Revision != Revision(zoneSetting{tc.name, tc.rule}) ||
+			!slices.Equal(got.Zones, []string{"Asia/Shanghai", "Europe/London", "UTC"}) {
 			t.Fatalf("timezones: %+v, %v", got, err)
 		}
 	}
@@ -55,7 +56,7 @@ func TestTimezoneValidation(t *testing.T) {
 			_, err := cmd.Stdout.Write([]byte(tc.state))
 			return err
 		}
-		if err := c.SetTimezone(t.Context(), tc.zone); !errors.Is(err, tc.want) {
+		if err := c.SetTimezone(t.Context(), Revision(zoneSetting{}), tc.zone); !errors.Is(err, tc.want) {
 			t.Fatalf("%q: got %v, want %v", tc.zone, err, tc.want)
 		}
 	}
@@ -104,7 +105,7 @@ func TestSetTimezone(t *testing.T) {
 				}
 				return nil
 			}
-			err := c.SetTimezone(t.Context(), next.Name)
+			err := c.SetTimezone(t.Context(), Revision(old), next.Name)
 			if scenario == "apply" {
 				if err != nil || writes != 1 || reloads != 1 || saved != next || live != next {
 					t.Fatalf("apply: %v, saved=%+v, live=%+v", err, saved, live)
@@ -126,7 +127,7 @@ func TestSharedSystemWriteLock(t *testing.T) {
 	c.run = func(*exec.Cmd) error { t.Fatal("unexpected concurrent write"); return nil }
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
 	defer cancel()
-	if err := c.SetTimezone(ctx, "UTC"); !errors.Is(err, context.DeadlineExceeded) {
+	if err := c.SetTimezone(ctx, Revision(zoneSetting{}), "UTC"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("concurrent timezone update: %v", err)
 	}
 }

@@ -11,11 +11,21 @@ const MaxHosts = 256
 var (
 	ErrInvalidHosts = errors.New("openwrt: invalid host records")
 	ErrHostConflict = errors.New("openwrt: host record conflict")
+	ErrHostsChanged = errors.New("openwrt: host records changed")
+	ErrHostsPending = errors.New("openwrt: pending DHCP changes")
 )
 
 type Host struct {
 	Name string `json:"name"`
 	IP   string `json:"ip"`
+}
+
+// 版本只取决于 UCI 中托管的记录及顺序. 页面和写锁内的检查使用同一份计算规则.
+func HostsRevision(hosts []Host) string {
+	if hosts == nil {
+		hosts = []Host{}
+	}
+	return Revision(hosts)
 }
 
 func validHostName(name string) bool {

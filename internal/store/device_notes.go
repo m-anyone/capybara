@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 )
 
@@ -10,18 +11,48 @@ CREATE TABLE device_notes (
   mac TEXT PRIMARY KEY CHECK (length(mac) = 17 AND mac = lower(mac)),
   note TEXT NOT NULL CHECK (length(note) BETWEEN 1 AND 64)
 ) STRICT, WITHOUT ROWID;
-PRAGMA user_version = 4;
 `
 
-// 仅以规范化的 MAC 关联用户备注. 清空时同时删除关联记录.
-func (s *Store) SetDeviceNote(ctx context.Context, mac, note string) error {
-	if note == "" {
-		_, err := s.db.ExecContext(ctx, "DELETE FROM device_notes WHERE mac=?", mac)
+type DeviceNote struct {
+	MAC  string `json:"mac"`
+	Note string `json:"note"`
+}
+
+// DeviceNoteConflict 保留冲突时的备注, 供原设备已离线的页面核对.
+type DeviceNoteConflict struct {
+	Current string
+}
+
+func (*DeviceNoteConflict) Error() string { return "device note changed" }
+
+func (s *Store) SetDeviceNote(ctx context.Context, mac, expected, note string) error {
+	// SQLite 写事务在读取前取得锁. 只比较当前 MAC, 记录缺失和清空统一用空字符串表示.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO device_notes(mac,note) VALUES(?,?)
-		ON CONFLICT(mac) DO UPDATE SET note=excluded.note WHERE note<>excluded.note`, mac, note)
-	return err
+	defer tx.Rollback()
+	var current string
+	err = tx.QueryRowContext(ctx, "SELECT note FROM device_notes WHERE mac=?", mac).Scan(&current)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if current == note {
+		return nil
+	}
+	if current != expected {
+		return &DeviceNoteConflict{Current: current}
+	}
+	if note == "" {
+		_, err = tx.ExecContext(ctx, "DELETE FROM device_notes WHERE mac=?", mac)
+	} else {
+		_, err = tx.ExecContext(ctx, `INSERT INTO device_notes(mac,note) VALUES(?,?)
+			ON CONFLICT(mac) DO UPDATE SET note=excluded.note`, mac, note)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // 一次查询当前列表中的设备, 避免长期离线设备的备注占用内存.

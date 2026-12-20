@@ -1,0 +1,121 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"testing"
+)
+
+func checkMigrationVersion(t *testing.T, q queryer, want int) {
+	t.Helper()
+	var version int
+	if err := q.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version); err != nil || version != want {
+		t.Fatalf("version: %d, %v, want %d", version, err, want)
+	}
+}
+
+func TestNewDatabaseTables(t *testing.T) {
+	db := openStore(t, filepath.Join(t.TempDir(), "data", "test.db"))
+	const want = "device_notes,power_cycles,sessions,settings,traffic_archive_days,traffic_resets,traffic_totals"
+	var tables string
+	if err := db.db.QueryRowContext(t.Context(), `SELECT group_concat(name ORDER BY name)
+		FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'`).Scan(&tables); err != nil {
+		t.Fatal(err)
+	}
+	if tables != want {
+		t.Fatalf("application tables: %s, want %s", tables, want)
+	}
+}
+
+func TestInitializationAbortAndRetry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data", "test.db")
+	m, err := Prepare(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	checkMigrationVersion(t, m.tx, schemaVersion)
+	if port, err := m.Port(); err != nil || port != DefaultPort {
+		t.Fatalf("port during trial: %d, %v", port, err)
+	}
+	// 监听或防火墙检查失败时, 关闭事务应同时撤销表、索引和版本号.
+	if err := m.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	checkMigrationVersion(t, raw, 0)
+	var count int
+	if err := raw.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("objects after cancellation: %d, %v", count, err)
+	}
+	db := openStore(t, path)
+	checkMigrationVersion(t, db.db, schemaVersion)
+	if err := db.SetPort(t.Context(), 9100); err != nil {
+		t.Fatal(err)
+	}
+	// 再次准备时只读取已提交的设置. 中断的事务保持原值.
+	next, err := Prepare(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	if port, err := next.Port(); err != nil || port != 9100 {
+		t.Fatalf("prepared port: %d, %v", port, err)
+	}
+	if _, err := next.tx.Exec("UPDATE settings SET port=9000"); err != nil {
+		t.Fatal(err)
+	}
+	if err := next.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if port, err := db.Port(t.Context()); err != nil || port != 9100 {
+		t.Fatalf("original port: %d, %v", port, err)
+	}
+}
+
+func TestRejectIncompatibleSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data", "test.db")
+	raw, err := connect(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err := raw.Exec("CREATE TABLE original AS SELECT 42 AS value"); err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []int{0, 9, schemaVersion + 1} {
+		if _, err := raw.Exec(fmt.Sprintf("PRAGMA user_version=%d", version)); err != nil {
+			t.Fatal(err)
+		}
+		if db, err := Open(path); err == nil {
+			db.Close()
+			t.Fatalf("accepted mismatched schema %d", version)
+		}
+		checkMigrationVersion(t, raw, version)
+	}
+	var value int
+	if err := raw.QueryRow("SELECT value FROM original").Scan(&value); err != nil || value != 42 {
+		t.Fatalf("existing data: %d, %v", value, err)
+	}
+}
+
+func TestMigrationSettingsCheck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data", "test.db")
+	db := openStore(t, path)
+	if _, err := db.db.Exec("DELETE FROM settings"); err != nil {
+		t.Fatal(err)
+	}
+	if other, err := Open(path); !errors.Is(err, sql.ErrNoRows) {
+		if other != nil {
+			other.Close()
+		}
+		t.Fatalf("missing settings: %v", err)
+	}
+	checkMigrationVersion(t, db.db, schemaVersion)
+}

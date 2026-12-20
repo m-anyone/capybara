@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"os/exec"
 	"slices"
 	"time"
@@ -18,13 +17,20 @@ type hostsUpdate struct {
 }
 
 func (c *Client) Hosts(ctx context.Context) ([]Host, error) {
+	return c.readHosts(ctx, hostsReadCode)
+}
+
+func (c *Client) readHosts(ctx context.Context, script string) ([]Host, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	var data statusBuffer
-	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", hostsReadCode)
+	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", script)
 	cmd.Stdout = &data
-	if c.run(cmd) != nil {
+	if c.runUCICommand(ctx, cmd) != nil {
 		return nil, errUnavailable
+	}
+	if string(data) == "pending" {
+		return nil, ErrHostsPending
 	}
 	var hosts []Host
 	if json.Unmarshal(data, &hosts) != nil {
@@ -36,37 +42,42 @@ func (c *Client) Hosts(ctx context.Context) ([]Host, error) {
 	return hosts, nil
 }
 
-func (c *Client) SetHosts(ctx context.Context, hosts []Host) error {
+func (c *Client) SetHosts(ctx context.Context, revision string, hosts []Host) error {
+	if !ValidRevision(revision) {
+		return ErrInvalidHosts
+	}
 	next, err := NormalizeHosts(hosts)
 	if err != nil {
 		return err
 	}
-	// 同一时间只有一个请求能修改映射及重载 dnsmasq.
+	// 与 WiFi 共用写锁. 限制排队和初始读取时间, 为提交后的核对和回滚留出时间.
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
 	select {
 	case dhcpWrites <- struct{}{}:
 		defer func() { <-dhcpWrites }()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	previous, err := c.Hosts(ctx)
-	if err != nil || slices.Equal(previous, next) {
+	previous, err := c.readHosts(ctx, hostsCheckedReadCode)
+	if err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// 提交后即使浏览器断开也完成重载. 回滚时再核对记录, 保护外部并发修改.
-	ctx = context.WithoutCancel(ctx)
-	if err := c.writeHosts(ctx, previous, next); err != nil {
-		return err
-	}
-	if err := c.reloadHosts(ctx, next); err != nil {
-		if c.writeHosts(ctx, next, previous) != nil || c.reloadHosts(ctx, previous) != nil {
-			return errors.New("openwrt: hosts rollback failed")
+	// 旧版本重试时, 上次请求可能只写入了 UCI. 只补做重载和核对.
+	if slices.Equal(previous, next) {
+		if revision != HostsRevision(previous) {
+			return c.reloadHosts(context.WithoutCancel(ctx), next)
 		}
-		return err
+		return nil
 	}
-	return nil
+	if revision != HostsRevision(previous) {
+		return ErrHostsChanged
+	}
+	// 提交后即使浏览器断开也完成重载, 各命令使用独立超时.
+	return c.applyHosts(context.WithoutCancel(ctx), previous, next)
 }
 
 func (c *Client) writeHosts(ctx context.Context, prev, next []Host) error {
@@ -79,7 +90,7 @@ func (c *Client) writeHosts(ctx context.Context, prev, next []Host) error {
 	var result statusBuffer
 	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", hostsWriteCode)
 	cmd.Stdin, cmd.Stdout = bytes.NewReader(data), &result
-	if c.run(cmd) != nil {
+	if c.runUCICommand(ctx, cmd) != nil {
 		return errUnavailable
 	}
 	switch string(result) {
@@ -87,20 +98,11 @@ func (c *Client) writeHosts(ctx context.Context, prev, next []Host) error {
 		return nil
 	case "conflict":
 		return ErrHostConflict
+	case "stale":
+		return ErrHostsChanged
+	case "pending":
+		return ErrHostsPending
 	default:
 		return errResponse
 	}
-}
-
-func (c *Client) reloadHosts(ctx context.Context, want []Host) error {
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	if c.run(exec.CommandContext(ctx, "/etc/init.d/dnsmasq", "reload")) != nil {
-		return errUnavailable
-	}
-	got, err := c.Hosts(ctx)
-	if err != nil || !slices.Equal(got, want) {
-		return errUnavailable
-	}
-	return nil
 }

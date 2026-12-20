@@ -31,6 +31,8 @@ if (source != null) {
 `
 
 const limitsReadCode = limitsCursor + `
+// 遇到并行的 UCI 暂存修改时保留现有入口, 等待正式配置稳定后再核对.
+if (length(uci.cursor().changes("capybara")) || fs.readfile(path) !== source) exit(1);
 printf("%J", rows);
 `
 

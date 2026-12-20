@@ -8,11 +8,10 @@ interface Props {
   busy: boolean;
   change: (patch: Partial<WiFiInput>) => void;
   network?: WiFiNetwork;
-  sixGHz: boolean;
 }
 
 // 新增和编辑共用输入控件. 编辑时只显示本次输入的新密码.
-export function WiFiCredentials({ draft, busy, change, network, sixGHz }: Props) {
+export function WiFiCredentials({ draft, busy, change, network }: Props) {
   const [visible, setVisible] = useState(false);
   const open = network?.encryption === "none";
   const placeholder = !network ? "8 到 63 个 ASCII 字符" : open ? "留空保持开放" : "留空保留原密码";
@@ -37,13 +36,6 @@ export function WiFiCredentials({ draft, busy, change, network, sixGHz }: Props)
           </InputGroup>
         </TextField>
       ) : <p className="text-sm text-muted">此 WiFi 使用自定义认证, 密码请在 LuCI 中管理.</p>}
-      {network && (
-        <p className="text-sm text-muted">
-          {open && `设置密码后将使用 ${sixGHz ? "WPA3" : "WPA2"} 加密. `}
-          {network.secondary && "两个频段会同时更新. "}
-          {network.disabled ? "保存后保持停用." : "修改后, 已连接的设备需要重新连接."}
-        </p>
-      )}
     </>
   );
 }

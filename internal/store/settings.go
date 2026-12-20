@@ -8,8 +8,7 @@ import (
 )
 
 type Settings struct {
-	SessionTTL  time.Duration
-	MaxSessions int
+	SessionTTL time.Duration
 }
 
 type queryer interface {
@@ -17,41 +16,37 @@ type queryer interface {
 }
 
 func settings(ctx context.Context, q queryer) (Settings, error) {
-	var seconds, limit int
-	err := q.QueryRowContext(ctx, "SELECT session_ttl_seconds, max_sessions FROM settings WHERE id=1").Scan(&seconds, &limit)
+	var seconds int64
+	err := q.QueryRowContext(ctx, "SELECT session_ttl_seconds FROM settings WHERE id=1").Scan(&seconds)
 	if err != nil {
 		return Settings{}, err
 	}
-	return Settings{time.Duration(seconds) * time.Second, limit}, nil
+	return Settings{SessionTTL: time.Duration(seconds) * time.Second}, nil
 }
 
 func (s *Store) Settings(ctx context.Context) (Settings, error) {
 	return settings(ctx, s.db)
 }
 
-const updateSettings = "UPDATE settings SET session_ttl_seconds=?, max_sessions=? WHERE id=1"
-
-var errSessionTTL = errors.New("session-ttl must be whole seconds between 1m and 72h")
-
-// 对导入的秒数直接校验, 避免换算为纳秒时溢出.
-func validateSettings(seconds int64, limit int) error {
-	if seconds < 60 || seconds > 72*60*60 {
-		return errSessionTTL
-	}
-	if limit < 1 || limit > 1024 {
-		return errors.New("max-sessions must be between 1 and 1024")
-	}
-	return nil
+func (s *Store) SetSettings(ctx context.Context, cfg Settings) error {
+	return s.setSettings(ctx, cfg, 0)
 }
 
-func (s *Store) SetSettings(ctx context.Context, cfg Settings) error {
-	if cfg.SessionTTL%time.Second != 0 {
-		return errSessionTTL
+// 命令行同时指定会话设置和端口时, 用一条语句原子更新.
+func (s *Store) SetSettingsAndPort(ctx context.Context, cfg Settings, port int) error {
+	if !ValidPort(port) {
+		return errPort
 	}
-	seconds := int64(cfg.SessionTTL / time.Second)
-	if err := validateSettings(seconds, cfg.MaxSessions); err != nil {
-		return err
+	return s.setSettings(ctx, cfg, port)
+}
+
+func (s *Store) setSettings(ctx context.Context, cfg Settings, port int) error {
+	ttl := cfg.SessionTTL
+	if ttl < time.Minute || ttl > 72*time.Hour || ttl%time.Second != 0 {
+		return errors.New("session-ttl must be whole seconds between 1m and 72h")
 	}
-	_, err := s.db.ExecContext(ctx, updateSettings, seconds, cfg.MaxSessions)
+	// 命令行单独修改会话时使用 0 保留当前端口.
+	const update = "UPDATE settings SET session_ttl_seconds=?, port=coalesce(nullif(?,0),port) WHERE id=1"
+	_, err := s.db.ExecContext(ctx, update, int64(ttl/time.Second), port)
 	return err
 }

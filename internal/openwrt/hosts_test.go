@@ -7,6 +7,22 @@ import (
 	"testing"
 )
 
+func TestHostsRevision(t *testing.T) {
+	a, b := Host{"nas.lan", "192.168.1.10"}, Host{"printer.lan", "192.168.1.20"}
+	if HostsRevision(nil) != HostsRevision([]Host{}) {
+		t.Fatal("inconsistent empty list revision")
+	}
+	revision := HostsRevision([]Host{a, b})
+	if !ValidRevision(revision) || revision != HostsRevision([]Host{a, b}) {
+		t.Fatal("invalid or unstable revision")
+	}
+	for _, changed := range [][]Host{{b, a}, {a}, {a, {b.Name, a.IP}}, {a, {"other.lan", b.IP}}} {
+		if revision == HostsRevision(changed) {
+			t.Fatalf("missed change to %+v", changed)
+		}
+	}
+}
+
 func TestNormalizeHosts(t *testing.T) {
 	limit := strings.Repeat(strings.Repeat("a", 63)+".", 3) + strings.Repeat("b", 61)
 	entries := []Host{

@@ -63,7 +63,7 @@ func (c *Client) readZones(ctx context.Context) (zoneState, error) {
 	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", zoneReadCode)
 	var data statusBuffer
 	cmd.Stdout = &data
-	if err := c.run(cmd); err != nil {
+	if err := c.runUCICommand(ctx, cmd); err != nil {
 		return zoneState{}, errUnavailable
 	}
 	var state zoneState
@@ -82,7 +82,7 @@ func (c *Client) applyZone(ctx context.Context, prev, next zoneSetting) error {
 	}
 	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", zoneWriteCode)
 	cmd.Stdin = bytes.NewReader(data)
-	if c.run(cmd) != nil || c.run(exec.CommandContext(ctx, "/etc/init.d/system", "reload")) != nil {
+	if c.runUCICommand(ctx, cmd) != nil || c.run(exec.CommandContext(ctx, "/etc/init.d/system", "reload")) != nil {
 		return errUnavailable
 	}
 	// 兼容精简镜像的 /etc/TZ 和安装 zoneinfo 后的 /tmp/localtime.

@@ -1,0 +1,71 @@
+.wifi-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.radio-row {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr .85fr 1.1fr 1.2fr .9fr 74px;
+  gap: 12px;
+  padding: 14px 12px;
+  align-items: center;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.radio-head {
+  padding-block: 11px;
+  border-radius: 10px;
+  color: var(--muted);
+  background: var(--background);
+  font-size: 13px;
+}
+.radio-head :last-child { text-align: center; }
+.radio-device + .radio-device { border-top: 1px solid var(--separator); }
+.radio-device:last-child { padding-bottom: 0; }
+.radio-device > :last-child { justify-self: center; }
+.radio-identity { @apply flex items-start gap-2 text-sm; }
+.radio-identity svg { height: 1lh; flex-shrink: 0; color: var(--accent); }
+.radio-identity strong { display: block; font-weight: 600; }
+.radio-row small, .radio-value span { display: block; font-size: 12px; color: var(--muted); }
+.radio-value span { display: none; }
+.radio-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.radio-fields .select { min-width: 0; gap: 8px; }
+.radio-popover { max-height: min(260px, 38dvh); }
+.radio-impact { padding: 14px 16px; border-radius: 14px; background: var(--background); font-size: 14px; }
+.radio-impact ul { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.radio-impact li {
+  background: var(--default);
+  color: var(--accent);
+  border-radius: 8px;
+  padding: 3px 9px;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 690px) {
+  .radio-head { display: none; }
+  .radio-device { grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--separator); padding-inline: 0; }
+  .radio-identity { grid-column: 1 / 3; }
+  .radio-identity > div { @apply flex flex-wrap items-baseline gap-x-2; }
+  .radio-device > .chip { grid-area: 1 / 3; justify-self: end; }
+  .radio-device > :last-child { grid-area: 1 / 4; justify-self: end; }
+  .radio-value { align-self: start; }
+  .radio-value span { display: block; margin-bottom: 2px; }
+}
+@container (max-width: 425px) {
+  .radio-device { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
+  .radio-identity { grid-column: 1; }
+  .radio-device > .chip { grid-column: 2; }
+  .radio-device > :last-child { grid-column: 3; }
+  .radio-value:nth-child(odd) { grid-column: 2 / 4; }
+}
+@media (max-width: 680px) {
+  .wifi-stack { gap: 14px; }
+}
+@media (max-width: 410px) {
+  .radio-fields { gap: 10px; }
+  .radio-fields .select { gap: 4px; }
+  .radio-impact { padding: 12px; }
+}
+@media (max-width: 359px) {
+  .radio-fields .select__trigger { padding-inline: 8px 24px; font-size: 14px; }
+}
+@media (max-width: 319px) {
+  .radio-fields { grid-template-columns: minmax(0, 1fr); }
+}

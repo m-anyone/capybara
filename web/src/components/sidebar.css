@@ -1,11 +1,9 @@
-.sidebar {
-  --rail: 76px;
-  --panel: clamp(208px, 17vw, 258px);
+aside.sidebar {
   position: sticky;
   z-index: 2;
   top: 0;
   height: 100dvh;
-  width: var(--panel);
+  width: clamp(208px, 17vw, 258px);
 }
 .sidebar-brand, .sidebar nav {
   background: var(--surface);
@@ -44,43 +42,41 @@
   text-overflow: ellipsis;
 }
 .sidebar nav {
-  position: relative;
   height: calc(100% - var(--header-height));
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 22px 16px 18px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .menu-item {
+  flex-shrink: 0;
   justify-content: start;
   width: 100%;
-  height: 46px;
+  height: calc(var(--spacing) * 11);
   border-radius: var(--field-radius);
-  padding: 0 18px;
+  padding: 0 16px;
   gap: 12px;
-  font-size: 15px;
-  font-weight: 600;
 }
-.sidebar .menu-item svg { width: 20px; height: 20px; margin: 0; }
 .menu-item.button--ghost { color: var(--muted); }
 .menu-item.button--ghost:hover { color: var(--accent); }
 .menu-logout { margin-top: auto; }
-.sidebar[data-collapsed="true"], .sidebar[data-drawer="true"] {
-  width: var(--rail);
-  .sidebar-brand { justify-content: center; padding-inline: 0; }
-}
 .sidebar[data-collapsed="true"] {
+  width: 76px;
+  .sidebar-brand { justify-content: center; padding-inline: 0; }
   nav { padding-inline: 14px; }
   .menu-item { justify-content: center; padding-inline: 0; }
 }
-/* 窄屏菜单从页头下方展开, 保持页头上的开关可用. */
-.sidebar[data-drawer="true"] nav { width: var(--panel); }
-.sidebar-shade { position: fixed; inset: var(--header-height) 0 0; background: #192b233d; }
-@media (max-width: 600px) {
-  .sidebar { --rail: 58px; }
-  .sidebar nav { padding-block: 12px; }
-  .sidebar[data-collapsed="true"] nav { padding-inline: 7px; }
-  .sidebar-brand img { width: 32px; }
-  .menu-item { height: 44px; }
+/* 横屏时固定标题和关闭按钮, 菜单项保持触控高度并独立滚动. */
+.menu-drawer {
+  --header-height: 72px;
+  width: min(84vw, 300px);
+  padding: var(--safe-top) 0 0 var(--safe-left);
+  .sidebar-brand { padding-inline: 20px 12px; font-size: 19px; }
+  .menu-close { margin-left: auto; color: var(--muted); width: 44px; height: 44px; }
+  nav { padding: 14px 14px max(14px, var(--safe-bottom)); }
+}
+@media (max-height: 480px) {
+  .menu-drawer { --header-height: 60px; }
 }

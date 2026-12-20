@@ -1,3 +1,5 @@
+import { logRequestId, withRequestId } from "./session.ts";
+
 export interface SpeedProgress {
   phase: "latency" | "download" | "upload" | "done";
   progress: number;
@@ -14,7 +16,11 @@ const maxBlock = 16 * 1024 * 1024;
 const maxBytes = 1024 * 1024 * 1024;
 const duration = 3000;
 const expired = Symbol("expired");
-class SpeedError extends Error {}
+class SpeedError extends Error {
+  constructor(text: string, response?: Response) {
+    super(withRequestId(text, logRequestId(response)));
+  }
+}
 
 async function transfer(signal: AbortSignal, bytes: number, upload?: Uint8Array<ArrayBuffer>) {
   signal.throwIfAborted();
@@ -26,13 +32,13 @@ async function transfer(signal: AbortSignal, bytes: number, upload?: Uint8Array<
   });
   signal.throwIfAborted();
   if (response.status === 401) throw expired;
-  if (response.status === 429) throw new SpeedError("路由器正在处理其他测速请求, 请稍后重试");
-  if (response.status !== (bytes && !upload ? 200 : 204)) throw new SpeedError("路由器测速服务暂时不可用");
+  if (response.status === 429) throw new SpeedError("路由器正在处理其他测速请求, 请稍后重试", response);
+  if (response.status !== (bytes && !upload ? 200 : 204)) throw new SpeedError("路由器测速服务暂时不可用", response);
   if (!bytes || upload) return;
 
   // 逐块消费响应并核对实际字节数, 只把完整的传输计入带宽.
   const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
-  if (type !== binary || !response.body) throw new SpeedError("测速响应格式异常, 请重试");
+  if (type !== binary || !response.body) throw new SpeedError("测速响应格式异常, 请重试", response);
   const reader = response.body.getReader();
   let received = 0;
   try {
@@ -45,7 +51,7 @@ async function transfer(signal: AbortSignal, bytes: number, upload?: Uint8Array<
   } finally {
     reader.releaseLock();
   }
-  if (received !== bytes) throw new SpeedError("测速数据长度异常, 请重试");
+  if (received !== bytes) throw new SpeedError("测速数据长度异常, 请重试", response);
 }
 
 // 每次请求目标约为 180 ms, 按 2 的幂次调整大小, 兼顾低速链路和千兆局域网.

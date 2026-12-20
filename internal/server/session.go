@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"capybara/internal/openwrt"
+	"capybara/internal/store"
 )
 
 const (
@@ -74,27 +75,45 @@ func (a *api) authorized(w http.ResponseWriter, r *http.Request, id string) bool
 	}
 	version, err := a.router.AccountVersion()
 	if err != nil {
-		if errors.Is(err, openwrt.ErrUnauthorized) {
-			if e := a.db.Revoke(r.Context(), id); e != nil {
-				failure(w, e)
-				return false
-			}
-			cookie(w, r, "", -1)
-		}
-		failure(w, err)
+		a.rejectAccount(w, r, id, err)
 		return false
 	}
-	valid, err := a.db.Valid(r.Context(), id, version)
+	ttl, err := a.db.Access(r.Context(), id, version)
+	// 写锁等待期间 root 凭据可能改变. 复核通过后允许查询, 沿用原 Cookie 的到期时间.
+	if err == store.ErrSessionRenewal && r.Method == http.MethodGet {
+		current, err := a.router.AccountVersion()
+		if err == nil && current != version {
+			err = openwrt.ErrUnauthorized
+		}
+		if err != nil {
+			a.rejectAccount(w, r, id, err)
+			return false
+		}
+		return true
+	}
 	if err != nil {
 		failure(w, err)
 		return false
 	}
-	if !valid {
+	if ttl == 0 {
 		cookie(w, r, "", -1)
 		w.WriteHeader(http.StatusUnauthorized)
 		return false
 	}
+	// 沿用本次验证的会话, 浏览器与路由器都从最后一次访问重新计算闲置时长.
+	cookie(w, r, id, int(ttl.Seconds()))
 	return true
+}
+
+func (a *api) rejectAccount(w http.ResponseWriter, r *http.Request, id string, err error) {
+	if errors.Is(err, openwrt.ErrUnauthorized) {
+		if e := a.db.Revoke(r.Context(), id); e != nil {
+			failure(w, e)
+			return
+		}
+		cookie(w, r, "", -1)
+	}
+	failure(w, err)
 }
 
 func (a *api) status(w http.ResponseWriter, r *http.Request) {

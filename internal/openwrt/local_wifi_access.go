@@ -9,8 +9,10 @@ import (
 )
 
 type wifiProvision struct {
-	Name string
-	Undo func(context.Context) error
+	Existing *wifiResult
+	Name     string
+	Undo     func(context.Context) error
+	Journal  *wifiJournal
 }
 
 type wifiZone struct {
@@ -22,11 +24,14 @@ type wifiZone struct {
 }
 
 type zoneChange struct {
-	Name   string    `json:"name"`
-	Before *wifiZone `json:"before"`
-	After  *wifiZone `json:"after"`
-	Probe  bool      `json:"probe,omitempty"`
-	Undo   bool      `json:"undo,omitempty"`
+	Validate bool      `json:"validate,omitempty"`
+	Wireless string    `json:"wireless,omitempty"`
+	Name     string    `json:"name"`
+	Before   *wifiZone `json:"before"`
+	After    *wifiZone `json:"after"`
+	Probe    bool      `json:"probe,omitempty"`
+	Create   bool      `json:"create,omitempty"`
+	Undo     bool      `json:"undo,omitempty"`
 }
 
 type zoneResult struct {
@@ -55,19 +60,31 @@ func (c *Client) zoneScript(ctx context.Context, change zoneChange) (zoneResult,
 	}
 }
 
-func (c *Client) prepareWiFiNetwork(ctx context.Context, current string, internet bool, lan, admin *bool) (wifiProvision, error) {
+func (c *Client) prepareWiFiNetwork(ctx context.Context, current string, internet bool, lan, admin *bool, expected *WiFiAccessSnapshot) (wifiProvision, error) {
 	name := current
 	if name == "" {
 		var id [4]byte
 		rand.Read(id[:])
 		name = "cbw" + hex.EncodeToString(id[:])
 	}
-	snapshot, err := c.zoneScript(ctx, zoneChange{Name: name, Probe: true})
+	snapshot, err := c.zoneScript(ctx, zoneChange{Name: name, Probe: true, Create: current == ""})
 	if err != nil {
 		return wifiProvision{}, err
 	}
 	if (snapshot.Existing == nil) != (current == "") {
 		return wifiProvision{}, ErrWiFiConflict
+	}
+	// 在 WiFi 写锁内核对弹窗旧值. 后续 UCI 提交还会核对本次读到的原配置, 保护并发外部编辑.
+	if expected != nil {
+		currentZone := snapshot.Existing
+		if currentZone == nil {
+			if expected.Gateway != "" {
+				return wifiProvision{}, ErrWiFiConflict
+			}
+		} else if expected.Gateway != currentZone.Gateway || expected.Internet != currentZone.Internet ||
+			expected.LAN != currentZone.LAN || expected.Admin != currentZone.Admin {
+			return wifiProvision{}, ErrWiFiConflict
+		}
 	}
 	next := wifiZone{Internet: internet, Ports: c.managementPorts}
 	if snapshot.Existing == nil {
@@ -84,15 +101,32 @@ func (c *Client) prepareWiFiNetwork(ctx context.Context, current string, interne
 	if admin != nil {
 		next.Admin = *admin
 	}
-	return c.applyWiFiZone(ctx, zoneChange{Name: name, Before: snapshot.Existing, After: &next})
+	change := zoneChange{Name: name, Before: snapshot.Existing, After: &next}
+	if snapshot.Existing != nil {
+		return c.applyWiFiZone(ctx, change)
+	}
+	// 新建独立网段和旧热点迁移都先写恢复记录, 再提交第一个 UCI 包.
+	j := wifiJournal{Action: "add", Name: name, Zone: next}
+	if err := c.beginWiFiJournal(ctx, j); err != nil {
+		return wifiProvision{}, err
+	}
+	setup, err := c.applyWiFiZone(ctx, change)
+	if err != nil {
+		if !errors.Is(err, ErrWiFiRollback) {
+			c.finishWiFiJournal(ctx, &j)
+		}
+		return wifiProvision{}, err
+	}
+	setup.Journal = &j
+	return setup, nil
 }
 
-func (c *Client) removeWiFiNetwork(ctx context.Context, name string) error {
+func (c *Client) removeWiFiNetwork(ctx context.Context, name string, expected wifiZone) error {
 	snapshot, err := c.zoneScript(ctx, zoneChange{Name: name, Probe: true})
 	if err != nil {
 		return err
 	}
-	if snapshot.Existing == nil {
+	if snapshot.Existing == nil || *snapshot.Existing != expected {
 		return ErrWiFiConflict
 	}
 	_, err = c.applyWiFiZone(ctx, zoneChange{Name: name, Before: snapshot.Existing})
@@ -110,8 +144,21 @@ func (c *Client) commitZone(ctx context.Context, change zoneChange) error {
 	if _, err := c.zoneScript(ctx, change); err != nil {
 		return err
 	}
+	// 独立网段的编辑只修改 firewall. 同步完成后才能继续无线提交或清理恢复记录.
+	if change.Before == nil || change.After == nil {
+		if err := c.syncWiFiConfig("network", "dhcp", "firewall"); err != nil {
+			return errUnavailable
+		}
+	} else if change.Wireless != "" && c.syncWiFiConfig("firewall") != nil {
+		return errUnavailable
+	}
 	if err := c.reloadZone(ctx, change.Before == nil || change.After == nil); err != nil {
 		return err
+	}
+	if c.accessReady {
+		if err := c.checkManagement(ctx, change.Name, change.After != nil && change.After.Admin); err != nil {
+			return err
+		}
 	}
 	if change.After != nil {
 		return c.checkZone(ctx, change.Name, *change.After)
@@ -126,7 +173,10 @@ func (c *Client) applyWiFiZone(ctx context.Context, change zoneChange) (wifiProv
 	restore := func(ctx context.Context) error {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 		defer cancel()
-		return c.commitZone(ctx, zoneChange{Name: change.Name, Before: change.After, After: change.Before, Undo: true})
+		start := time.Now()
+		err := c.commitZone(ctx, zoneChange{Name: change.Name, Before: change.After, After: change.Before, Undo: true})
+		logStep(ctx, "wifi.network_rollback", start, err)
+		return err
 	}
 	// 重载会中断当前管理连接, 提交后继续核对运行中的防火墙.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)

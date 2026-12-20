@@ -25,6 +25,19 @@ func settingRequest(h http.Handler, c *http.Cookie, path, method, body string, e
 	return w
 }
 
+// 旧版客户端访问已移除的配置传输接口时统一返回 404.
+func TestRemovedConfigEndpoint(t *testing.T) {
+	router := &fakeRouter{}
+	h := newHandler(t, router)
+	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+	for _, method := range []string{"GET", "POST", "PUT"} {
+		w := settingRequest(h, c, sessionPath+"/config", method, "", archiveHeaders)
+		if w.Code != http.StatusNotFound || router.writes != 0 {
+			t.Fatalf("%s: status=%d, writes=%d", method, w.Code, router.writes)
+		}
+	}
+}
+
 func checkSettingAuthorization(t *testing.T, path, body string) {
 	t.Helper()
 	r := &fakeRouter{}

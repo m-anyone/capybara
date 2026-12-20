@@ -18,7 +18,11 @@ func isolatedWireless(t *testing.T, wireless string, reload func() error) *Clien
 	if err != nil {
 		t.Skip("requires OpenWrt ucode and uci")
 	}
-	dir := t.TempDir()
+	root := t.TempDir()
+	dir := root + "/etc/config"
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"delta", "overlay"} {
 		if err := os.Mkdir(dir+"/"+name, 0700); err != nil {
 			t.Fatal(err)
@@ -39,6 +43,7 @@ func isolatedWireless(t *testing.T, wireless string, reload func() error) *Clien
 		`require("ubus").connect(null, 1)`, "null",
 	)
 	c := New()
+	c.wifiRoot = root
 	c.run = func(cmd *exec.Cmd) error {
 		if slices.Equal(cmd.Args, []string{"/sbin/wifi", "reload"}) {
 			return reload()
@@ -47,7 +52,7 @@ func isolatedWireless(t *testing.T, wireless string, reload func() error) *Clien
 			t.Fatal("unexpected wireless command")
 		}
 		script := isolate.Replace(cmd.Args[2])
-		if strings.Contains(script, "/etc/") || strings.Contains(script, "uci.cursor()") {
+		if strings.Contains(script, `"/etc/`) || strings.Contains(script, "uci.cursor()") {
 			t.Fatal("expected isolated UCI paths")
 		}
 		var stderr bytes.Buffer
@@ -107,7 +112,7 @@ func TestWiFiEnabledUCI(t *testing.T) {
 			(off && (n.Connected == nil || *n.Connected != 0)) {
 			t.Fatalf("unexpected WiFi: %+v", n)
 		}
-		return WiFiRef{ID: n.ID, Radio: n.Radio, SSID: n.SSID}
+		return testWiFiRef(n)
 	}
 	ref := check(true, "radio1", true)
 	if err := c.SetWiFiEnabled(ctx, ref, false); err != nil || reloads != 1 {

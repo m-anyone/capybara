@@ -36,5 +36,11 @@ export function useSetting<T>(load: (signal: AbortSignal) => Promise<T | null>, 
     else setSaved(result);
   }
 
-  return { saved, apply, error, retry: () => setAttempt(n => n + 1) };
+  // 保存结果待确认时丢弃旧快照, 重新加载成功后再允许编辑.
+  function invalidate(cause: unknown) {
+    setSaved(undefined);
+    setError(message(cause));
+  }
+
+  return { saved, apply, invalidate, error, clear: () => setSaved(undefined), retry: () => setAttempt(n => n + 1) };
 }

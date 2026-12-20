@@ -18,13 +18,19 @@ const hostsReadCode = hostsCursor + `
 printf("%J", hosts);
 `
 
+const hostsCheckedReadCode = hostsCursor + `
+if (length(uci.cursor().changes("dhcp"))) { print("pending"); exit(0); }
+printf("%J", hosts);
+`
+
 const hostsWriteCode = hostsCursor + `
 let update = json(require("fs").stdin.read("all"));
-if (length(uci.cursor().changes("dhcp"))) exit(1);
-if (length(update.previous) !== length(hosts)) exit(1);
+if (length(uci.cursor().changes("dhcp"))) { print("pending"); exit(0); }
+// 写锁外的 UCI 修改也需要向页面报告版本变化.
+if (length(update.previous) !== length(hosts)) { print("stale"); exit(0); }
 for (let i = 0; i < length(hosts); i++) {
     let h = hosts[i], old = update.previous[i];
-    if (h.name !== old.name || h.ip !== old.ip) exit(1);
+    if (h.name !== old.name || h.ip !== old.ip) { print("stale"); exit(0); }
 }
 
 // 比较已有 DNS 记录时忽略大小写和末尾的点. 一条记录可能包含多个名称.

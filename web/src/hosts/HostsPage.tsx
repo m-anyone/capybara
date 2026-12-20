@@ -16,27 +16,28 @@ export function HostsPage({ onChange }: { onChange: (session: null) => void }) {
     </div>
   );
   if (!saved) return <Spinner className="mx-auto my-10" />;
+  const { hosts, revision } = saved;
 
   return (
     <Card className="host-list">
       <Card.Header>
-        <Card.Title>域名映射 <Chip size="sm" variant="secondary">{saved.length}</Chip></Card.Title>
-        <Button onPress={() => setEdit({ kind: "add" })} isDisabled={saved.length >= 256}>
+        <Card.Title>域名映射 <Chip size="sm" variant="secondary">{hosts.length}</Chip></Card.Title>
+        <Button onPress={() => setEdit({ kind: "add" })} isDisabled={hosts.length >= 256}>
           <Icon name="plus" />添加 host
         </Button>
         <Card.Description>使用路由器 DNS 的 WiFi 和有线设备共享这些记录.</Card.Description>
       </Card.Header>
-      {saved.length ? (
+      {hosts.length ? (
         <div>
           <div className="host-row host-columns"><span>域名</span><span>IP 地址</span><span>操作</span></div>
-          {saved.map(({ name, ip }, index) => (
+          {hosts.map(({ name, ip }) => (
             <div className="host-row" key={name + "/" + ip}>
               <strong>{name}</strong>
               <span>{ip}</span>
               <div className="host-actions">
-                <Button variant="ghost" size="sm" onPress={() => setEdit({ kind: "edit", index })}>编辑</Button>
+                <Button variant="ghost" size="sm" onPress={() => setEdit({ kind: "edit", original: { name, ip } })}>编辑</Button>
                 <Button variant="ghost" size="sm" className="text-danger"
-                  onPress={() => setEdit({ kind: "delete", index })}>删除</Button>
+                  onPress={() => setEdit({ kind: "delete", original: { name, ip } })}>删除</Button>
               </div>
             </div>
           ))}
@@ -44,9 +45,10 @@ export function HostsPage({ onChange }: { onChange: (session: null) => void }) {
       ) : (
         <div className="host-empty"><Icon name="hosts" />暂无域名映射</div>
       )}
-      {saved.length >= 256 && <p className="text-sm text-muted">已达到 256 条记录上限.</p>}
-      {edit && <HostEditor edit={edit} hosts={saved} onClose={() => setEdit(undefined)}
-        onSave={async hosts => apply(await saveHosts(hosts))} />}
+      {hosts.length >= 256 && <p className="text-sm text-muted">已达到 256 条记录上限.</p>}
+      {edit && <HostEditor edit={edit} hosts={hosts} onClose={() => setEdit(undefined)}
+        onReload={async () => apply(await loadHosts())}
+        onSave={async next => apply(await saveHosts({ hosts: next, revision }))} />}
     </Card>
   );
 }

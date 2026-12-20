@@ -1,10 +1,14 @@
 import { validMAC } from "./devices.ts";
-import { readJSON, request, SessionError } from "./session.ts";
+import { readJSON, request, responseError, SessionError } from "./session.ts";
 
 export interface DeviceLimit {
   mac: string;
   upload: number;
   download: number;
+}
+
+export interface DeviceLimitUpdate extends DeviceLimit {
+  expected: Pick<DeviceLimit, "upload" | "download">;
 }
 
 export interface DeviceLimits {
@@ -33,22 +37,22 @@ export function formatMbps(kbps: number): string {
   return kbps ? String(kbps / 1000) : "";
 }
 
-function checkedLimit(row: DeviceLimit, status: number): DeviceLimit {
+function checkedLimit(row: DeviceLimit, response?: Response): DeviceLimit {
   if (!validMAC(row?.mac) || !validKbps(row.upload) || !validKbps(row.download)) {
-    throw new SessionError(status, "limits");
+    throw response ? responseError(response, "limits", 0) : new SessionError(400, "limits");
   }
   return { mac: row.mac.toLowerCase(), upload: row.upload, download: row.download };
 }
 
 async function readLimits(response: Response): Promise<DeviceLimits | null> {
   if (response.status === 401) return null;
-  if (response.status !== 200) throw new SessionError(response.status, "limits");
+  if (response.status !== 200) throw responseError(response, "limits");
   const data = await readJSON<DeviceLimits>(response, "limits");
   if (!Array.isArray(data?.limits) || typeof data.offloading !== "boolean" || typeof data.active !== "boolean") {
-    throw new SessionError(0, "limits");
+    throw responseError(response, "limits", 0);
   }
-  const limits = data.limits.map(row => checkedLimit(row, 0));
-  if (new Set(limits.map(row => row.mac)).size !== limits.length) throw new SessionError(0, "limits");
+  const limits = data.limits.map(row => checkedLimit(row, response));
+  if (new Set(limits.map(row => row.mac)).size !== limits.length) throw responseError(response, "limits", 0);
   return { limits, offloading: data.offloading, active: data.active };
 }
 
@@ -56,7 +60,11 @@ export async function loadLimits(signal?: AbortSignal): Promise<DeviceLimits | n
   return readLimits(await request(endpoint, "GET", undefined, signal));
 }
 
-export async function saveLimit(limit: DeviceLimit): Promise<DeviceLimits | null> {
-  // 一次只提交目标设备的规则. 双向均为 0 时由路由器清除该设备的限速.
-  return readLimits(await request(endpoint, "PUT", checkedLimit(limit, 400)));
+export async function saveLimit(limit: DeviceLimit, expected: DeviceLimit): Promise<DeviceLimits | null> {
+  // 只核对目标设备的原始速率. 双向均为 0 表示无限速.
+  const next = checkedLimit(limit);
+  const { mac, upload, download } = checkedLimit(expected);
+  if (mac !== next.mac) throw new SessionError(400, "limits");
+  const body: DeviceLimitUpdate = { ...next, expected: { upload, download } };
+  return readLimits(await request(endpoint, "PUT", body, AbortSignal.timeout(60_000)));
 }

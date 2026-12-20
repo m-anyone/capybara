@@ -16,15 +16,22 @@ import (
 )
 
 type fakeRouter struct {
+	limitMigrations     int
 	calls, reads        int
 	version             [32]byte
 	failure, accountErr error
 	hostname, zone      string
+	configuredHostname  *string
 	hosts               []openwrt.Host
 	devices             []openwrt.Device
+	radio               openwrt.WiFiRadioInput
+	wifiRef             openwrt.WiFiRef
+	wifiUpdate          openwrt.WiFiUpdate
 	writes              int
 	writeErr, zoneErr   error
 	reboot              func(context.Context) error
+	plan                store.RebootPlan
+	cronErr             error
 	setupTraffic        func(context.Context) error
 }
 
@@ -40,21 +47,41 @@ func (r *fakeRouter) AccountVersion() ([32]byte, error) {
 	return r.version, r.accountErr
 }
 
-func (r *fakeRouter) Status(_ context.Context) (openwrt.System, error) {
-	r.reads++
+func (r *fakeRouter) hostnameState() openwrt.HostnameState {
 	name := r.hostname
 	if name == "" {
 		name = "test-router"
 	}
-	return openwrt.System{Hostname: name}, r.failure
+	state := openwrt.HostnameState{Hostname: name, Configured: name}
+	if r.configuredHostname != nil {
+		state.Configured = *r.configuredHostname
+	}
+	return state
 }
 
-func (r *fakeRouter) SetHostname(_ context.Context, name string) error {
+func (r *fakeRouter) Status(_ context.Context) (openwrt.System, error) {
+	r.reads++
+	return openwrt.System{Hostname: r.hostnameState().Hostname}, r.failure
+}
+
+func (r *fakeRouter) Hostname(context.Context) (openwrt.HostnameState, error) {
+	return r.hostnameState(), r.failure
+}
+
+func (r *fakeRouter) SetHostname(_ context.Context, expected openwrt.HostnameState, name string) error {
+	current := r.hostnameState()
+	if current.Hostname == name && current.Configured == name {
+		return nil
+	}
+	if current != expected {
+		return openwrt.ErrHostnameChanged
+	}
 	r.writes++
 	if r.writeErr != nil {
 		return r.writeErr
 	}
 	r.hostname = name
+	r.configuredHostname = nil
 	return nil
 }
 
@@ -107,7 +134,7 @@ func TestRoutes(t *testing.T) {
 	}{
 		{"GET", "/", 200}, {"POST", "/", 405}, {"GET", "/api/missing", 404}, {"GET", "/api/session", 401},
 		{"PUT", "/api/session", 405}, {"GET", "/api/session/fake", 404},
-		{"GET", "/api/session/hostname", 405}, {"POST", "/api/session/hostname", 405},
+		{"GET", "/api/session/hostname", 401}, {"POST", "/api/session/hostname", 405},
 	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))

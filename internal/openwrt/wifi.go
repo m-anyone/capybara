@@ -10,11 +10,12 @@ import (
 )
 
 var (
-	ErrInvalidWiFi   = errors.New("openwrt: invalid WiFi configuration")
-	ErrWiFiConflict  = errors.New("openwrt: WiFi configuration conflict")
-	ErrWiFiSharedLAN = errors.New("openwrt: wireless AP on wired LAN")
-	ErrWiFiRollback  = errors.New("openwrt: WiFi rollback failed")
-	wifiSection      = regexp.MustCompile(`^[a-zA-Z0-9_]+$`)
+	ErrInvalidWiFi     = errors.New("openwrt: invalid WiFi configuration")
+	ErrWiFiConflict    = errors.New("openwrt: WiFi configuration conflict")
+	ErrWiFiSharedLAN   = errors.New("openwrt: wireless AP on wired LAN")
+	ErrWiFiRollback    = errors.New("openwrt: WiFi rollback failed")
+	ErrWiFiEditPending = errors.New("openwrt: WiFi edit pending recovery")
+	wifiSection        = regexp.MustCompile(`^[a-zA-Z0-9_]+$`)
 )
 
 type WiFiConfig struct {
@@ -23,25 +24,35 @@ type WiFiConfig struct {
 }
 
 type WiFiRadio struct {
-	ID       string `json:"id"`
-	Band     string `json:"band"`
-	Disabled bool   `json:"disabled"`
+	Settings *WiFiRadioSettings `json:"settings,omitempty"`
+	ID       string             `json:"id"`
+	Band     string             `json:"band"`
+	Disabled bool               `json:"disabled"`
+}
+
+// WiFiBandRuntime 只包含频段对应的网卡和固定状态码, 接口名和无线凭据保留在系统内.
+type WiFiBandRuntime struct {
+	Radio  string `json:"radio"`
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
 }
 
 type WiFiNetwork struct {
-	ID             string `json:"id"`
-	Radio          string `json:"radio"`
-	Secondary      string `json:"secondary,omitempty"`
-	SSID           string `json:"ssid"`
-	Encryption     string `json:"encryption"`
-	Disabled       bool   `json:"disabled"`
-	Internet       bool   `json:"internet"`
-	LAN            bool   `json:"lan"`
-	Admin          bool   `json:"admin"`
-	Gateway        string `json:"gateway,omitempty"`
-	CanToggle      bool   `json:"canToggle"`
-	CanChangeBands bool   `json:"canChangeBands"`
-	Connected      *int   `json:"connected"`
+	ID             string            `json:"id"`
+	Revision       string            `json:"revision"`
+	Radio          string            `json:"radio"`
+	Secondary      string            `json:"secondary,omitempty"`
+	SSID           string            `json:"ssid"`
+	Encryption     string            `json:"encryption"`
+	Disabled       bool              `json:"disabled"`
+	Internet       bool              `json:"internet"`
+	LAN            bool              `json:"lan"`
+	Admin          bool              `json:"admin"`
+	Gateway        string            `json:"gateway,omitempty"`
+	CanToggle      bool              `json:"canToggle"`
+	CanChangeBands bool              `json:"canChangeBands"`
+	Connected      *int              `json:"connected"`
+	Runtime        []WiFiBandRuntime `json:"runtime,omitempty"`
 }
 
 type WiFiInput struct {
@@ -56,10 +67,19 @@ type WiFiInput struct {
 	Admin      bool   `json:"admin"`
 }
 
+// WiFiAccessSnapshot 是打开权限弹窗时看到的网段和权限. 空网关表示仍在共享网段.
+type WiFiAccessSnapshot struct {
+	Gateway              string
+	Internet, LAN, Admin bool
+}
+
+// WiFiRef 只标识打开弹窗时的热点. 单频时 Secondary 为空, 目标频段由 WiFiUpdate.Radios 指定.
 type WiFiRef struct {
-	ID    string `json:"id"`
-	Radio string `json:"radio"`
-	SSID  string `json:"ssid"`
+	ID        string `json:"id"`
+	Revision  string `json:"revision,omitempty"`
+	Radio     string `json:"radio"`
+	SSID      string `json:"ssid"`
+	Secondary string `json:"secondary,omitempty"`
 }
 
 // SSID 的最大长度按 UTF-8 字节数计算, 保留合法的前后空格.
@@ -80,18 +100,18 @@ func validWiFiPassword(password string) bool {
 	return true
 }
 
+func validWiFiRadios(primary, secondary string) bool {
+	return wifiSection.MatchString(primary) &&
+		(secondary == "" || secondary != primary && wifiSection.MatchString(secondary))
+}
+
 func ValidWiFiInput(input WiFiInput) bool {
-	if !wifiSection.MatchString(input.Radio) || !validSSID(input.SSID) || !validWiFiPassword(input.Password) {
-		return false
-	}
-	if input.Secondary != "" && (!wifiSection.MatchString(input.Secondary) || input.Radio == input.Secondary) {
-		return false
-	}
-	switch input.Encryption {
-	case "psk2", "sae-mixed", "sae":
-		return true
-	}
-	return false
+	return validWiFiRadios(input.Radio, input.Secondary) && validSSID(input.SSID) &&
+		validWiFiPassword(input.Password) && validWiFiEncryption(input.Encryption)
+}
+
+func validWiFiEncryption(mode string) bool {
+	return mode == "psk2" || mode == "sae-mixed" || mode == "sae"
 }
 
 // 频段组合由实际 radio 的 UCI 配置核对.
@@ -102,21 +122,15 @@ func ValidWiFiBands(radios []string) bool {
 
 // 启停只更新选中热点的无线接口, 保留原网段和访问权限.
 func (c *Client) SetWiFiEnabled(ctx context.Context, ref WiFiRef, enabled bool) error {
-	if !ValidWiFiRef(ref) {
-		return ErrInvalidWiFi
-	}
-	return c.changeWiFi(ctx, wifiChange{Power: &wifiPower{WiFiRef: ref, Enabled: enabled}})
+	return c.UpdateWiFi(ctx, ref, WiFiUpdate{Enabled: &enabled})
 }
 
 func (c *Client) SetWiFiBands(ctx context.Context, ref WiFiRef, radios []string) error {
-	if !ValidWiFiRef(ref) || !ValidWiFiBands(radios) {
-		return ErrInvalidWiFi
-	}
-	return c.changeWiFi(ctx, wifiChange{Bands: &ref, Radios: radios})
+	return c.UpdateWiFi(ctx, ref, WiFiUpdate{Radios: radios})
 }
 
 func ValidWiFiRef(ref WiFiRef) bool {
-	return wifiSection.MatchString(ref.ID) && wifiSection.MatchString(ref.Radio) && validSSID(ref.SSID)
+	return wifiSection.MatchString(ref.ID) && validWiFiRadios(ref.Radio, ref.Secondary) && validSSID(ref.SSID)
 }
 
 func (c *Client) AddWiFi(ctx context.Context, input WiFiInput) error {
@@ -133,9 +147,9 @@ func (c *Client) DeleteWiFi(ctx context.Context, ref WiFiRef) error {
 	return c.changeWiFi(ctx, wifiChange{Delete: &ref})
 }
 
-func (c *Client) SetWiFiAccess(ctx context.Context, ref WiFiRef, internet bool, lan, admin *bool) error {
+func (c *Client) SetWiFiAccess(ctx context.Context, ref WiFiRef, internet bool, lan, admin *bool, expected *WiFiAccessSnapshot) error {
 	if !ValidWiFiRef(ref) {
 		return ErrInvalidWiFi
 	}
-	return c.changeWiFi(ctx, wifiChange{Toggle: &ref, Internet: internet, LAN: lan, Admin: admin})
+	return c.changeWiFi(ctx, wifiChange{Toggle: &ref, Internet: internet, LAN: lan, Admin: admin, expectedAccess: expected})
 }

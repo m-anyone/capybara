@@ -26,14 +26,14 @@ func openStore(t *testing.T, path string) *Store {
 
 func TestReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "private data", "capybara.db")
-	cfg := Settings{SessionTTL: 90 * time.Second, MaxSessions: 3}
+	cfg := Settings{SessionTTL: 90 * time.Second}
 	shadow := []byte("$fixture$private-root-password-field")
 	version := sha256.Sum256(shadow)
 	var cookie string
 	// 子测试结束时关闭 SQLite, 确保后续读取来自磁盘.
 	t.Run("create", func(t *testing.T) {
 		db := openStore(t, path)
-		if got, err := db.Settings(t.Context()); err != nil || got != (Settings{72 * time.Hour, 64}) {
+		if got, err := db.Settings(t.Context()); err != nil || got != (Settings{SessionTTL: 72 * time.Hour}) {
 			t.Fatalf("defaults: %+v, %v", got, err)
 		}
 		if err := db.SetSettings(t.Context(), cfg); err != nil {

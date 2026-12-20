@@ -28,13 +28,13 @@ export function DeviceRow({ device, expanded, toggle, edit, onChange }: Props) {
   return (
     <div className="device-entry" data-expanded={expanded}>
       <div className="device-line device-summary" onClick={toggle}>
-        <div className="device-identity">
+        <button type="button" className="device-identity" aria-expanded={expanded}>
           <Icon name="chevron" />
-          <div>
+          <span>
             <strong>{hostname || "未知设备"}</strong>
             <small>{mac.toUpperCase()}</small>
-          </div>
-        </div>
+          </span>
+        </button>
         <div className="device-link">
           <span><Icon name={icon} />{band ? title + " " + band : title}</span>
           {(ssid || device.interface) && <small>{ssid || device.interface}</small>}
@@ -58,10 +58,10 @@ export function DeviceRow({ device, expanded, toggle, edit, onChange }: Props) {
             {band && <div><dt>连接频段</dt><dd>{band}</dd></div>}
             {signal !== null && <div><dt>信号强度</dt><dd>{signal} dBm</dd></div>}
             {connectedSeconds !== null && <div><dt>连接时长</dt><dd>{duration(connectedSeconds)}</dd></div>}
-            {addresses.length > 1 && <div><dt>全部 IP 地址</dt><dd>{addresses.join(", ")}</dd></div>}
+            {addresses.length > 1 && <div className="device-addresses"><dt>全部 IP 地址</dt><dd>{addresses.join(", ")}</dd></div>}
           </dl>
           <DeviceLimitsPanel device={device} onChange={onChange} />
-          <DeviceTrafficPanel mac={mac} onChange={onChange} />
+          <DeviceTrafficPanel device={device} onChange={onChange} />
         </div>
       )}
     </div>

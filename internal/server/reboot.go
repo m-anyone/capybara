@@ -1,15 +1,20 @@
 package server
 
 import (
+	"context"
+	"errors"
 	"io"
 	"math"
 	"net/http"
 	"strconv"
 	"sync"
 	"time"
+
+	"capybara/internal/diagnostics"
+	"capybara/internal/rebootlock"
 )
 
-const rebootCooldown = 30 * time.Second
+const rebootCooldown = rebootlock.PendingSeconds * time.Second
 
 type rebootGuard struct {
 	mu   sync.Mutex
@@ -41,7 +46,22 @@ func (a *api) reboot(w http.ResponseWriter, r *http.Request) {
 		retryReboot(w, wait)
 		return
 	}
-	if err := a.router.Reboot(r.Context()); err != nil {
+	// 先完成鉴权和重复请求判断. 抢不到锁时立即返回, 由用户决定何时再次确认.
+	if !a.activity.TryLock() {
+		w.WriteHeader(http.StatusLocked)
+		return
+	}
+	defer a.activity.Unlock()
+	err := rebootlock.Request(activityPath, func() error {
+		diagnostics.Info(r.Context(), "reboot.manual", "started")
+		// 用户已确认, 浏览器断开时仍由 OpenWrt 客户端的命令超时判定结果.
+		return a.router.Reboot(context.WithoutCancel(r.Context()))
+	})
+	if errors.Is(err, rebootlock.ErrBusy) {
+		w.WriteHeader(http.StatusLocked)
+		return
+	}
+	if err != nil {
 		failure(w, err)
 		return
 	}

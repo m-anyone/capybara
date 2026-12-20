@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"sync/atomic"
 	"time"
 )
 
@@ -26,20 +27,34 @@ var (
 )
 
 type Client struct {
-	managementPorts string
-	limitsCleared   bool
-	http            *http.Client
-	shadowPath      string
-	run             func(*exec.Cmd) error
-	stat            func(string) (os.FileInfo, error)
+	cpu                  cpuSampler
+	timezoneCronPath     string
+	timezoneRecoveryPath string
+	managementPorts      string
+	accessReady          bool
+	limitsCleared        bool
+	limitRoot            string
+	wifiRoot             string
+	// wifiWrites 保护. 等待频段启动时只重查运行状态, 保留正在进行的 DFS 检测.
+	wifiWaiting map[string]string
+	// 仅同一进程复用已完成的核验. 服务重新启动时从正式 UCI 重新判断.
+	wifiCleanup  map[string]wifiJournal
+	wifiRecovery atomic.Uint32
+	http         *http.Client
+	shadowPath   string
+	run          func(*exec.Cmd) error
+	stat         func(string) (os.FileInfo, error)
 }
 
 func New() *Client {
 	// 口令只发送到本机 uhttpd. 使用独立传输层, 固定地址并关闭代理和跳转.
 	return &Client{
-		shadowPath: "/etc/shadow",
-		run:        (*exec.Cmd).Run,
-		stat:       os.Stat,
+		cpu:                  cpuSampler{read: readCPUTimes},
+		shadowPath:           "/etc/shadow",
+		timezoneCronPath:     RootCrontabPath,
+		timezoneRecoveryPath: "/var/run/capybara-timezone.json",
+		run:                  (*exec.Cmd).Run,
+		stat:                 os.Stat,
 		http: &http.Client{
 			Timeout:       5 * time.Second,
 			Transport:     &http.Transport{Proxy: nil, IdleConnTimeout: 30 * time.Second},

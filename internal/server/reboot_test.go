@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -76,6 +77,7 @@ func TestManualRebootAuthorization(t *testing.T) {
 }
 
 func TestManualRebootRetry(t *testing.T) {
+	isolateRebootGuard(t)
 	synctest.Test(t, func(t *testing.T) {
 		calls := 0
 		h := newHandler(t, &fakeRouter{reboot: func(context.Context) error {
@@ -91,16 +93,23 @@ func TestManualRebootRetry(t *testing.T) {
 			t.Helper()
 			got := rebootRequest(h, c, nil)
 			if got.Code != code || got.Header().Get("Retry-After") != retry ||
-				got.Body.Len() != 0 || len(got.Result().Cookies()) > 0 {
+				got.Body.Len() != 0 || !hasRenewedSession(got, c) {
 				t.Fatalf("got %d %s, retry %q", got.Code, got.Body, got.Header().Get("Retry-After"))
 			}
 		}
 		check(503, "")
+		if got := putHostname(h, c, newName, nil); got.Code != 200 {
+			t.Fatalf("write after failed reboot: HTTP %d", got.Code)
+		}
 		check(202, "")
 		check(429, "30")
 		time.Sleep(29 * time.Second)
 		check(429, "1")
 		time.Sleep(time.Second)
+		// synctest 只推进服务内的时钟, 在这里同步模拟跨进程保护到期.
+		if err := os.Truncate(activityPath, 0); err != nil {
+			t.Fatal(err)
+		}
 		check(202, "")
 		if calls != 3 || before != planRequest(h, c, "GET", "", nil).Body.String() {
 			t.Fatalf("expected 3 attempts and unchanged plan, got %d attempts", calls)
@@ -109,6 +118,7 @@ func TestManualRebootRetry(t *testing.T) {
 }
 
 func TestManualRebootConcurrent(t *testing.T) {
+	isolateRebootGuard(t)
 	entered, release := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
 	h := newHandler(t, &fakeRouter{reboot: func(context.Context) error {

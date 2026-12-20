@@ -2,7 +2,7 @@
 set -eu
 
 if [ "$#" -ne 1 ] || [ ! -f "$1" ] || [ ! -s "$1" ]; then
-    echo '用法: sh deploy/install.sh build/capybara-linux-arm64' >&2
+    echo '用法: sh deploy/install.sh build/linux-arm64/capybara' >&2
     exit 1
 fi
 

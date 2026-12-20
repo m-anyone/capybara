@@ -4,74 +4,97 @@ import (
 	"context"
 	"io/fs"
 	"net/http"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"capybara/internal/diagnostics"
 	"capybara/internal/openwrt"
-	"capybara/internal/reboot"
 	"capybara/internal/store"
 	"capybara/internal/traffic"
 )
 
 type router interface {
 	traffic.Source
-	FirmwareIdentity(context.Context) (openwrt.FirmwareIdentity, error)
-	BackupFiles(context.Context) ([]string, error)
-	BackupOpenWrt(context.Context) ([]byte, error)
-	RestoreOpenWrt(context.Context, []byte) error
-	SetupTraffic(context.Context) error
+	SetupTraffic(context.Context, string) error
 	Authenticate(context.Context, string) ([32]byte, error)
 	AccountVersion() ([32]byte, error)
 	Status(context.Context) (openwrt.System, error)
-	SetHostname(context.Context, string) error
+	Hostname(context.Context) (openwrt.HostnameState, error)
+	SetHostname(context.Context, openwrt.HostnameState, string) error
 	Reboot(context.Context) error
+	RebootPlan(context.Context) (store.RebootPlan, error)
+	SetRebootPlan(context.Context, store.RebootPlan, store.RebootPlan) error
 	BootInfo(context.Context) (openwrt.BootInfo, error)
 	Timezones(context.Context) (openwrt.Timezones, error)
-	SetTimezone(context.Context, string) error
+	SetTimezone(context.Context, string, string) error
+	RecoverTimezone(context.Context) error
 	Devices(context.Context) ([]openwrt.Device, error)
 	DeviceLimits(context.Context) (openwrt.LimitConfig, error)
 	RefreshDeviceLimits(context.Context) error
-	SetDeviceLimit(context.Context, openwrt.DeviceLimit) error
+	SetDeviceLimit(context.Context, openwrt.DeviceLimit, openwrt.DeviceLimit) error
 	WiFi(context.Context) (openwrt.WiFiConfig, error)
 	AddWiFi(context.Context, openwrt.WiFiInput) error
 	EditWiFi(context.Context, openwrt.WiFiRef, string, string) error
-	SetWiFiAccess(context.Context, openwrt.WiFiRef, bool, *bool, *bool) error
+	UpdateWiFi(context.Context, openwrt.WiFiRef, openwrt.WiFiUpdate) error
+	SetWiFiRadio(context.Context, openwrt.WiFiRadioInput) error
+	SetWiFiAccess(context.Context, openwrt.WiFiRef, bool, *bool, *bool, *openwrt.WiFiAccessSnapshot) error
 	SetWiFiBands(context.Context, openwrt.WiFiRef, []string) error
 	SetWiFiEnabled(context.Context, openwrt.WiFiRef, bool) error
 	DeleteWiFi(context.Context, openwrt.WiFiRef) error
 	Hosts(context.Context) ([]openwrt.Host, error)
-	SetHosts(context.Context, []openwrt.Host) error
+	SetHosts(context.Context, string, []openwrt.Host) error
 }
 
 type api struct {
+	logs     *diagnostics.Service
+	readLogs logReader
+	reading  chan struct{}
+	repeats  repeats
 	http.Handler
-	traffic   traffic.History
-	setup     trafficTask
-	router    router
-	db        *store.Store
-	state     state
-	manual    rebootGuard
-	migration sync.RWMutex
+	runtime       Runtime
+	updates       updateTask
+	traffic       traffic.History
+	wifiFaults    wifiFaultLog
+	recovery      recoveryQueue
+	rebootPending atomic.Bool
+	updateBlocked atomic.Bool
+	zonePending   atomic.Uint64
+	limitPending  atomic.Uint64
+	setup         trafficTask
+	router        router
+	db            *store.Store
+	state         state
+	manual        rebootGuard
+	activity      sync.RWMutex
 }
 
 type Handler interface {
 	http.Handler
 	WaitForSetup()
-	RunRebootPlan(context.Context)
-	RunDeviceLimits(context.Context)
-}
-
-func (a *api) RunRebootPlan(ctx context.Context) {
-	reboot.Run(ctx, a.db, a.router, a.migration.RLocker())
+	AdoptSystemConfig(context.Context)
 }
 
 func New(client router, web fs.FS, db *store.Store) Handler {
-	a := &api{router: client, db: db, state: state{attempts: make(map[string][]time.Time)}}
+	return NewWithRuntime(client, web, db, Runtime{Port: func() int { return store.DefaultPort }})
+}
+
+func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handler {
+	a := &api{
+		runtime: rt,
+		traffic: traffic.History{Resets: db},
+		router:  client, db: db, state: state{attempts: make(map[string][]time.Time)},
+		logs: diagnostics.Default, readLogs: diagnostics.Read, reading: make(chan struct{}, 2),
+	}
+	a.updates.init(rt)
+	a.traffic.BeginResetRecovery = func() func() { return a.beginActivity(nil, exclusiveChange) }
 	mux := http.NewServeMux()
 	origin := http.NewCrossOriginProtection()
 	mux.Handle(sessionPath, origin.Handler(http.HandlerFunc(a.handle)))
+	mux.Handle(sessionPath+"/logs", origin.Handler(a.setting(a.logsPage)))
 	mux.Handle(sessionPath+"/hostname", origin.Handler(a.setting(a.hostname)))
-	mux.Handle(sessionPath+"/reboot", origin.Handler(a.setting(a.reboot)))
+	mux.Handle(sessionPath+"/reboot", origin.Handler(http.HandlerFunc(a.reboot)))
 	mux.Handle(sessionPath+"/reboot-plan", origin.Handler(a.setting(a.rebootPlan)))
 	mux.Handle(sessionPath+"/power-history", origin.Handler(http.HandlerFunc(a.powerHistory)))
 	mux.Handle(sessionPath+"/timezone", origin.Handler(a.setting(a.timezone)))
@@ -79,11 +102,15 @@ func New(client router, web fs.FS, db *store.Store) Handler {
 	mux.Handle(sessionPath+"/devices", origin.Handler(a.setting(a.devices)))
 	mux.Handle(sessionPath+"/device-limits", origin.Handler(a.setting(a.deviceLimits)))
 	mux.Handle(sessionPath+"/wifi", origin.Handler(a.setting(a.wifi)))
+	mux.Handle(sessionPath+"/wifi-radio", origin.Handler(a.setting(a.wifiRadio)))
 	mux.Handle(sessionPath+"/device-traffic", origin.Handler(http.HandlerFunc(a.deviceTraffic)))
+	mux.Handle(sessionPath+"/traffic-reset", origin.Handler(http.HandlerFunc(a.trafficReset)))
 	mux.Handle(sessionPath+"/speed", origin.Handler(a.speed()))
 	mux.Handle(sessionPath+"/traffic-setup", origin.Handler(http.HandlerFunc(a.trafficSetup)))
-	mux.Handle(sessionPath+"/config", origin.Handler(a.transfer(false)))
-	mux.Handle(sessionPath+"/openwrt-backup", origin.Handler(a.transfer(true)))
+	mux.Handle(archivePath, origin.Handler(http.HandlerFunc(a.trafficSetup)))
+	mux.Handle(sessionPath+"/settings", origin.Handler(http.HandlerFunc(a.settings)))
+	mux.Handle(sessionPath+"/recovery", origin.Handler(http.HandlerFunc(a.systemRecovery)))
+	mux.Handle(sessionPath+"/update", origin.Handler(http.HandlerFunc(a.serviceUpdate)))
 	mux.HandleFunc("/api/", http.NotFound)
 	files := http.FileServerFS(web)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -99,6 +126,10 @@ func New(client router, web fs.FS, db *store.Store) Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Cache-Control", "no-store")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			a.observe(w, r, mux)
+			return
+		}
 		mux.ServeHTTP(w, r)
 	})
 	return a

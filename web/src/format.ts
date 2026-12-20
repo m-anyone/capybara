@@ -18,3 +18,16 @@ export function clockDuration(seconds: number): string {
 export function memory(bytes: number) {
   return `${Math.round(bytes / 1024 / 1024)} MiB`;
 }
+
+const capacityUnits = ["B", "KiB", "MiB", "GiB", "TiB"];
+
+// 状态页按容量选择单位. 空间检查按 MiB 或更小单位向上或向下取整, 保留细小差额.
+export function capacity(bytes: number, round?: (n: number) => number) {
+  const maxUnit = round ? 2 : capacityUnits.length - 1;
+  let unit = 0;
+  while (bytes >= 1024 && unit < maxUnit) {
+    bytes /= 1024;
+    unit++;
+  }
+  return `${(round ?? Math.round)(bytes * 100) / 100} ${capacityUnits[unit]}`;
+}
