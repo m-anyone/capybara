@@ -245,7 +245,7 @@ Vite 会在终端显示开发地址, 默认是 [127.0.0.1:5173](http://127.0.0.1
 
 ### 发布版本
 
-在 `mebtte/capybara` 仓库为包含源码和[发布工作流](.github/workflows/release.yml)的提交新建 `x.y.z` 格式的标签, 例如 `1.2.3`. 三段均为十进制数字. GitHub Actions 执行 `make test build`, 成功后创建同名 GitHub Release, 自动生成发布说明并附上 `capybara-linux-arm64.tar.gz`. 压缩包名标明平台, 解压后的可执行文件统一为根目录下的 `capybara`. 构建时会核对文件名和解包后的程序内容.
+在 `mebtte/capybara` 仓库为包含源码和[发布工作流](.github/workflows/release.yml)的提交新建 `x.y.z` 格式的标签, 例如 `1.2.3`. 三段均为十进制数字. GitHub Actions 先审计前端锁文件中的生产和开发依赖. 出现 `critical` 级别的告警或审计失败时, 发布流程会停止. 审计通过后执行 `make test build`, 成功后创建同名 GitHub Release, 自动生成发布说明并附上 `capybara-linux-arm64.tar.gz`. 压缩包名标明平台, 解压后的可执行文件统一为根目录下的 `capybara`. 构建时会核对文件名和解包后的程序内容.
 
 侧边栏展开时, "卡皮巴拉" 下方显示发布标签. 本地执行 Make 命令时使用当前提交上最高的 `x.y.z` 标签, 缺少匹配标签时显示 "开发版".
 
