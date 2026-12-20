@@ -53,7 +53,8 @@ func TestReplaceImportHostname(t *testing.T) {
 }
 
 // 在 OpenWrt 上运行正式脚本, 将 UCI 正式配置, 暂存区和内核设备名都指向临时目录.
-func TestReplaceImportHostnameUCI(t *testing.T) {
+func isolatedHostnameUCI(t *testing.T) (*Client, string, string) {
+	t.Helper()
 	binary, err := exec.LookPath("ucode")
 	if err != nil {
 		t.Skip("requires OpenWrt ucode and uci")
@@ -80,6 +81,12 @@ func TestReplaceImportHostnameUCI(t *testing.T) {
 		cmd.Path, cmd.Args[2], cmd.Stderr = binary, script, os.Stderr
 		return cmd.Run()
 	}
+	return c, dir, path
+}
+
+func TestReplaceImportHostnameUCI(t *testing.T) {
+	c, dir, path := isolatedHostnameUCI(t)
+	config := dir + "/system"
 	replace := func(expected, next string, want error) {
 		t.Helper()
 		if err := c.replaceImportHostname(t.Context(), expected, next, path); !errors.Is(err, want) {
