@@ -83,7 +83,7 @@ func (a *api) serviceUpdate(w http.ResponseWriter, r *http.Request) {
 		status := job.status
 		job.mu.Unlock()
 		// 候选程序启动时仍使用临时路径, 就绪并原子替换之后再核对安装位置.
-		status.Supported = a.runtime.Updater != nil && a.runtime.Updater.Supported()
+		status.Supported = update.IsRelease(status.Current) && a.runtime.Updater != nil && a.runtime.Updater.Supported()
 		writeJSON(w, status)
 		return
 	}
@@ -122,6 +122,10 @@ func (a *api) startUpdate(w http.ResponseWriter, ctx context.Context, action str
 	u := &a.updates
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	// 检查版本也会清理候选程序, 所有更新操作都先核对服务端的构建标签.
+	if !update.IsRelease(u.status.Current) {
+		return updateStatus{}, http.StatusUnprocessableEntity
+	}
 	if u.stopping || u.done != nil || u.status.State == "restarting" || a.runtime.Updater == nil {
 		return updateStatus{}, http.StatusServiceUnavailable
 	}
@@ -135,7 +139,7 @@ func (a *api) startUpdate(w http.ResponseWriter, ctx context.Context, action str
 			return updateStatus{}, http.StatusConflict
 		}
 	}
-	// 检查版本也会清理上次下载的候选程序. 重启期间保留当前进度, 允许查询.
+	// 重启期间保留当前进度, 允许查询.
 	mode := sharedChange
 	if action == "restart" {
 		mode = exclusiveChange

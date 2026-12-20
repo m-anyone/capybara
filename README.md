@@ -255,7 +255,9 @@ bin=/usr/bin/capybara
 
 ### 版本更新
 
-在 "设置" 页点击 "检查更新", 路由器从 [mebtte/capybara 的最新正式版](https://github.com/mebtte/capybara/releases/latest) 获取版本和发布文件信息. 正式版按三段数字比较版本, 开发版可以手动切换到正式版. 在线安装适用于部署在 `/usr/bin/capybara` 的 Linux ARM64 程序. 需要路由器能通过 HTTPS 访问 GitHub, 并为新版程序和数据库快照留出空间.
+在线更新仅适用于正式版. 开发版在 "设置" 页显示版本信息, 本机 UTM 开发环境通过 `make deploy-dev` 更新.
+
+正式版在 "设置" 页点击 "检查更新" 后, 路由器从 [mebtte/capybara 的最新正式版](https://github.com/mebtte/capybara/releases/latest) 获取发布信息, 按三段数字比较版本. 在线安装适用于部署在 `/usr/bin/capybara` 的 Linux ARM64 程序. 需要路由器能通过 HTTPS 访问 GitHub, 并为新版程序和数据库快照留出空间.
 
 1. 点击 "下载更新", 查看下载进度. 服务按 [GitHub Release 提供的大小和 SHA-256 摘要](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) 校验压缩包, 从包中提取 `capybara`. 离开设置页后下载继续, 返回时可查看进度.
 2. 点击 "重启更新" 并确认. 服务重新校验程序内容和构建版本, 等待当前请求结束, 保存 SQLite 快照, 再以原有参数启动新版本. 仅重启卡皮巴拉服务, 页面在重新连接并确认版本后自动刷新.
@@ -267,7 +269,7 @@ bin=/usr/bin/capybara
 
 在线更新中途断电时, 下次开机由 OpenWrt 的 procd 启动卡皮巴拉. 服务根据数据库目录中的 `.owner` 记录, 带有 `.pending` 后缀的数据库快照和对应候选文件识别更新进度. 程序尚未切换时, 原版本通过 [SQLite 事务恢复](https://www.sqlite.org/atomiccommit.html#_rolling_back_incomplete_changes) 继续使用原库. 程序已经切换时, 新版本自动完成启动检查并清理更新记录. 恢复过程中再次断电, 下次启动会继续检查.
 
-服务在开始写入下载文件和数据库快照前登记原文件, 写入完成后保存内容摘要. 启动候选程序, 切换版本和清理临时文件前都会复核文件. 发现文件被修改或同名替换时保留相关文件, 请核对后在 "设置" 页重新检查. 旧开发版首次切换到使用 `.owner` 记录的版本时, 请通过 SSH 手动安装一次.
+服务在开始写入下载文件和数据库快照前登记原文件, 写入完成后保存内容摘要. 启动候选程序, 切换版本和清理临时文件前都会复核文件. 发现文件被修改或同名替换时保留相关文件, 请核对后在 "设置" 页重新检查.
 
 服务启动成功后清理本次快照和下载临时文件. 清理失败时仅重试剩余文件. "设置" 页显示当前版本, 更新中断并恢复原版本后可重新检查更新. 在 "日志" 页查看恢复结果, 也可以通过 SSH 执行 `logread -e capybara`.
 
@@ -383,7 +385,7 @@ capybara config -session-ttl 72h
   - 综合编辑用 `update` 携带变更字段, 其中 `access` 包含原权限快照. 例如从单频扩为双频时, `expectedRadios` 为 `["radio0"]`, `update.radios` 为 `["radio0","radio1"]`. 无线密码通过标准输入传给配置脚本.
 - `PUT /api/session/wifi-radio` 修改共享无线网卡. 热点和网卡写入返回 HTTP 424 时, 服务将自动重试待恢复的编辑. HTTP 409 带有 `X-Capybara-WiFi-Recovered: 1` 表示上次编辑已恢复, 本次操作需重新读取配置并确认后提交.
 - `/api/session/settings` 使用 GET 查询实际端口和启动参数覆盖状态, PUT 提交 `port` 和原端口 `expectedPort`. `/api/session/logs` 使用 PUT 提交 `debug` 和 `expectedDebugUntil`, 后者取自 GET 返回的 `debugUntil` (关闭时为 `null`). 两个接口均用 HTTP 412 提示配置已变化.
-- `/api/session/update` 使用 GET 读取本机更新状态, POST 按顺序执行 `check`, `download` 和 `restart`. 下载和重启需携带已检查的版本号.
+- `/api/session/update` 使用 GET 读取本机更新状态. 开发版返回空的 `current` 和 `supported: false`, 三种更新操作均返回 HTTP 422. 正式版通过 POST 按顺序执行 `check`, `download` 和 `restart`. 下载和重启需携带已检查的版本号.
 - `internal/openwrt` 通过系统的 cron 管理定时重启, 立即重启使用 `ubus call system reboot`. 设备限速由 fw4 和接口事件应用.
 - `deploy/capybara.init` 让 procd 以 root 运行 `/usr/bin/capybara`, 日志接入 logread. `deploy/install.sh` 的目标固定为本机 UTM 的 SSH 端口.
 

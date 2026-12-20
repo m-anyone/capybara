@@ -74,17 +74,20 @@ function Action({ status, busy, error, run }: ReturnType<typeof useUpdate>) {
 export function UpdateRow({ onChange }: { onChange: (session: null) => void }) {
   const update = useUpdate(onChange);
   const { status, error } = update;
+  // 以路由器实际运行的版本为准, 兼容旧服务返回的已下载状态.
+  const development = status?.current === "";
   const failure = error || (status && updateError(status));
   return (
     <div className="system-row">
       <Card.Title><Icon name="refresh" />版本更新</Card.Title>
       <p role="status" className="flex flex-col gap-1">
         {status && (status.current || "开发版")}
-        {failure ? <span className="text-danger">{failure}</span> : status && status.state !== "idle" && (
+        {development && <span className="text-muted">在线更新仅适用于正式版</span>}
+        {failure ? <span className="text-danger">{failure}</span> : status && !development && status.state !== "idle" && (
           <span className="text-muted"><Progress status={status} /></span>
         )}
       </p>
-      <Action {...update} />
+      {!development && <Action {...update} />}
     </div>
   );
 }

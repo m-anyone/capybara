@@ -112,7 +112,7 @@ func (c *Client) Latest(ctx context.Context) (Release, error) {
 	if len(data) > maxMetadata || json.Unmarshal(data, &meta) != nil || meta.Draft || meta.Prerelease {
 		return Release{}, ErrInvalidRelease
 	}
-	if _, ok := parseVersion(meta.Tag); !ok {
+	if !IsRelease(meta.Tag) {
 		return Release{}, ErrInvalidRelease
 	}
 	var release Release
@@ -157,14 +157,17 @@ func parseVersion(tag string) ([3]uint64, bool) {
 	return version, true
 }
 
-// Newer 按发布工作流的三段十进制标签比较. 开发版可手动切换到正式版.
+// IsRelease 要求本机构建和远端发布使用相同的三段十进制标签格式.
+func IsRelease(tag string) bool {
+	_, ok := parseVersion(tag)
+	return ok
+}
+
+// Newer 仅在两个正式版之间比较版本号.
 func Newer(latest, current string) bool {
 	next, valid := parseVersion(latest)
 	if !valid {
 		return false
-	}
-	if current == "" {
-		return true
 	}
 	now, valid := parseVersion(current)
 	return valid && slices.Compare(next[:], now[:]) > 0

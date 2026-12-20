@@ -40,7 +40,7 @@ func TestNewer(t *testing.T) {
 		latest, current string
 		want            bool
 	}{
-		{"1.0.0", "", true},
+		{"1.0.0", "", false},
 		{"1.0.0", "1.0.0", false},
 		{"1.0.0", "1.0.1", false},
 		{"2.0.0", "10.1.2", false},
@@ -49,13 +49,13 @@ func TestNewer(t *testing.T) {
 		{"1.2.11", "1.2.9", true},
 		{"001.02.03", "1.2.3", false},
 		{"1.0.1", "unknown", false},
-		{"v2.0.0", "", false},
+		{"v2.0.0", "1.0.0", false},
 		{"2.0.-1", "1.0.0", false},
 		{"2.0.1-beta", "1.0.0", false},
-		{"2.0", "", false},
-		{"2.0.0.1", "", false},
-		{"2.0.0/other", "", false},
-		{strings.Repeat("0", 256) + ".1.2", "", false},
+		{"2.0", "1.0.0", false},
+		{"2.0.0.1", "1.0.0", false},
+		{"2.0.0/other", "1.0.0", false},
+		{strings.Repeat("0", 256) + ".1.2", "0.0.0", false},
 	} {
 		if got := Newer(tc.latest, tc.current); got != tc.want {
 			t.Errorf("Newer(%q, %q) = %v", tc.latest, tc.current, got)
