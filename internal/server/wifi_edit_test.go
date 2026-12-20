@@ -39,7 +39,7 @@ func TestWiFiEdit(t *testing.T) {
 	for _, tc := range []struct{ body, ssid, wantKey string }{
 		{passwordOnly, " 书房 🙂 ", " example-789 "},
 		{wifiEdit, " 楼上 🙂 ", password},
-		{strings.TrimSuffix(strings.Replace(wifiRemove, "书房", "楼上", 1), "}") + `,"newSSID":"客厅"}`, "客厅", password},
+		{strings.TrimSuffix(strings.Replace(wifiTarget, "书房", "楼上", 1), "}") + `,"newSSID":"客厅"}`, "客厅", password},
 	} {
 		w := wifiRequest(h, c, "PATCH", tc.body, nil)
 		network.SSID = tc.ssid
@@ -61,7 +61,7 @@ func TestWiFiEditValidation(t *testing.T) {
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 	check := func(extra string) {
 		t.Helper()
-		body := strings.TrimSuffix(wifiRemove, "}") + "," + extra + "}"
+		body := strings.TrimSuffix(wifiTarget, "}") + "," + extra + "}"
 		if got := wifiRequest(h, c, "PATCH", body, nil); got.Code != 400 || got.Body.Len() != 0 || r.writes != 0 {
 			t.Fatalf("invalid edit: HTTP %d, writes %d", got.Code, r.writes)
 		}

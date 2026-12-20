@@ -62,7 +62,7 @@ func TestWiFiAccess(t *testing.T) {
 	ref := WiFiRef{ID: "cfg123", Radio: input.Radio, SSID: input.SSID}
 	add := wifiChange{Add: &input}
 	toggle := wifiChange{Toggle: &ref, Internet: true}
-	remove := wifiChange{Delete: &ref}
+	remove := wifiChange{Delete: &ref, ExpectedRadios: []string{input.Radio}}
 	for _, tc := range []struct {
 		name    string
 		change  wifiChange

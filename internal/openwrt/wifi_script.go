@@ -176,6 +176,10 @@ function verifyTarget() {
         p.internet !== access.internet || p.lan !== access.lan || p.admin !== access.admin) done("conflict");
 }
 if (req.delete) {
+    // 预检和提交都核对弹窗中的全部网卡, 频段增减或替换时保留原配置.
+    if (length(req.expectedRadios) !== length(group)) done("conflict");
+    for (let s in group)
+        if (index(req.expectedRadios, s.device) < 0) done("conflict");
     // 只为最后一个使用独立网段的热点准备清理记录. 双频接口作为一个整体检查.
     if (current && referenced(cfg, current, group)) current = "";
     if (req.check) {

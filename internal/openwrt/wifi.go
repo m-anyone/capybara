@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -136,11 +137,16 @@ func (c *Client) AddWiFi(ctx context.Context, input WiFiInput) error {
 	return c.changeWiFi(ctx, wifiChange{Add: &input})
 }
 
-func (c *Client) DeleteWiFi(ctx context.Context, ref WiFiRef) error {
-	if !ValidWiFiRef(ref) {
+// 删除范围来自用户确认的无线设备集合, 其中必须包含原主接口所在的网卡.
+func ValidWiFiDelete(ref WiFiRef, expectedRadios []string) bool {
+	return ValidWiFiRef(ref) && ValidWiFiBands(expectedRadios) && slices.Contains(expectedRadios, ref.Radio)
+}
+
+func (c *Client) DeleteWiFi(ctx context.Context, ref WiFiRef, expectedRadios []string) error {
+	if !ValidWiFiDelete(ref, expectedRadios) {
 		return ErrInvalidWiFi
 	}
-	return c.changeWiFi(ctx, wifiChange{Delete: &ref})
+	return c.changeWiFi(ctx, wifiChange{Delete: &ref, ExpectedRadios: expectedRadios})
 }
 
 func (c *Client) SetWiFiAccess(ctx context.Context, ref WiFiRef, internet bool, lan, admin *bool, expected *WiFiAccessSnapshot) error {

@@ -122,6 +122,7 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 		// 更新时省略字段表示保留各自的权限, 明确传入 false 才关闭.
 		var lan, admin *bool
 		var expected *wifiAccessSnapshot
+		var expectedRadios []string
 		fields := map[string]any{
 			"id": &ref.ID, "radio": &ref.Radio, "ssid": (*wifiText)(&ref.SSID),
 		}
@@ -133,6 +134,8 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 			fields["expectedAccess"] = &optionalField{&expected}
 		case http.MethodPatch:
 			patch.addFields(fields)
+		case http.MethodDelete:
+			fields["expectedRadios"] = &expectedRadios
 		}
 		if !readObject(w, r, 2048, fields) {
 			return false
@@ -154,8 +157,8 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 				setAction(w, "wifi.bands")
 			}
 			err = patch.apply(ctx, a.router, ref)
-		case r.Method == http.MethodDelete:
-			err = a.router.DeleteWiFi(ctx, ref)
+		case r.Method == http.MethodDelete && openwrt.ValidWiFiDelete(ref, expectedRadios):
+			err = a.router.DeleteWiFi(ctx, ref, expectedRadios)
 		default:
 			err = openwrt.ErrInvalidWiFi
 		}

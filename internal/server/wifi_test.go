@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -23,7 +24,8 @@ const (
 	wifiBands   = `{"id":"default_radio0","radio":"radio0","ssid":" 书房 🙂 ","radios":["radio0","radio1"]}`
 	wifiEdit    = `{"id":"default_radio0","radio":"radio0","ssid":" 书房 🙂 ","newSSID":" 楼上 \ud83d\ude42 ","password":" example-456 "}`
 	wifiDisable = `{"id":"default_radio0","radio":"radio0","ssid":" 书房 🙂 ","enabled":false}`
-	wifiRemove  = `{"id":"default_radio0","radio":"radio0","ssid":" 书房 🙂 "}`
+	wifiTarget  = `{"id":"default_radio0","radio":"radio0","ssid":" 书房 🙂 "}`
+	wifiRemove  = `{"id":"default_radio0","radio":"radio0","ssid":" 书房 🙂 ","expectedRadios":["radio0"]}`
 )
 
 var wifiRequests = []struct{ method, body string }{
@@ -61,7 +63,7 @@ func (r *fakeRouter) SetWiFiEnabled(context.Context, openwrt.WiFiRef, bool) erro
 	return r.writeErr
 }
 
-func (r *fakeRouter) DeleteWiFi(context.Context, openwrt.WiFiRef) error {
+func (r *fakeRouter) DeleteWiFi(context.Context, openwrt.WiFiRef, []string) error {
 	r.writes++
 	return r.writeErr
 }
@@ -175,8 +177,13 @@ func (r *wifiRouter) SetWiFiBands(_ context.Context, ref openwrt.WiFiRef, radios
 	return nil
 }
 
-func (r *wifiRouter) DeleteWiFi(_ context.Context, ref openwrt.WiFiRef) error {
-	if ref.ID != "default_radio0" || ref.Radio != "radio0" || ref.SSID != " 书房 🙂 " {
+func (r *wifiRouter) DeleteWiFi(_ context.Context, ref openwrt.WiFiRef, expectedRadios []string) error {
+	if len(r.config.Networks) != 1 {
+		return openwrt.ErrWiFiConflict
+	}
+	n := r.config.Networks[0]
+	if ref.ID != n.ID || ref.Radio != n.Radio || ref.SSID != n.SSID ||
+		(n.Secondary == "" && len(expectedRadios) != 1) || (n.Secondary != "" && !slices.Contains(expectedRadios, n.Secondary)) {
 		return openwrt.ErrWiFiConflict
 	}
 	r.config.Networks = nil
@@ -280,6 +287,30 @@ func TestWiFiBands(t *testing.T) {
 	}
 }
 
+func TestWiFiDeleteSnapshot(t *testing.T) {
+	r := &wifiRouter{fakeRouter: &fakeRouter{}}
+	h := New(r, fstest.MapFS{}, openDatabase(t, filepath.Join(t.TempDir(), "data", "capybara.db")))
+	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+	for _, tc := range []struct {
+		method, body string
+		status       int
+	}{
+		{"POST", wifiAdd, 200},
+		{"PATCH", wifiBands, 200},
+		{"DELETE", wifiRemove, 409},
+		{"DELETE", strings.Replace(wifiRemove, `["radio0"]`, `["radio0","radio2"]`, 1), 409},
+		{"DELETE", strings.Replace(wifiRemove, `["radio0"]`, `["radio1","radio0"]`, 1), 200},
+	} {
+		got := wifiRequest(h, c, tc.method, tc.body, nil)
+		if got.Code != tc.status {
+			t.Fatalf("%s: HTTP %d, want %d", tc.method, got.Code, tc.status)
+		}
+	}
+	if len(r.config.Networks) != 0 {
+		t.Fatal("confirmed dual-band WiFi still present")
+	}
+}
+
 func TestWiFiEnabled(t *testing.T) {
 	r := &wifiRouter{fakeRouter: &fakeRouter{}}
 	h := New(r, fstest.MapFS{}, openDatabase(t, filepath.Join(t.TempDir(), "data", "capybara.db")))
@@ -355,12 +386,13 @@ func TestWiFiValidation(t *testing.T) {
 		`["radio0","radio0"]`, `["radio0","radio1","radio2"]`, `["radio0","invalid-id"]`, `["radio0",["nested"]]`} {
 		check("POST", strings.Replace(wifiAdd, `"radio0"`, invalid, 1))
 		check("PATCH", strings.Replace(wifiBands, `["radio0","radio1"]`, invalid, 1))
+		check("DELETE", strings.Replace(wifiRemove, `["radio0"]`, invalid, 1))
 	}
 	check("POST", strings.Replace(wifiAdd, `"radio"`, `"secondary":"radio1","radio"`, 1))
 	check("PATCH", strings.Replace(wifiBands, `["radio0","radio1"]`, `"radio0"`, 1))
 	check("PATCH", strings.Replace(wifiBands, `"radio0"`, `["radio0"]`, 1))
 	check("PATCH", strings.Replace(wifiBands, `"radios"`, `"radios":[],"radios"`, 1))
-	check("PATCH", wifiRemove)
+	check("PATCH", wifiTarget)
 	for _, invalid := range []string{`null`, `"false"`, `0`, `[]`, `{}`, `false,"enabled":true`} {
 		check("PATCH", strings.Replace(wifiDisable, "false", invalid, 1))
 		check("POST", strings.TrimSuffix(wifiAdd, "}")+`,"enabled":`+invalid+"}")
@@ -373,7 +405,7 @@ func TestWiFiValidation(t *testing.T) {
 	check("DELETE", wifiDisable)
 	check("PUT", wifiBands)
 	check("DELETE", wifiToggle)
-	check("PUT", wifiRemove)
+	check("PUT", wifiTarget)
 	for _, password := range []string{"1234567", strings.Repeat("a", 64), "1234567密", `\udc00abcdefg`, `abcde\nfg`, "\xffabcdefg"} {
 		check("POST", strings.Replace(wifiAdd, " example-123 ", password, 1))
 	}
@@ -381,6 +413,10 @@ func TestWiFiValidation(t *testing.T) {
 	check("POST", strings.Replace(wifiAdd, `,"password":" example-123 "`, "", 1))
 	check("DELETE", strings.Replace(wifiRemove, `"id":"default_radio0",`, "", 1))
 	check("DELETE", strings.Replace(wifiRemove, "default_radio0", "@wifi-iface[0]", 1))
+	check("DELETE", wifiTarget)
+	for _, invalid := range []string{`"radio0"`, `["radio1"]`, `["radio1","radio2"]`, `["radio0"],"expectedRadios":["radio0"]`} {
+		check("DELETE", strings.Replace(wifiRemove, `["radio0"]`, invalid, 1))
+	}
 }
 
 func TestWiFiFailures(t *testing.T) {

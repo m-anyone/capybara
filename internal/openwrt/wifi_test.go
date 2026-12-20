@@ -51,7 +51,8 @@ func TestWiFiValidation(t *testing.T) {
 		}
 	}
 	for _, ref := range []WiFiRef{{"bad/id", "radio0", "test"}, {"default_radio0", "", "test"}, {"cfg12345", "radio0", " "}} {
-		if ValidWiFiRef(ref) || c.SetWiFiEnabled(t.Context(), ref, false) != ErrInvalidWiFi || c.DeleteWiFi(t.Context(), ref) != ErrInvalidWiFi || c.SetWiFiAccess(t.Context(), ref, true, nil, nil, nil) != ErrInvalidWiFi {
+		if ValidWiFiRef(ref) || c.SetWiFiEnabled(t.Context(), ref, false) != ErrInvalidWiFi ||
+			c.DeleteWiFi(t.Context(), ref, []string{ref.Radio}) != ErrInvalidWiFi || c.SetWiFiAccess(t.Context(), ref, true, nil, nil, nil) != ErrInvalidWiFi {
 			t.Fatal("accepted invalid reference")
 		}
 	}
@@ -97,6 +98,7 @@ func TestWiFiChanges(t *testing.T) {
 	enable := wifiChange{Power: &wifiPower{WiFiRef: ref, Enabled: true}}
 	disable := wifiChange{Power: &wifiPower{WiFiRef: ref, Enabled: false}}
 	bands := wifiChange{Bands: &ref, Radios: []string{"radio0", "radio1"}}
+	remove := wifiChange{Delete: &ref, ExpectedRadios: []string{"radio0", "radio1"}}
 	for _, tc := range []struct {
 		name    string
 		change  wifiChange
@@ -119,10 +121,10 @@ func TestWiFiChanges(t *testing.T) {
 		{"same bands", bands, "same", nil, 0},
 		{"conflicting bands", bands, "conflict", ErrWiFiConflict, 0},
 		{"unsupported band combination", bands, "invalid", ErrInvalidWiFi, 0},
-		{"delete", wifiChange{Delete: &ref}, "ok", nil, 1},
+		{"delete", remove, "ok", nil, 1},
 		{"incompatible encryption", wifiChange{Add: &input}, "invalid", ErrInvalidWiFi, 0},
 		{"disabled radio in use", wifiChange{Add: &input}, "conflict", ErrWiFiConflict, 0},
-		{"stale reference", wifiChange{Delete: &ref}, "conflict", ErrWiFiConflict, 0},
+		{"stale reference", remove, "conflict", ErrWiFiConflict, 0},
 		{"custom network", wifiChange{Toggle: &ref, Internet: true}, "conflict", ErrWiFiConflict, 0},
 		{"unexpected reply", wifiChange{Add: &input}, "", errResponse, 0},
 		{"commit failure", wifiChange{Add: &input}, "fail", errUnavailable, 0},
@@ -148,7 +150,8 @@ func TestWiFiChanges(t *testing.T) {
 				case wifiWriteCode:
 					if tc.change.Delete != nil && tc.state == "ok" && writes == 0 {
 						var check wifiChange
-						if json.NewDecoder(cmd.Stdin).Decode(&check) != nil || !check.Check || check.Delete == nil {
+						if json.NewDecoder(cmd.Stdin).Decode(&check) != nil || !check.Check || check.Delete == nil ||
+							!slices.Equal(check.ExpectedRadios, tc.change.ExpectedRadios) {
 							t.Fatal("missing deletion preflight")
 						}
 						writes++
@@ -194,7 +197,7 @@ func TestWiFiChanges(t *testing.T) {
 			case tc.change.Bands != nil:
 				err = c.SetWiFiBands(t.Context(), ref, tc.change.Radios)
 			case tc.change.Delete != nil:
-				err = c.DeleteWiFi(t.Context(), ref)
+				err = c.DeleteWiFi(t.Context(), ref, tc.change.ExpectedRadios)
 			default:
 				err = c.SetWiFiAccess(t.Context(), ref, true, nil, nil, nil)
 			}
@@ -224,11 +227,15 @@ func TestWiFiBandSelection(t *testing.T) {
 	c := testClient(t)
 	ref := WiFiRef{ID: "default_radio0", Radio: "radio0", SSID: "Home"}
 	for _, radios := range [][]string{nil, {}, {""}, {"radio1", ""}, {"radio0", "radio0"}, {"radio0", "@default"}, {"radio0", "radio1", "radio2"}} {
-		if ValidWiFiBands(radios) || c.SetWiFiBands(t.Context(), ref, radios) != ErrInvalidWiFi {
+		if ValidWiFiBands(radios) || c.SetWiFiBands(t.Context(), ref, radios) != ErrInvalidWiFi ||
+			c.DeleteWiFi(t.Context(), ref, radios) != ErrInvalidWiFi {
 			t.Fatalf("invalid radios %v", radios)
 		}
 	}
 	if c.SetWiFiBands(t.Context(), WiFiRef{}, []string{"radio0"}) != ErrInvalidWiFi {
 		t.Fatal("invalid WiFi ref")
+	}
+	if c.DeleteWiFi(t.Context(), ref, []string{"radio1"}) != ErrInvalidWiFi {
+		t.Fatal("missing primary radio")
 	}
 }
