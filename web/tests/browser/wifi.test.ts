@@ -19,13 +19,20 @@ async function wifi(t: TestContext, width = 375, api = simulateWiFi()) {
   page.setDefaultTimeout(5000);
   await openRouter(page);
   const writes: unknown[] = [];
-  const failures: number[] = [];
-  await page.route("**/api/session/wifi", async route => {
+  const failures: (number | "recovered")[] = [];
+  await page.route(/\/api\/session\/wifi(?:-radio)?$/, async route => {
     const req = route.request();
     if (req.method() === "GET") return route.fulfill({ json: await api.loadWiFi() });
     const body = req.postDataJSON();
     writes.push({ method: req.method(), body });
-    if (failures.length) return route.fulfill({ status: failures.shift() });
+    const failure = failures.shift();
+    if (failure === "recovered") return route.fulfill({ status: 409, headers: { "X-Capybara-WiFi-Recovered": "1" } });
+    if (failure) return route.fulfill({ status: failure });
+    if (req.url().endsWith("/wifi-radio")) {
+      const radio = (await api.loadWiFi())!.radios.find(r => r.id === body.id);
+      if (!radio || radio.settings?.revision !== body.revision) return route.fulfill({ status: 409 });
+      return route.fulfill({ json: await api.setWiFiRadio(radio, body) });
+    }
     // 以请求中的原始频段还原弹窗快照, 让模拟器与最新分组核对. 目标频段单独交给编辑操作.
     const { id, radio, ssid, expectedRadios } = body;
     if (!validRadios(expectedRadios) || !expectedRadios.includes(radio)) return route.fulfill({ status: 400 });
@@ -48,7 +55,7 @@ async function wifi(t: TestContext, width = 375, api = simulateWiFi()) {
   await page.evaluate(() => { location.hash = "wifi"; });
   const rows = page.locator(".wifi-network");
   await rows.first().waitFor();
-  const dialog = page.getByRole("dialog", { name: /^(编辑|删除) WiFi$/ });
+  const dialog = page.getByRole("dialog", { name: /^(添加 WiFi|编辑 WiFi|删除 WiFi|编辑无线网卡)$/ });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const name = dialog.getByPlaceholder("最多 32 个 UTF-8 字节");
   return { page, rows, dialog, name, button, writes, failures };
@@ -197,4 +204,82 @@ test("取消放弃编辑, 写入失败保留草稿供重试, 配置冲突要求�
   assert.equal(await name.inputValue(), "客厅");
   const expected = { method: "PATCH", body: { ...ref, update: { newSSID: "新名称" } } };
   assert.deepEqual(writes, [expected, expected]);
+});
+
+// 先模拟上次编辑仍在等待, 再模拟下一次写入时完成恢复. 两次都需要重新读取并确认.
+const recoverySteps = [[424, /等待恢复.*自动重试/], ["recovered", /已恢复.*重新确认/]] as const;
+
+test("WiFi 改名等待上次编辑恢复, 重新确认后保留已恢复的有线 LAN 权限", async t => {
+  const api = simulateWiFi();
+  const { dialog, name, rows, button, failures, writes } = await wifi(t, 375, api);
+  const edit = button("智能家居 编辑 WiFi");
+  for (const [status, message] of recoverySteps) {
+    await edit.tap();
+    assert.equal(await name.inputValue(), "智能家居");
+    await name.fill("书房");
+    failures.push(status);
+    if (status === "recovered") await api.setWiFiAccess((await api.loadWiFi())!.networks[1], false, true, false);
+    await button("保存").tap();
+    await dialog.getByRole("alert").getByText(message).waitFor();
+    assert.ok(await button("保存").isDisabled());
+    assert.ok(await button("删除 WiFi").isDisabled());
+    await button("重新加载").tap();
+  }
+  await rows.last().locator(".wifi-permissions .check").waitFor();
+  assert.equal(writes.length, 2);
+  await edit.tap();
+  await name.fill("书房");
+  await button("保存").tap();
+  await button("书房 编辑 WiFi").waitFor();
+  assert.ok((await api.loadWiFi())!.networks[1].lan);
+  assert.deepEqual(writes, Array(3).fill({ method: "PATCH", body: { ...single, update: { newSSID: "书房" } } }));
+});
+
+test("共享网卡遇到 WiFi 恢复时锁定保存, 重新加载关联热点后再提交信道", async t => {
+  const api = simulateWiFi();
+  const { page, dialog, button, failures, writes } = await wifi(t, 1280, api);
+  async function chooseChannel() {
+    await button("radio0 编辑网卡").tap();
+    await dialog.locator(".select__trigger").filter({ hasText: "自动" }).tap();
+    await page.getByRole("option", { name: "11", exact: true }).tap();
+  }
+  for (const [status, message] of recoverySteps) {
+    await chooseChannel();
+    failures.push(status);
+    if (status === "recovered") await api.editWiFi((await api.loadWiFi())!.networks[0], "新客厅");
+    await button("确认保存").tap();
+    await dialog.getByRole("alert").getByText(message).waitFor();
+    assert.equal(await button("确认保存").count(), 0);
+    await button("重新加载").tap();
+  }
+  await button("新客厅 编辑 WiFi").waitFor();
+  assert.equal(writes.length, 2);
+  await chooseChannel();
+  await dialog.locator(".radio-impact").getByText("新客厅").waitFor();
+  await button("确认保存").tap();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal((await api.loadWiFi())!.radios[0].settings?.channel, "11");
+  assert.equal(writes.length, 3);
+});
+
+test("添加 WiFi 时普通冲突可以继续编辑, 遇到恢复需要重新打开", async t => {
+  const { dialog, name, button, failures } = await wifi(t);
+  const save = button("保存并应用");
+  for (const [status, message] of recoverySteps) {
+    await button("添加 WiFi").tap();
+    await name.fill("访客");
+    await dialog.getByPlaceholder("8 到 63 个 ASCII 字符").fill("example-123");
+    if (status === 424) {
+      failures.push(409);
+      await save.tap();
+      await dialog.getByRole("alert").getByText(/同名网络/).waitFor();
+      assert.ok(await name.isEditable());
+      await name.fill("新访客");
+    }
+    failures.push(status);
+    await save.tap();
+    await dialog.getByRole("alert").getByText(message).waitFor();
+    assert.ok(await save.isDisabled());
+    await button("重新加载").tap();
+  }
 });
