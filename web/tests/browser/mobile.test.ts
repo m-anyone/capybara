@@ -70,6 +70,41 @@ test("设备, 无线网卡和测速图标对齐主文案, 名称换行时保持�
   await checkAlignment(page, ".speed-metrics > div", "dt", "dt svg", "dd strong", "dd span");
 });
 
+test("限速保存和取消待确认时关闭旧表单, 重新加载后按最新配置编辑", async t => {
+  const page = await phone(t, 320, 568);
+  await navigate(page, "连接设备");
+  await page.getByRole("button", { name: /Living-Room/ }).tap();
+  await button(page, "修改限速").tap();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("下载限速").fill("60");
+  let attempts = 0;
+  let cleared = false;
+  await page.route("**/api/session/device-limits", route => {
+    if (route.request().method() === "PUT") return route.fulfill({ status: ++attempts === 1 ? 424 : 409 });
+    if (attempts === 2) return route.fallback();
+    return route.fulfill({ json: { limits: [], active: cleared, offloading: false } });
+  });
+  await button(page, "保存").tap();
+  await dialog.getByText(/nftables/).waitFor();
+  await button(page, "保存").tap();
+  const panel = page.locator(".device-limits");
+  await panel.getByText(/自动重试/).waitFor();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await panel.locator(".limit-actions").count(), 0);
+  assert.equal(await panel.locator(".limit-values").count(), 0);
+  await button(page, "重新加载").tap();
+  await button(page, "取消限速").tap();
+  await panel.getByText(/自动重试/).waitFor();
+  assert.equal(await panel.locator(".limit-actions").count(), 0);
+  await button(page, "重新加载").tap();
+  await panel.getByText("限速状态待确认").waitFor();
+  assert.equal(await panel.locator(".limit-values").count(), 0);
+  cleared = true;
+  await button(page, "重新加载").tap();
+  await button(page, "设置限速").waitFor();
+  assert.equal(attempts, 3);
+});
+
 test("手机上开关与标签横向并排, 长标签保持单行", async t => {
   const page = await phone(t, 320, 844);
   async function checkSwitches(scope: string) {

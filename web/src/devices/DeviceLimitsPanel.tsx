@@ -2,7 +2,7 @@ import { Button, Chip, Spinner } from "@heroui/react";
 import { useState } from "react";
 import type { Device } from "../api/devices";
 import { formatMbps, loadLimits, saveLimit } from "../api/limits";
-import { message } from "../api/session";
+import { message, SessionError } from "../api/session";
 import { useSetting } from "../hooks/useSetting";
 import { LimitDialog } from "./LimitDialog";
 import type { SessionExpired } from "./useDeviceList";
@@ -14,7 +14,7 @@ function speed(value = 0) {
 
 export function DeviceLimitsPanel({ device, onChange }: { device: Device; onChange: SessionExpired }) {
   // 展开设备时单独读取限速配置, 流量统计服务的可用性由统计区域处理.
-  const { saved, apply, error, retry } = useSetting(loadLimits, onChange);
+  const { saved, apply, invalidate, error, retry } = useSetting(loadLimits, onChange);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
@@ -34,6 +34,11 @@ export function DeviceLimitsPanel({ device, onChange }: { device: Device; onChan
       apply(await saveLimit({ mac: device.mac, upload, download }));
       setEditing(false);
     } catch (cause) {
+      if (cause instanceof SessionError && cause.status === 409) {
+        setEditing(false);
+        invalidate(cause);
+        return;
+      }
       setFailure(message(cause));
     } finally {
       setBusy(false);
@@ -49,7 +54,12 @@ export function DeviceLimitsPanel({ device, onChange }: { device: Device; onChan
             <span className="text-danger">{error}</span>
             <Button size="sm" variant="secondary" onPress={retry}>重新加载</Button>
           </>
-        ) : !saved ? <Spinner size="sm" /> : (
+        ) : !saved ? <Spinner size="sm" /> : !limit && !saved.active ? (
+          <>
+            <span className="text-muted">限速状态待确认</span>
+            <Button size="sm" variant="secondary" onPress={retry}>重新加载</Button>
+          </>
+        ) : (
           <>
             {limit && !saved.active && <Chip size="sm" variant="soft" color="danger">未生效</Chip>}
             <dl className="limit-values">

@@ -58,5 +58,5 @@ export async function loadLimits(signal?: AbortSignal): Promise<DeviceLimits | n
 
 export async function saveLimit(limit: DeviceLimit): Promise<DeviceLimits | null> {
   // 一次只提交目标设备的规则. 双向均为 0 时由路由器清除该设备的限速.
-  return readLimits(await request(endpoint, "PUT", checkedLimit(limit)));
+  return readLimits(await request(endpoint, "PUT", checkedLimit(limit), AbortSignal.timeout(60_000)));
 }

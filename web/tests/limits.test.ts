@@ -41,9 +41,15 @@ test("同源读取支持取消, 返回规范化的 MAC, 规则生效状态和分
 
 test("写入仅提交单台设备的 MAC 和双向速率, 双向为 0 取消限速", async t => {
   const sent: DeviceLimit[] = [];
+  const signal = new AbortController().signal;
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    assert.equal(ms, 60_000);
+    return signal;
+  });
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     assert.equal(url, endpoint);
     assert.equal(init.method, "PUT");
+    assert.equal(init.signal, signal);
     assert.equal(init.mode, "same-origin");
     assert.equal(init.redirect, "error");
     const headers = new Headers(init.headers);
@@ -60,6 +66,16 @@ test("写入仅提交单台设备的 MAC 和双向速率, 双向为 0 取消限�
   const cleared = { mac, upload: 0, download: 0 };
   assert.deepEqual((await saveLimit(cleared))?.limits, []);
   assert.deepEqual(sent, [limit, oneWay, cleared]);
+});
+
+test("限速保存待确认时提示系统自动重试并保留日志请求编号", async t => {
+  const id = "1234567890abcdef";
+  const api = t.mock.method(globalThis, "fetch", async () =>
+    new Response("internal detail", { status: 409, headers: { "X-Request-ID": id } }));
+  await assert.rejects(saveLimit(limit), err => err instanceof SessionError && err.status === 409
+    && /待确认.*自动重试.*稍后刷新.*日志/.test(message(err))
+    && message(err).includes(id) && !message(err).includes("internal detail"));
+  assert.equal(api.mock.callCount(), 1);
 });
 
 test("校验单播 MAC 和整数范围, 拦截非法写入及格式错误或 MAC 重复的响应", async t => {
