@@ -12,6 +12,7 @@ const settings: WiFiRadioSettings = {
 
 test("无线网卡确认范围合并系统热点和双频 WiFi 的两个接口, 排除其他网卡", () => {
   const network: WiFiNetwork = {
+    revision: "a".repeat(32),
     id: "home", ssid: "客厅", radio: "radio1", encryption: "psk2", disabled: false,
     internet: true, canToggle: true, canChangeBands: true,
   };

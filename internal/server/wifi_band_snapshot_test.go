@@ -86,6 +86,8 @@ func TestWiFiBandSnapshotValidation(t *testing.T) {
 			}
 		}
 		check(strings.Replace(req.body, `,"expectedRadios":["radio0"]`, "", 1))
+		check(strings.Replace(req.body, `,"revision":"`+wifiVersion+`"`, "", 1))
+		check(strings.Replace(req.body, wifiVersion, "old", 1))
 		for _, invalid := range []string{
 			`null`, `1`, `{}`, `"radio0"`, `[]`, `[""]`, `[null]`, `["radio0",null]`, `["radio0",""]`,
 			`["radio1"]`, `["radio1","radio2"]`, `["radio0","radio0"]`, `["radio0","radio1","radio2"]`,

@@ -7,6 +7,23 @@ const input = {
   ssid: "测试", password: "abc12345", radio: "radio0", secondary: "radio1", encryption: "sae" as const, internet: false,
 };
 
+const version = (n: number) => n.toString(16).padStart(32, "0");
+
+test("同名热点改密后, 旧页面的凭据, 启停, 权限及删除操作均需重读", async () => {
+  const api = simulateWiFi();
+  const [home, other] = (await api.loadWiFi())!.networks;
+  const newer = (await api.updateWiFi(home, { password: input.password }))!;
+  assert.notEqual(newer.networks[0].revision, home.revision);
+  assert.equal(newer.networks[1].revision, other.revision);
+  assert.ok(!JSON.stringify(newer).includes(input.password));
+  await assert.rejects(api.editWiFi(home, home.ssid, "another-secret"), { status: 409 });
+  await assert.rejects(api.updateWiFi(home, { encryption: "sae" }), { status: 409 });
+  await assert.rejects(api.setWiFiEnabled(home, false), { status: 409 });
+  await assert.rejects(api.setWiFiAccess(home, false, false, false), { status: 409 });
+  await assert.rejects(api.deleteWiFi(home), { status: 409 });
+  assert.deepEqual(await api.loadWiFi(), newer);
+});
+
 test("模拟 MT6000 双频设备, 每个 WiFi 都有独立网段和连接设备数", async () => {
   const config = await simulateWiFi().loadWiFi();
   assert.deepEqual(config?.radios.map(row => [row.id, row.band]), [["radio0", "2g"], ["radio1", "5g"]]);
@@ -90,15 +107,15 @@ test("双频编辑保持网段和权限, 变更后重置连接数, 拒绝过期�
   await assert.rejects(api.editWiFi(home, iot.ssid, input.password), SessionError);
   await assert.rejects(api.editWiFi(home, input.ssid, "short"), SessionError);
   assert.deepEqual(await api.loadWiFi(), before);
-  const renamed = { ...home, ssid: input.ssid, connected: 0 };
+  const renamed = { ...home, revision: version(1), ssid: input.ssid, connected: 0 };
   const result = await api.editWiFi(home, input.ssid);
   assert.deepEqual(result?.networks, [renamed, iot]);
   assert.deepEqual(result?.radios.map(r => r.settings?.ssids), [[input.ssid, iot.ssid], [input.ssid]]);
   await assert.rejects(api.editWiFi(home, input.ssid, input.password), { status: 409 });
-  assert.deepEqual((await api.editWiFi(iot, iot.ssid, input.password))?.networks, [renamed, { ...iot, connected: 0 }]);
+  assert.deepEqual((await api.editWiFi(iot, iot.ssid, input.password))?.networks, [renamed, { ...iot, revision: version(1), connected: 0 }]);
   const disabled = (await api.setWiFiEnabled(renamed, false))!.networks[0];
   const edited = await api.editWiFi(disabled, home.ssid, input.password);
-  assert.deepEqual(edited?.networks[0], { ...disabled, ssid: home.ssid });
+  assert.deepEqual(edited?.networks[0], { ...disabled, revision: version(3), ssid: home.ssid });
   assert.deepEqual(await api.loadWiFi(), edited);
 });
 
@@ -111,14 +128,14 @@ test("开放网络设置密码后按频段启用 WPA2 或 WPA3, 其他认证保�
     const open = (await api.editWiFi(item, input.ssid))!.networks[0];
     assert.equal(open.encryption, "none");
     const secured = (await api.editWiFi(open, open.ssid, input.password))!.networks[0];
-    assert.deepEqual(secured, { ...open, encryption: band === "6g" ? "sae" : "psk2" });
+    assert.deepEqual(secured, { ...open, revision: version(2), encryption: band === "6g" ? "sae" : "psk2" });
   }
   custom.encryption = "wpa2";
   custom.canToggle = false;
   const api = simulateWiFi(config);
   await assert.rejects(api.editWiFi(custom, input.ssid, input.password), SessionError);
   assert.deepEqual(await api.loadWiFi(), config);
-  assert.deepEqual((await api.editWiFi(custom, input.ssid))?.networks[1], { ...custom, ssid: input.ssid, connected: 0 });
+  assert.deepEqual((await api.editWiFi(custom, input.ssid))?.networks[1], { ...custom, revision: version(1), ssid: input.ssid, connected: 0 });
 });
 
 test("单频与双频互换, 切换公网权限时保留网关和连接数, 拒绝过期标识", async () => {
@@ -131,9 +148,9 @@ test("单频与双频互换, 切换公网权限时保留网关和连接数, 拒�
   assert.equal(single.connected, 5);
   await assert.rejects(api.setWiFiAccess(home, false, true, true), { status: 409 });
   const local = (await api.setWiFiAccess(single, false, true, true))!.networks[0];
-  assert.deepEqual(local, { ...single, internet: false, lan: true, admin: true });
+  assert.deepEqual(local, { ...single, revision: version(2), internet: false, lan: true, admin: true });
   const paired = (await api.setWiFiBands(local, ["radio0", "radio1"]))!.networks[0];
-  assert.deepEqual(paired, { ...home, internet: false });
+  assert.deepEqual(paired, { ...home, revision: version(3), internet: false });
   assert.equal(home.internet, true);
 });
 
@@ -149,7 +166,9 @@ test("独立设置公网, 有线 LAN 互访和管理页访问权限, 变更仅�
     for (const lan of [false, true]) {
       for (const admin of [false, true]) {
         const result = await api.setWiFiAccess(current, internet, lan, admin);
-        assert.deepEqual(result?.networks, [...before!.networks, { ...current, internet, lan, admin }]);
+        const revision = result!.networks.at(-1)!.revision;
+        assert.notEqual(revision, current.revision);
+        assert.deepEqual(result?.networks, [...before!.networks, { ...current, revision, internet, lan, admin }]);
         current = result!.networks.at(-1)!;
       }
     }
@@ -166,9 +185,9 @@ test("旧共享网络在保存权限时迁移至独立网段, 自定义网络维
   custom.canToggle = false;
   const api = simulateWiFi(initial);
   const migrated = (await api.setWiFiAccess(shared, shared.internet, false, false))!.networks[0];
-  assert.deepEqual(migrated, { ...shared, lan: false, admin: false, gateway: "192.168.240.1" });
+  assert.deepEqual(migrated, { ...shared, revision: version(1), lan: false, admin: false, gateway: "192.168.240.1" });
   const next = (await api.setWiFiAccess(migrated, true, false, true))!.networks[0];
-  assert.deepEqual(next, { ...migrated, admin: true });
+  assert.deepEqual(next, { ...migrated, revision: version(2), admin: true });
   await assert.rejects(api.setWiFiAccess(shared, shared.internet, false, false), { status: 409 });
   await assert.rejects(api.setWiFiAccess(custom, true, true, true), SessionError);
   await assert.rejects(api.setWiFiBands(custom, ["radio1"]), SessionError);
@@ -223,16 +242,17 @@ test("双频整体停用保留网关和权限, 重新启用从零台开始, 其�
   const [home, iot] = before.networks;
   assert.deepEqual(await api.setWiFiEnabled(home, true), before);
   const off = {
-    ...home, disabled: true, connected: 0,
+    ...home, revision: version(1), disabled: true, connected: 0,
     runtime: [{ radio: "radio0", state: "disabled" }, { radio: "radio1", state: "disabled" }],
   };
   const disabled = await api.setWiFiEnabled(home, false);
   assert.deepEqual(disabled?.networks, [off, iot]);
   assert.deepEqual(disabled?.radios[0], before.radios[0]);
   assert.equal(disabled?.radios[1].settings?.currentChannel, undefined);
-  assert.deepEqual(await api.setWiFiEnabled(home, false), disabled);
+  await assert.rejects(api.setWiFiEnabled(home, false), { status: 409 });
+  assert.deepEqual(await api.setWiFiEnabled(off, false), disabled);
   assert.deepEqual(await api.loadWiFi(), disabled);
-  assert.deepEqual(await api.setWiFiEnabled(off, true), { ...before, networks: [{ ...home, connected: 0 }, iot] });
+  assert.deepEqual(await api.setWiFiEnabled(off, true), { ...before, networks: [{ ...home, revision: version(2), connected: 0 }, iot] });
   assert.equal(home.connected, 5);
 });
 
@@ -252,9 +272,9 @@ test("以停用状态创建, 调整频段和访问权限后仍停用, 仅在开�
   assert.deepEqual(changed.radios, before?.radios);
   assert.ok(changed.radios.every(r => r.disabled));
   assert.deepEqual(changed.radios.map(r => r.settings?.ssids), [[], [single.ssid]]);
-  assert.deepEqual(changed.networks, [{ ...single, internet: true, lan: true, admin: true }]);
-  const on = (await api.setWiFiEnabled(single, true))!;
-  assert.deepEqual(on.networks, [{ ...changed.networks[0], disabled: false, runtime: [{ radio: "radio1", state: "running" }] }]);
+  assert.deepEqual(changed.networks, [{ ...single, revision: version(2), internet: true, lan: true, admin: true }]);
+  const on = (await api.setWiFiEnabled(changed.networks[0], true))!;
+  assert.deepEqual(on.networks, [{ ...changed.networks[0], revision: version(3), disabled: false, runtime: [{ radio: "radio1", state: "running" }] }]);
   assert.deepEqual(on.radios.map(r => r.disabled), [true, false]);
 });
 
@@ -269,8 +289,8 @@ test("自定义热点可切换启用状态, 核对标识及布尔值", async () 
   await assert.rejects(api.setWiFiEnabled(custom, null as unknown as boolean), { status: 400 });
   assert.deepEqual(await api.loadWiFi(), config);
   const off = (await api.setWiFiEnabled(custom, false))!.networks[1];
-  assert.deepEqual(off, { ...custom, disabled: true, connected: 0, runtime: [{ radio: "radio0", state: "disabled" }] });
-  assert.deepEqual((await api.setWiFiEnabled(off, true))?.networks[1], { ...custom, connected: 0 });
+  assert.deepEqual(off, { ...custom, revision: version(1), disabled: true, connected: 0, runtime: [{ radio: "radio0", state: "disabled" }] });
+  assert.deepEqual((await api.setWiFiEnabled(off, true))?.networks[1], { ...custom, revision: version(2), connected: 0 });
 });
 
 test("5 GHz 状态独立变化, 2.4 GHz 保持正常, 恢复后仍保留用户编辑", async () => {

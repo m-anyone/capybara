@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"os/exec"
 	"time"
 )
@@ -69,9 +70,14 @@ func lockSystem(ctx context.Context) (func(), error) {
 
 // UCI 操作共用固定脚本, 通过标准输入传递用户数据, 限制执行时间和响应大小.
 func (c *Client) runUCIScript(ctx context.Context, script string, input any, out any) error {
+	return c.runUCIWithFiles(ctx, script, input, out)
+}
+
+func (c *Client) runUCIWithFiles(ctx context.Context, script string, input any, out any, files ...*os.File) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", script)
+	cmd.ExtraFiles = files
 	if input != nil {
 		data, err := json.Marshal(input)
 		if err != nil {

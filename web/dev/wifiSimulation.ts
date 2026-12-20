@@ -15,7 +15,7 @@ function nextGateway(config: WiFiConfig, action: "wifi" | "wifiEdit"): string {
   throw new SessionError(409, action);
 }
 
-const defaults = { disabled: false, canToggle: true, canChangeBands: true };
+const defaults = { revision: "0".repeat(32), disabled: false, canToggle: true, canChangeBands: true };
 
 function mt6000(): WiFiConfig {
   return {
@@ -43,7 +43,7 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
   function findNetwork(ref: WiFiRef, action: "wifiEdit" | "wifiDelete" = "wifiEdit") {
     const item = config.networks.find(n => n.id === ref.id && n.radio === ref.radio && n.ssid === ref.ssid);
     // 主网卡保留时另一端仍可增减或更换副网卡, 写入前核对整组.
-    if (!item || item.secondary !== ref.secondary) throw new SessionError(409, action);
+    if (!item || item.secondary !== ref.secondary || item.revision !== ref.revision) throw new SessionError(409, action);
     return item;
   }
   function findManaged(ref: WiFiRef, action: "wifiEdit" | "wifiDelete" = "wifiEdit") {
@@ -91,6 +91,10 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
     // 模拟终端重新关联, 仅保存公开字段.
     if (next.ssid !== item.ssid || fields.password || fields.encryption || next.disabled !== item.disabled) next.connected = 0;
     if (!next.disabled && (fields.radios || fields.enabled)) enableRadios(bandIDs(next), next.id);
+    // 模拟器按单个热点递增版本. 密码只更新版本号, 运行状态和连接数独立刷新.
+    if (fields.password || JSON.stringify(next) !== JSON.stringify(item)) {
+      next.revision = (BigInt("0x" + item.revision) + 1n).toString(16).padStart(32, "0").slice(-32);
+    }
     config.networks[config.networks.indexOf(item)] = next;
     return snapshot();
   }

@@ -11,7 +11,7 @@ const headers = { "X-Request-ID": id };
 
 test("同一错误保留业务文案和状态, 从对应响应附加请求编号", async t => {
   const mock = t.mock.method(globalThis, "fetch", async () => new Response("internal", { status: 409, headers }));
-  const ref = { id: "home", radio: "radio0", ssid: "家" };
+  const ref = { id: "home", radio: "radio0", ssid: "家", revision: "a".repeat(32) };
   await assert.rejects(editWiFi(ref, "新名称"), error => {
     assert.ok(error instanceof SessionError);
     assert.equal(error.status, 409);

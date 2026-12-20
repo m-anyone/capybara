@@ -19,7 +19,8 @@ import (
 const (
 	wifiPath    = "/api/session/wifi"
 	wifiAdd     = `{"radio":"radio0","ssid":" 书房 \ud83d\ude42 ","encryption":"sae-mixed","password":" example-123 ","internet":false}`
-	wifiTarget  = `{"id":"default_radio0","radio":"radio0","ssid":" 书房 🙂 ","expectedRadios":["radio0"]`
+	wifiVersion = "0123456789abcdef0123456789abcdef"
+	wifiTarget  = `{"id":"default_radio0","radio":"radio0","ssid":" 书房 🙂 ","revision":"` + wifiVersion + `","expectedRadios":["radio0"]`
 	wifiToggle  = wifiTarget + `,"internet":true}`
 	wifiBands   = wifiTarget + `,"radios":["radio0","radio1"]}`
 	wifiEdit    = wifiTarget + `,"newSSID":" 楼上 \ud83d\ude42 ","password":" example-456 "}`

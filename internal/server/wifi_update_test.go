@@ -26,7 +26,7 @@ func TestWiFiUpdate(t *testing.T) {
 	h := newHandler(t, r)
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 	r.reads = 0
-	ref := openwrt.WiFiRef{ID: "default_radio0", Radio: "radio0", SSID: " 书房 🙂 "}
+	ref := openwrt.WiFiRef{ID: "default_radio0", Radio: "radio0", SSID: " 书房 🙂 ", Revision: wifiVersion}
 	enabled, disabled := true, false
 	access := &openwrt.WiFiUpdateAccess{
 		Internet:       true,

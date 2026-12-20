@@ -34,13 +34,13 @@ async function wifi(t: TestContext, width = 375, api = simulateWiFi()) {
       return route.fulfill({ json: await api.setWiFiRadio(radio, body) });
     }
     // 以请求中的原始频段还原弹窗快照, 让模拟器与最新分组核对. 目标频段单独交给编辑操作.
-    const { id, radio, ssid, expectedRadios } = body;
+    const { id, revision, radio, ssid, expectedRadios } = body;
     if (!validRadios(expectedRadios) || !expectedRadios.includes(radio)) return route.fulfill({ status: 400 });
     const current = (await api.loadWiFi())!.networks.find(n => n.id === id);
     if (!current) return route.fulfill({ status: 409 });
     const network = {
       ...current, ...(body.expectedAccess ?? body.update?.access?.expectedAccess),
-      radio, ssid, secondary: expectedRadios.find((value: string) => value !== radio),
+      revision, radio, ssid, secondary: expectedRadios.find((value: string) => value !== radio),
     };
     try {
       const json = req.method() === "DELETE" ? await api.deleteWiFi(network)
@@ -61,9 +61,11 @@ async function wifi(t: TestContext, width = 375, api = simulateWiFi()) {
   return { page, rows, dialog, name, button, writes, failures };
 }
 
-const ref = { id: "home", radio: "radio0", ssid: "客厅", expectedRadios: ["radio0", "radio1"] };
-const single = { id: "iot", radio: "radio0", ssid: "智能家居", expectedRadios: ["radio0"] };
-const dual = { ...single, expectedRadios: ["radio0", "radio1"] };
+const revision = "0".repeat(32);
+const changed = "1".padStart(32, "0");
+const ref = { id: "home", revision, radio: "radio0", ssid: "客厅", expectedRadios: ["radio0", "radio1"] };
+const single = { id: "iot", revision, radio: "radio0", ssid: "智能家居", expectedRadios: ["radio0"] };
+const dual = { ...single, revision: changed, expectedRadios: ["radio0", "radio1"] };
 
 async function expandOnPhone(t: TestContext, api: ReturnType<typeof simulateWiFi>) {
   const mobile = await wifi(t, 375, api);
@@ -124,7 +126,7 @@ test("桌面编辑支持选择加密方式, 取消删除保留草稿, 确认删�
   assert.equal(writes.length, 1);
   await button("确认删除").tap();
   await dialog.waitFor({ state: "hidden" });
-  assert.deepEqual(writes.slice(1), [{ method: "DELETE", body: ref }]);
+  assert.deepEqual(writes.slice(1), [{ method: "DELETE", body: { ...ref, revision: changed } }]);
   assert.equal(await rows.count(), 1);
 });
 
@@ -156,6 +158,28 @@ test("手机扩为双频后, 电脑旧弹窗停用 WiFi 被拒绝, 重新确认�
   await dialog.waitFor({ state: "hidden" });
   assert.deepEqual(writes.slice(1), [{ method: "PATCH", body: { ...dual, update } }]);
   assert.equal(await bands.getByText("已停用", { exact: true }).count(), 2);
+});
+
+test("手机只改 WiFi 密码时, 电脑须重载同名同频热点才能继续编辑", async t => {
+  const api = simulateWiFi();
+  const desktop = await wifi(t, 1280, api);
+  const phone = await wifi(t, 390, api);
+  for (const view of [desktop, phone]) await view.button("客厅 编辑 WiFi").tap();
+  await desktop.name.fill("新客厅");
+  await phone.dialog.getByPlaceholder("留空保留原密码").fill("example-secret");
+  await phone.button("保存").tap();
+  await phone.dialog.waitFor({ state: "hidden" });
+  await desktop.button("保存").tap();
+  await desktop.dialog.getByRole("alert").getByText(/已取消.*重新确认/).waitFor();
+  assert.ok(await desktop.button("保存").isDisabled());
+  await desktop.dialog.getByText("取消", { exact: true }).tap();
+  await desktop.button("客厅 编辑 WiFi").tap();
+  assert.equal(await desktop.name.inputValue(), "客厅");
+  await desktop.name.fill("新客厅");
+  await desktop.button("保存").tap();
+  await desktop.button("新客厅 编辑 WiFi").waitFor();
+  assert.deepEqual(desktop.writes, [revision, changed].map(version =>
+    ({ method: "PATCH", body: { ...ref, revision: version, update: { newSSID: "新客厅" } } })));
 });
 
 test("手机将 WiFi 改为双频后, 电脑上的单频删除请求被拒绝, 刷新后可重新确认", async t => {
@@ -232,7 +256,8 @@ test("WiFi 改名等待上次编辑恢复, 重新确认后保留已恢复的有�
   await button("保存").tap();
   await button("书房 编辑 WiFi").waitFor();
   assert.ok((await api.loadWiFi())!.networks[1].lan);
-  assert.deepEqual(writes, Array(3).fill({ method: "PATCH", body: { ...single, update: { newSSID: "书房" } } }));
+  assert.deepEqual(writes, [revision, revision, changed].map(version =>
+    ({ method: "PATCH", body: { ...single, revision: version, update: { newSSID: "书房" } } })));
 });
 
 test("共享网卡遇到 WiFi 恢复时锁定保存, 重新加载关联热点后再提交信道", async t => {

@@ -4,6 +4,7 @@ import type { WiFiNetwork } from "../src/api/wifi.ts";
 import { connectionRisk } from "../src/wifi/actions.ts";
 
 const network: WiFiNetwork = {
+  revision: "a".repeat(32),
   id: "home", radio: "radio0", secondary: "radio1", ssid: "客厅", encryption: "psk2",
   disabled: false, gateway: "192.168.240.1", internet: true, admin: true, canToggle: true, canChangeBands: true,
 };

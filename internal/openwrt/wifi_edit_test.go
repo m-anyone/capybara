@@ -68,6 +68,9 @@ config wifi-iface 'other'
 		for _, radio := range want.Radios {
 			radio.Settings.Revision = radio.revision("")
 		}
+		if len(got.Networks) == len(want.Networks) && ValidRevision(got.Networks[1].Revision) {
+			want.Networks[1].Revision = got.Networks[1].Revision
+		}
 		if err != nil || !reflect.DeepEqual(want, got) || reloads != count {
 			t.Fatalf("unexpected networks after edit: %+v, reloads=%d err=%v", got, reloads, err)
 		}

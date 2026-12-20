@@ -23,6 +23,7 @@ export interface WiFiRadio {
 
 export interface WiFiRef {
   id: string;
+  revision: string;
   radio: string;
   secondary?: string;
   ssid: string;
@@ -95,7 +96,7 @@ async function readWiFi(response: Response, action: "wifi" | "wifiRadio" = "wifi
     }
     // 旧版接口缺省频段编辑能力. 连接数未知时保留空值, 与零台设备分开显示.
     const { id, radio, ssid, encryption, disabled, internet, canToggle, canChangeBands = false } = row;
-    const network: WiFiNetwork = { id, radio, ssid, encryption, disabled, internet, canToggle, canChangeBands };
+    const network: WiFiNetwork = { id, revision: row.revision, radio, ssid, encryption, disabled, internet, canToggle, canChangeBands };
     if (row.secondary !== undefined) network.secondary = row.secondary;
     if (row.connected !== undefined) network.connected = row.connected;
     if (row.runtime !== undefined) network.runtime = readRuntime(row.runtime, radio, row.secondary);
@@ -124,7 +125,7 @@ export async function addWiFi(input: WiFiInput): Promise<WiFiConfig | null> {
 // 以弹窗打开时的全部网卡核对操作范围, 与用户选择的目标频段分开提交.
 function reference(ref: WiFiRef) {
   if (!validRef(ref)) throw new SessionError(400, "wifi");
-  return { id: ref.id, radio: ref.radio, ssid: ref.ssid, expectedRadios: expectedRadios(ref) };
+  return { id: ref.id, revision: ref.revision, radio: ref.radio, ssid: ref.ssid, expectedRadios: expectedRadios(ref) };
 }
 
 function readChange(response: Response, action: "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" = "wifiEdit") {

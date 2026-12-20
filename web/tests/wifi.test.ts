@@ -8,7 +8,7 @@ import {
 } from "../src/api/wifi.ts";
 
 const path = "/api/session/wifi";
-const ref: WiFiRef = { id: "default_radio0", radio: "radio0", ssid: "Home" };
+const ref: WiFiRef = { id: "default_radio0", revision: "a".repeat(32), radio: "radio0", ssid: "Home" };
 const singleTarget = { ...ref, expectedRadios: ["radio0"] };
 const dualTarget = { ...ref, expectedRadios: ["radio0", "radio1"] };
 const network: WiFiNetwork = {
@@ -331,7 +331,7 @@ test("校验标识, SSID, 密码, 加密方式和访问权限, 本地拦截无�
     assert.ok(wiFiError(value, config));
     await assert.rejects(addWiFi(value), SessionError);
   }
-  for (const patch of [...names, { id: "wifi.0" }, { radio: "@wifi[0]" }, { id: "" }]) {
+  for (const patch of [...names, { id: "wifi.0" }, { radio: "@wifi[0]" }, { id: "" }, { revision: "" }, { revision: "stale" }]) {
     await assert.rejects(editWiFi({ ...ref, ...patch }, input.ssid), SessionError);
     await assert.rejects(deleteWiFi({ ...ref, ...patch }), SessionError);
     await assert.rejects(setWiFiAccess({ ...network, ...patch }, false, false, false), SessionError);
@@ -373,7 +373,7 @@ test("加载和写入响应都校验无线设备及网络结构", async t => {
   const api = t.mock.method(globalThis, "fetch");
   for (const data of [
     null, {}, { ...config, networks: null }, { ...config, radios: [{ ...config.radios[0], disabled: 0 }] },
-    ...[{ id: "bad.id" }, { radio: "" }, { ssid: "" }, { encryption: null }, { disabled: null },
+    ...[{ id: "bad.id" }, { revision: undefined }, { revision: "stale" }, { radio: "" }, { ssid: "" }, { encryption: null }, { disabled: null },
       { canToggle: undefined }, { internet: "false" }, { canChangeBands: 0 }, { secondary: "radio0" },
       { secondary: "radio.1" }, { connected: -1 }, { connected: "2" }, { connected: 1.5 }, { connected: 2 ** 53 },
       { lan: "false" }, { admin: "true" }, { gateway: null }, { gateway: "192.168.256.1" }, { gateway: "10.0.0.1/24" },

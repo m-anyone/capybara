@@ -126,7 +126,7 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 		var expected *wifiAccessSnapshot
 		fields := map[string]any{
 			"id": &ref.ID, "radio": &ref.Radio, "ssid": (*wifiText)(&ref.SSID),
-			"expectedRadios": &expectedRadios,
+			"expectedRadios": &expectedRadios, "revision": &ref.Revision,
 		}
 		switch r.Method {
 		case http.MethodPut:
@@ -140,7 +140,7 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 		if !readObject(w, r, 2048, fields) {
 			return false
 		}
-		if !openwrt.ValidWiFiBands(expectedRadios) || !slices.Contains(expectedRadios, ref.Radio) {
+		if !openwrt.ValidRevision(ref.Revision) || !openwrt.ValidWiFiBands(expectedRadios) || !slices.Contains(expectedRadios, ref.Radio) {
 			w.WriteHeader(http.StatusBadRequest)
 			return false
 		}

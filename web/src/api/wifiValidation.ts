@@ -1,4 +1,5 @@
 import type { WiFiAccess, WiFiConfig, WiFiInput, WiFiNetwork, WiFiRef, WiFiUpdate } from "./wifi.ts";
+import { isRevision } from "./revision.ts";
 
 const encoder = new TextEncoder();
 
@@ -29,7 +30,7 @@ export function expectedRadios({ radio, secondary }: WiFiRef): string[] {
 }
 
 export function validRef(ref: WiFiRef): boolean {
-  return validID(ref?.id) && validRadios(expectedRadios(ref)) && !ssidError(ref.ssid);
+  return validID(ref?.id) && isRevision(ref.revision) && validRadios(expectedRadios(ref)) && !ssidError(ref.ssid);
 }
 
 export function validRadios(radios: string[]): boolean {

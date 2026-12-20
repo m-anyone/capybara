@@ -8,6 +8,7 @@ const radios = [
   { id: "low", band: "2g", disabled: false },
 ];
 const network: WiFiNetwork = {
+  revision: "a".repeat(32),
   id: "home", ssid: "Home", radio: "high", secondary: "low", encryption: "psk2",
   disabled: false, internet: true, canToggle: true, canChangeBands: true,
 };

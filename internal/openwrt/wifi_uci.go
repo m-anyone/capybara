@@ -59,7 +59,7 @@ type wifiResult struct {
 
 func (c *Client) WiFi(ctx context.Context) (WiFiConfig, error) {
 	var cfg wifiSnapshot
-	if err := c.runUCIScript(ctx, wifiReadCode, nil, &cfg); err != nil {
+	if err := c.runWiFiScript(ctx, wifiReadCode, nil, &cfg); err != nil {
 		return WiFiConfig{}, err
 	}
 	if cfg.Radios == nil || cfg.Networks == nil {
@@ -80,11 +80,11 @@ func (c *Client) writeWiFi(ctx context.Context, change wifiChange) (wifiResult, 
 		wifiResult
 		Recover []string `json:"recover"`
 	}
-	script := wifiWriteCode
+	run, script := c.runWiFiScript, wifiWriteCode
 	if change.Radio != nil {
-		script = wifiRadioWriteCode
+		run, script = c.runUCIScript, wifiRadioWriteCode
 	}
-	if err := c.runUCIScript(ctx, script, change, &reply); err != nil {
+	if err := run(ctx, script, change, &reply); err != nil {
 		return wifiResult{}, err
 	}
 	if len(reply.Recover) > 0 {

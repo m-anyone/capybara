@@ -39,6 +39,7 @@ type WiFiBandRuntime struct {
 
 type WiFiNetwork struct {
 	ID             string            `json:"id"`
+	Revision       string            `json:"revision"`
 	Radio          string            `json:"radio"`
 	Secondary      string            `json:"secondary,omitempty"`
 	SSID           string            `json:"ssid"`
@@ -75,6 +76,7 @@ type WiFiAccessSnapshot struct {
 // WiFiRef 只标识打开弹窗时的热点. 单频时 Secondary 为空, 目标频段由 WiFiUpdate.Radios 指定.
 type WiFiRef struct {
 	ID        string `json:"id"`
+	Revision  string `json:"revision,omitempty"`
 	Radio     string `json:"radio"`
 	SSID      string `json:"ssid"`
 	Secondary string `json:"secondary,omitempty"`

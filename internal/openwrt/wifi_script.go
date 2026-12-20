@@ -106,7 +106,8 @@ for (let s in interfaces) {
 }
 `
 
-const wifiReadCode = wifiCursor + wifiClientsCode + wifiRadioDetailsCode + `
+const wifiReadCode = wifiCursor + wifiRevisionCode + wifiClientsCode + wifiRadioDetailsCode + `
+for (let entry in networks) entry.revision = apRevision(entry);
 let wireless = wirelessData();
 let config = {radios, networks, details:radioDetails(null, wireless)};
 addRuntime(config, wireless);
@@ -122,7 +123,7 @@ function set(id, key, value) {
 }
 `
 
-const wifiWriteCode = wifiWritePrelude + wifiEditSnapshotCode + wifiWriteGuardCode + `
+const wifiWriteCode = wifiWritePrelude + wifiEditSnapshotCode + wifiWriteGuardCode + wifiRevisionCode + `
 let preview = null;
 function reportPlan() {
     preview.planned = editSnapshot(preview.current);
@@ -164,6 +165,9 @@ if (req.add) {
 // 预检先于网段和防火墙变更. 二次提交时由 expect 核对同一份无线文件.
 if (!req.expect)
     guardWiFi(req.guarded, ap, req.delete || off ? [] : filter(wanted, dev => devices[dev]?.disabled));
+// 先处理待恢复任务, 再核对弹窗中的热点版本. 后续阶段由 expect 及目标权限校验保护.
+if (!req.expect && item.revision && apRevision(filter(networks, n => n.id === item.id)[0]) !== item.revision)
+    done("conflict");
 let owner = ap ? policy(network(ap)) : null;
 let current = owner ? network(ap) : "", target = req.target;
 if ((req.toggle || req.bands) && current && referenced(cfg, current, group)) done("conflict");
