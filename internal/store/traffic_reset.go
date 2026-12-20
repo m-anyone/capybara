@@ -19,7 +19,6 @@ CREATE TABLE traffic_resets (
   download BLOB NOT NULL CHECK (length(download) = 8),
   pending INTEGER NOT NULL CHECK (pending IN (0, 1))
 ) STRICT, WITHOUT ROWID;
-PRAGMA user_version = 7;
 `
 
 type TrafficReset struct {

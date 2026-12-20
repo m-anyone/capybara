@@ -2,7 +2,6 @@ package store
 
 import (
 	"bytes"
-	"database/sql"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -26,24 +25,14 @@ func checkConfigImport(t *testing.T, db *Store, want *ConfigImport) {
 	}
 }
 
-func TestConfigImportMigrationAndRetry(t *testing.T) {
-	legacy := RebootPlan{true, "01:25", []int{3, 7}}
-	path := version4Database(t, legacy)
-	t.Run("version8", func(t *testing.T) {
-		raw, err := sql.Open("sqlite", path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer raw.Close()
-		if _, err := raw.Exec(migrateCronSchema + portSchema + trafficResetSchema + trafficArchiveSchema); err != nil {
-			t.Fatal(err)
-		}
-		checkMigrationVersion(t, raw, 8)
-	})
+func TestConfigImportRestartAndRetry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data", "test.db")
 	record := &ConfigImport{Before: []byte(`{"name":"old"}`), Target: []byte(`{"name":"new"}`)}
 	t.Run("begin", func(t *testing.T) {
 		db := openStore(t, path)
-		checkMigrationVersion(t, db.db, 9)
+		if err := db.SetDeviceNote(t.Context(), "02:11:22:33:44:55", "", "家用"); err != nil {
+			t.Fatal(err)
+		}
 		checkConfigImport(t, db, nil)
 		if err := db.BeginConfigImport(t.Context(), record.Before, record.Target); err != nil {
 			t.Fatal(err)
@@ -72,7 +61,7 @@ func TestConfigImportMigrationAndRetry(t *testing.T) {
 	if other.BeginConfigImport(ctx, record.Target, record.Before) == nil || other.ImportConfig(ctx, cfg) == nil {
 		t.Fatal("concurrent import accepted")
 	}
-	// 在清理旧计划和恢复记录后触发写入错误, 验证二者和应用设置一起回滚.
+	// 模拟写入备注失败, 确认恢复记录和应用设置一起回滚.
 	if _, err := db.db.Exec(`CREATE TRIGGER reject_note BEFORE INSERT ON device_notes
 		BEGIN SELECT RAISE(ABORT,'reject'); END`); err != nil {
 		t.Fatal(err)
@@ -84,9 +73,6 @@ func TestConfigImportMigrationAndRetry(t *testing.T) {
 	if got := snapshot(t, db); !reflect.DeepEqual(got, before) {
 		t.Fatalf("partial import: %+v", got)
 	}
-	if got, err := db.LegacyRebootPlan(ctx); err != nil || !reflect.DeepEqual(got, &legacy) {
-		t.Fatalf("legacy plan after failure: %+v, %v", got, err)
-	}
 	if _, err := db.db.Exec("DROP TRIGGER reject_note"); err != nil {
 		t.Fatal(err)
 	}
@@ -96,9 +82,6 @@ func TestConfigImportMigrationAndRetry(t *testing.T) {
 	checkConfigImport(t, db, nil)
 	if got := snapshot(t, db); !reflect.DeepEqual(got, cfg) {
 		t.Fatalf("config after retry: %+v", got)
-	}
-	if got, err := db.LegacyRebootPlan(ctx); err != nil || got != nil {
-		t.Fatalf("legacy plan after retry: %+v, %v", got, err)
 	}
 }
 

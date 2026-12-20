@@ -8,6 +8,9 @@ import (
 	"time"
 )
 
+// 独立的版本号让程序在启动检查时识别结构不匹配的数据库.
+const schemaVersion = 9
+
 // Migration 将所有表结构变更保留在同一个写事务中. 在线更新时, 候选程序
 // 可先检查监听和管理访问, 等程序文件切换并同步到磁盘后再提交数据库.
 type Migration struct {
@@ -39,24 +42,31 @@ func migrate(tx *sql.Tx) error {
 	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	// 每项迁移从对应的 user_version 向前升级一级, 新建数据库也走同一路径.
-	migrations := []string{
-		schema, rebootSchema, powerSchema, deviceNotesSchema, migrateCronSchema,
-		portSchema, trafficResetSchema, trafficArchiveSchema, configImportSchema,
-	}
-	if version < 0 || version > len(migrations) {
-		return fmt.Errorf("unsupported schema version %d", version)
-	}
-	for _, migration := range migrations[version:] {
-		if _, err := tx.Exec(migration); err != nil {
+	// 只初始化空库. 遇到其他版本时保留原文件, 由调用方终止启动或更新.
+	switch version {
+	case 0:
+		var populated bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*')").Scan(&populated); err != nil {
 			return err
 		}
+		if populated {
+			return errors.New("nonempty SQLite database has no schema version")
+		}
+		if _, err := tx.Exec(schema); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
+			return err
+		}
+	case schemaVersion:
+	default:
+		return fmt.Errorf("unsupported schema version %d, expected %d", version, schemaVersion)
 	}
 	_, err := settings(context.Background(), tx)
 	return err
 }
 
-// Port 从当前迁移事务读取端口, 包括本次新建的列和默认值.
+// Port 从启动事务读取端口, 包括新建数据库的默认值.
 func (m *Migration) Port() (int, error) {
 	return readPort(context.Background(), m.tx)
 }

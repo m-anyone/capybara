@@ -7,11 +7,6 @@ import (
 
 const DefaultPort = 8080
 
-const portSchema = `
-ALTER TABLE settings ADD COLUMN port INTEGER NOT NULL DEFAULT 8080 CHECK (port BETWEEN 1 AND 65535);
-PRAGMA user_version = 6;
-`
-
 var errPort = errors.New("port must be a browser-accessible HTTP port between 1 and 65535")
 
 // 过滤浏览器会直接阻止的 HTTP 端口, 避免保存后失去管理入口.

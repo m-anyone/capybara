@@ -3,8 +3,9 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
+	"path/filepath"
 	"testing"
-	"time"
 )
 
 func checkMigrationVersion(t *testing.T, q queryer, want int) {
@@ -15,97 +16,93 @@ func checkMigrationVersion(t *testing.T, q queryer, want int) {
 	}
 }
 
-func TestMigrationAbortAndRetry(t *testing.T) {
-	path := version4Database(t, DefaultRebootPlan())
-	raw, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
-	if _, err := raw.Exec(migrateCronSchema + portSchema); err != nil {
-		t.Fatal(err)
-	}
-	old := &Store{db: raw, now: time.Now}
-	if err := old.SetPort(t.Context(), 9100); err != nil {
-		t.Fatal(err)
-	}
-	key := [32]byte{7}
-	id, _, err := old.Create(t.Context(), "", key)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// 模拟候选服务在核验管理端口后退出. 下次启动时, 原版本可以继续读写.
+func TestInitializationAbortAndRetry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data", "test.db")
 	m, err := Prepare(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	checkMigrationVersion(t, m.tx, 9)
-	if port, err := m.Port(); err != nil || port != 9100 {
+	checkMigrationVersion(t, m.tx, schemaVersion)
+	if port, err := m.Port(); err != nil || port != DefaultPort {
 		t.Fatalf("port during trial: %d, %v", port, err)
 	}
+	// 监听或防火墙检查失败时, 关闭事务应同时撤销表、索引和版本号.
 	if err := m.Close(); err != nil {
 		t.Fatal(err)
 	}
-	checkMigrationVersion(t, raw, 6)
-	var count int
-	if err := raw.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name='traffic_resets'").Scan(&count); err != nil || count != 0 {
-		t.Fatalf("traffic_resets after aborted migration: %d, %v", count, err)
-	}
-	checkSession(t, old, id, key, true)
-	if err := old.SetPort(t.Context(), 9080); err != nil {
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	// 第二次完成切换. 延迟关闭迁移对象后, 新版服务继续使用同一连接和最新配置.
+	defer raw.Close()
+	checkMigrationVersion(t, raw, 0)
+	var count int
+	if err := raw.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("objects after cancellation: %d, %v", count, err)
+	}
+	db := openStore(t, path)
+	checkMigrationVersion(t, db.db, schemaVersion)
+	if err := db.SetPort(t.Context(), 9100); err != nil {
+		t.Fatal(err)
+	}
+	// 再次准备时只读取已提交的设置. 中断的事务保持原值.
 	next, err := Prepare(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer next.Close()
-	db, err := next.Commit()
-	if err != nil {
+	if port, err := next.Port(); err != nil || port != 9100 {
+		t.Fatalf("prepared port: %d, %v", port, err)
+	}
+	if _, err := next.tx.Exec("UPDATE settings SET port=9000"); err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
 	if err := next.Close(); err != nil {
 		t.Fatal(err)
 	}
-	checkMigrationVersion(t, raw, 9)
-	checkSession(t, db, id, key, true)
-	if cfg := snapshot(t, db); cfg.Port != 9080 || len(cfg.DeviceNotes) != 1 || cfg.DeviceNotes[0].Note != "家用" {
-		t.Fatalf("settings after retry: %+v", cfg)
+	if port, err := db.Port(t.Context()); err != nil || port != 9100 {
+		t.Fatalf("original port: %d, %v", port, err)
 	}
 }
 
-func TestMigrationSettingsCheck(t *testing.T) {
-	path := version4Database(t, DefaultRebootPlan())
-	m, err := Prepare(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
-	// v4 的端口列在本次迁移中新增, 启动检查从事务内读取默认值.
-	if port, err := m.Port(); err != nil || port != DefaultPort {
-		t.Fatalf("new port column: %d, %v", port, err)
-	}
-	if err := m.Close(); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := sql.Open("sqlite", path)
+func TestRejectIncompatibleSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data", "test.db")
+	raw, err := connect(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer raw.Close()
-	if _, err := raw.Exec("DELETE FROM settings"); err != nil {
+	if _, err := raw.Exec("CREATE TABLE original AS SELECT 42 AS value"); err != nil {
 		t.Fatal(err)
 	}
-	if db, err := Open(path); !errors.Is(err, sql.ErrNoRows) {
-		if db != nil {
+	for _, version := range []int{0, 8, schemaVersion + 1} {
+		if _, err := raw.Exec(fmt.Sprintf("PRAGMA user_version=%d", version)); err != nil {
+			t.Fatal(err)
+		}
+		if db, err := Open(path); err == nil {
 			db.Close()
+			t.Fatalf("accepted mismatched schema %d", version)
+		}
+		checkMigrationVersion(t, raw, version)
+	}
+	var value int
+	if err := raw.QueryRow("SELECT value FROM original").Scan(&value); err != nil || value != 42 {
+		t.Fatalf("existing data: %d, %v", value, err)
+	}
+}
+
+func TestMigrationSettingsCheck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data", "test.db")
+	db := openStore(t, path)
+	if _, err := db.db.Exec("DELETE FROM settings"); err != nil {
+		t.Fatal(err)
+	}
+	if other, err := Open(path); !errors.Is(err, sql.ErrNoRows) {
+		if other != nil {
+			other.Close()
 		}
 		t.Fatalf("missing settings: %v", err)
 	}
-	checkMigrationVersion(t, raw, 4)
+	checkMigrationVersion(t, db.db, schemaVersion)
 }

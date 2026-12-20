@@ -19,7 +19,6 @@ CREATE TABLE traffic_archive_days (
   day TEXT PRIMARY KEY CHECK (length(day) = 10),
   fingerprint TEXT NOT NULL CHECK (length(fingerprint) > 0)
 ) STRICT, WITHOUT ROWID;
-PRAGMA user_version = 8;
 `
 
 type TrafficCounts struct {

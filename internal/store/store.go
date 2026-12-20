@@ -86,14 +86,14 @@ const schema = `
 CREATE TABLE settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   session_ttl_seconds INTEGER NOT NULL CHECK (session_ttl_seconds BETWEEN 60 AND 259200),
-  max_sessions INTEGER NOT NULL CHECK (max_sessions BETWEEN 1 AND 1024)
+  max_sessions INTEGER NOT NULL CHECK (max_sessions BETWEEN 1 AND 1024),
+  port INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535)
 ) STRICT;
-INSERT INTO settings VALUES(1,259200,64);
+INSERT INTO settings VALUES(1,259200,64,8080);
 CREATE TABLE sessions (
   id_hash BLOB PRIMARY KEY CHECK(length(id_hash) = 32),
   account_tag BLOB NOT NULL CHECK(length(account_tag) = 32),
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL CHECK (expires_at > created_at)
 ) STRICT, WITHOUT ROWID;
-PRAGMA user_version = 1;
-`
+` + powerSchema + deviceNotesSchema + trafficResetSchema + trafficArchiveSchema + configImportSchema

@@ -89,9 +89,7 @@ func TestConfigMigration(t *testing.T) {
 	if history, err := target.PowerHistory(ctx, ""); err != nil || len(history) != 1 || !history[0].Started.Equal(now.Add(-2*time.Hour)) {
 		t.Fatalf("history: %+v, %v", history, err)
 	}
-	if got, err := target.LegacyRebootPlan(ctx); err != nil || got != nil {
-		t.Fatalf("unexpected pending plan: %+v, %v", got, err)
-	}
+
 }
 
 func TestConfigValidation(t *testing.T) {
@@ -132,8 +130,7 @@ func TestConfigValidation(t *testing.T) {
 
 func TestConfigImportRollback(t *testing.T) {
 	ctx := t.Context()
-	pending := RebootPlan{true, "01:25", []int{3, 7}}
-	db := openStore(t, version4Database(t, pending))
+	db := openStore(t, filepath.Join(t.TempDir(), "data", "test.db"))
 	if err := db.SetDeviceNote(ctx, "02:11:22:33:44:01", "", "原值"); err != nil {
 		t.Fatal(err)
 	}
@@ -155,15 +152,9 @@ func TestConfigImportRollback(t *testing.T) {
 	if got := snapshot(t, db); !reflect.DeepEqual(got, before) {
 		t.Fatalf("partial migration: %+v", got)
 	}
-	if got, err := db.LegacyRebootPlan(ctx); err != nil || !reflect.DeepEqual(got, &pending) {
-		t.Fatalf("pending plan changed on failed import: %+v, %v", got, err)
-	}
 	cfg.DeviceNotes = []DeviceNote{}
 	if err := db.ImportConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
-	}
-	if got, err := db.LegacyRebootPlan(ctx); err != nil || got != nil {
-		t.Fatalf("pending plan after successful import: %+v, %v", got, err)
 	}
 	cfg.RebootPlan = DefaultRebootPlan()
 	if got := snapshot(t, db); !reflect.DeepEqual(got, cfg) {

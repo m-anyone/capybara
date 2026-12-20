@@ -24,7 +24,6 @@ CREATE TABLE config_import_step (
   pending INTEGER NOT NULL CHECK(pending BETWEEN 0 AND 15),
   pending_digest BLOB NOT NULL CHECK(length(pending_digest) = 32)
 ) STRICT;
-PRAGMA user_version = 9;
 `
 
 // ConfigImport 只在跨系统导入期间保存. Pending 的第 0 到 3 位分别标记待撤回的

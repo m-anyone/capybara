@@ -17,7 +17,6 @@ CREATE TRIGGER limit_power_cycles AFTER INSERT ON power_cycles
 BEGIN
   DELETE FROM power_cycles WHERE id NOT IN (SELECT id FROM power_cycles ORDER BY id DESC LIMIT 9);
 END;
-PRAGMA user_version = 3;
 `
 
 type PowerCycle struct {

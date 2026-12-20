@@ -118,10 +118,6 @@ func writeConfig(ctx context.Context, tx *sql.Tx, cfg Config) error {
 	if _, err := tx.ExecContext(ctx, updateSettings, cfg.SessionTTLSeconds, cfg.MaxSessions, cfg.Port); err != nil {
 		return err
 	}
-	// 导入接口先应用系统配置. 清理旧计划与导入应用设置共用事务, 失败时一起回滚.
-	if _, err := tx.ExecContext(ctx, clearLegacyRebootPlan); err != nil {
-		return err
-	}
 	// 以文件中的备注列表为准, 整个替换与其余设置一起提交或回滚.
 	if _, err := tx.ExecContext(ctx, "DELETE FROM device_notes"); err != nil {
 		return err

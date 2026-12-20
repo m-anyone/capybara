@@ -11,7 +11,6 @@ CREATE TABLE device_notes (
   mac TEXT PRIMARY KEY CHECK (length(mac) = 17 AND mac = lower(mac)),
   note TEXT NOT NULL CHECK (length(note) BETWEEN 1 AND 64)
 ) STRICT, WITHOUT ROWID;
-PRAGMA user_version = 4;
 `
 
 // DeviceNoteConflict 保留冲突时的备注, 供原设备已离线的页面核对.
