@@ -136,7 +136,8 @@ func seedUpgrade(t *testing.T, path, snapshot string) int {
 	if _, _, err := db.Create(t.Context(), "", [32]byte{1}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SetDeviceNote(t.Context(), "02:00:00:00:00:01", "", "手机"); err != nil {
+	started := time.Unix(1700000000, 0).UTC()
+	if err := db.RecordShutdown(t.Context(), "previous", started, started.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -169,14 +170,15 @@ func checkUpgrade(t *testing.T, path string, want int) {
 	}
 	defer db.Close()
 	var version, port, sessions int
-	var note, integrity string
+	var bootID, integrity string
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != want {
 		t.Fatalf("database version %d, want %d: %v", version, want, err)
 	}
 	if err := db.QueryRow("PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
 		t.Fatalf("integrity %q: %v", integrity, err)
 	}
-	if err := db.QueryRow("SELECT port,(SELECT count(*) FROM sessions),(SELECT note FROM device_notes) FROM settings").Scan(&port, &sessions, &note); err != nil || port != 9030 || sessions != 1 || note != "手机" {
-		t.Fatalf("lost data: %d %d %s %v", port, sessions, note, err)
+	err = db.QueryRow(`SELECT port,(SELECT count(*) FROM sessions),(SELECT boot_id FROM power_cycles) FROM settings`).Scan(&port, &sessions, &bootID)
+	if err != nil || port != 9030 || sessions != 1 || bootID != "previous" {
+		t.Fatalf("lost data: %d %d %s %v", port, sessions, bootID, err)
 	}
 }

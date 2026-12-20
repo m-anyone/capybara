@@ -18,7 +18,7 @@ func checkMigrationVersion(t *testing.T, q queryer, want int) {
 
 func TestNewDatabaseTables(t *testing.T) {
 	db := openStore(t, filepath.Join(t.TempDir(), "data", "test.db"))
-	const want = "device_notes,power_cycles,sessions,settings,traffic_archive_days,traffic_resets,traffic_totals"
+	const want = "power_cycles,sessions,settings,traffic_archive_days,traffic_resets,traffic_totals"
 	var tables string
 	if err := db.db.QueryRowContext(t.Context(), `SELECT group_concat(name ORDER BY name)
 		FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'`).Scan(&tables); err != nil {
@@ -26,6 +26,32 @@ func TestNewDatabaseTables(t *testing.T) {
 	}
 	if tables != want {
 		t.Fatalf("application tables: %s, want %s", tables, want)
+	}
+}
+
+func TestReopenVersion10(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data", "test.db")
+	raw, err := connect(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	// 版本 10 的额外数据随原库保留, 供回滚后继续使用.
+	if _, err := raw.Exec(schema + `
+		CREATE TABLE device_notes (mac TEXT PRIMARY KEY, note TEXT NOT NULL) STRICT, WITHOUT ROWID;
+		INSERT INTO device_notes VALUES('02:11:22:33:44:55','书房');
+		UPDATE settings SET port=9100;
+		PRAGMA user_version=10;`); err != nil {
+		t.Fatal(err)
+	}
+	db := openStore(t, path)
+	if port, err := db.Port(t.Context()); err != nil || port != 9100 {
+		t.Fatalf("existing port: %d, %v", port, err)
+	}
+	checkMigrationVersion(t, db.db, 10)
+	var note string
+	if err := raw.QueryRow("SELECT note FROM device_notes WHERE mac='02:11:22:33:44:55'").Scan(&note); err != nil || note != "书房" {
+		t.Fatalf("legacy data: %q, %v", note, err)
 	}
 }
 
