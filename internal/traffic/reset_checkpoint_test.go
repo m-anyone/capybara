@@ -75,6 +75,8 @@ func TestResetCheckpointPowerLoss(t *testing.T) {
 			}
 			s.rows[""][macA] = openwrt.Traffic{Download: s.disk.Download + 50*mb}
 			check(50*mb, 50*mb)
+			// 等待重置当期的后台空间检查完成, 再更换模拟目录.
+			waitScan(t, boot)
 			// 换日后当天归零, 其余四档都应保留这 50 MB.
 			s.now = s.now.AddDate(0, 0, 1)
 			s.days = []string{"2024-03-01"}

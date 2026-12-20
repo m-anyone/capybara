@@ -160,7 +160,8 @@ func TestTrafficDays(t *testing.T) {
 	dir := t.TempDir()
 	get := func(path string) ([]string, error) {
 		c := runtimeClient(t, matchingNLBW(path, testInterval))
-		return c.TrafficDays(t.Context())
+		files, err := c.TrafficFiles(t.Context())
+		return files.Days, err
 	}
 	for _, path := range []string{"/", "relative", "/etc/../tmp", "/etc\n/nlbwmon"} {
 		if _, err := get(path); err != errResponse {
@@ -196,7 +197,7 @@ func TestTrafficErrors(t *testing.T) {
 	if _, err := c.TrafficDaily(t.Context()); err != errUnavailable {
 		t.Fatal(err)
 	}
-	if _, err := c.TrafficDays(t.Context()); err != errUnavailable {
+	if _, err := c.TrafficFiles(t.Context()); err != errUnavailable {
 		t.Fatal(err)
 	}
 	if _, err := c.TrafficDay(t.Context(), ""); err != errUnavailable {

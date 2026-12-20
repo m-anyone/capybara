@@ -131,10 +131,10 @@ type waitingSource struct {
 	started chan struct{}
 }
 
-func (s waitingSource) TrafficDays(ctx context.Context) ([]string, error) {
+func (s waitingSource) TrafficFiles(ctx context.Context) (openwrt.TrafficFiles, error) {
 	close(s.started)
 	<-ctx.Done()
-	return nil, ctx.Err()
+	return openwrt.TrafficFiles{}, ctx.Err()
 }
 
 func TestCancelArchiveJob(t *testing.T) {

@@ -41,11 +41,16 @@ func (h *History) includeHistory(ctx context.Context, src Source, r *Report, max
 		if len(a.queue) == 0 && len(a.failed) > 0 {
 			a.queue, a.failed, a.retrying = a.failed, nil, true
 		}
-		job, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
-		h.done, h.cancel = make(chan struct{}), cancel
-		go h.scan(job, src, a, r.Start)
+		h.startScanLocked(ctx, src, a, r.Start)
 	}
+	r.Storage = h.storage.warning
 	a.fill(r, maxAge)
+}
+
+func (h *History) startScanLocked(ctx context.Context, src Source, a *archives, start time.Time) {
+	job, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	h.done, h.cancel = make(chan struct{}), cancel
+	go h.scan(job, src, a, start)
 }
 
 func (h *History) scan(ctx context.Context, src Source, a *archives, start time.Time) {
@@ -56,16 +61,24 @@ func (h *History) scan(ctx context.Context, src Source, a *archives, start time.
 		close(h.done)
 		h.cancel, h.done = nil, nil
 	}()
-	if !a.listed {
-		days, err := src.TrafficDays(ctx)
+	if a == nil || !a.listed {
+		files, err := src.TrafficFiles(ctx)
 		if h.discardMismatchedCache(err) {
+			return
+		}
+		queue := orderedDays(start, files.Days)
+		h.mu.Lock()
+		if ctx.Err() == nil && !h.closed {
+			h.storage.update(ctx, files, queue, err)
+		}
+		h.mu.Unlock()
+		if a == nil {
 			return
 		}
 		var resets map[string]store.TrafficReset
 		if err == nil && h.Resets != nil {
 			resets, err = h.Resets.TrafficResets(ctx)
 		}
-		queue := orderedDays(start, days)
 		// 先列文件, 再在同一个 SQLite 快照中读取累计值和完成日期. 已提交但
 		// 上次未及清理的文件只使用 SQLite 结果, 防止断电后的重复统计.
 		var saved store.TrafficArchive

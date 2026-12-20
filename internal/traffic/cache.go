@@ -33,6 +33,7 @@ func (h *History) clearLocked() {
 	}
 	h.current = nil
 	h.cache = nil
+	h.storage.next = time.Time{}
 	if h.cancel != nil {
 		h.cancel()
 	}
@@ -42,6 +43,7 @@ func (h *History) Invalidate() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.clearLocked()
+	h.storage = storageMonitor{}
 }
 
 // 关闭服务或在线更新时回收最后一个后台查询, 防止旧进程继续访问 nlbwmon.

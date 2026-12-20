@@ -28,8 +28,8 @@ func (r *fakeRouter) CommitTraffic(context.Context, string, string, openwrt.Traf
 func (r *fakeRouter) TrafficDaily(context.Context) (bool, error) {
 	return r.zone != "monthly", r.failure
 }
-func (r *fakeRouter) TrafficDays(context.Context) ([]string, error) {
-	return []string{"2026-12-18", "2026-12-16"}, nil
+func (r *fakeRouter) TrafficFiles(context.Context) (openwrt.TrafficFiles, error) {
+	return openwrt.TrafficFiles{Days: []string{"2026-12-18", "2026-12-16"}}, nil
 }
 func (r *fakeRouter) TrafficDay(_ context.Context, day string) (map[string]openwrt.Traffic, error) {
 	count := uint64(100)
@@ -108,8 +108,8 @@ type blockedTrafficRouter struct {
 	current uint64
 }
 
-func (r *blockedTrafficRouter) TrafficDays(context.Context) ([]string, error) {
-	return []string{"2026-12-17", "2026-12-14", "2026-11-08"}, nil
+func (r *blockedTrafficRouter) TrafficFiles(context.Context) (openwrt.TrafficFiles, error) {
+	return openwrt.TrafficFiles{Days: []string{"2026-12-17", "2026-12-14", "2026-11-08"}}, nil
 }
 
 func (r *blockedTrafficRouter) TrafficDay(ctx context.Context, day string) (map[string]openwrt.Traffic, error) {
@@ -178,4 +178,45 @@ func TestUnavailableDeviceTraffic(t *testing.T) {
 			t.Fatalf("got %d, want %d", got.Code, tc.want)
 		}
 	}
+}
+
+type storageRouter struct {
+	*fakeRouter
+	recovered bool
+	reads     int
+}
+
+func (r *storageRouter) TrafficFiles(context.Context) (openwrt.TrafficFiles, error) {
+	available := uint64(0)
+	if r.recovered {
+		available = 5 << 20
+		return openwrt.TrafficFiles{Managed: true, Available: &available}, nil
+	}
+	return openwrt.TrafficFiles{Days: []string{"2026-11-18", "2026-11-17"}, Managed: true, Available: &available}, nil
+}
+
+func (r *storageRouter) TrafficDevice(context.Context, string) (openwrt.Traffic, bool, error) {
+	r.reads++
+	return openwrt.Traffic{Upload: 7}, true, nil
+}
+
+func TestDeviceTrafficStorage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &storageRouter{fakeRouter: &fakeRouter{}}
+		h := New(r, fstest.MapFS{}, openDatabase(t, filepath.Join(t.TempDir(), "data", "test.db"))).(*api)
+		defer h.WaitForSetup()
+		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+		readDeviceTraffic(t, h, c)
+		got := readDeviceTraffic(t, h, c)
+		if got.Storage == nil || got.Storage.OverdueDays != 1 || got.Storage.LowSpaceBytes == nil || *got.Storage.LowSpaceBytes != 0 ||
+			got.Totals[0].Upload != 7 || got.Totals[4].Upload != 207 || r.reads != 1 {
+			t.Fatal(got, got.Storage, r.reads)
+		}
+		r.recovered = true
+		h.traffic.Invalidate()
+		readDeviceTraffic(t, h, c)
+		if got := readDeviceTraffic(t, h, c); got.Storage != nil || got.Totals[4].Upload != 7 || r.reads != 2 {
+			t.Fatal(got, got.Storage, r.reads)
+		}
+	})
 }

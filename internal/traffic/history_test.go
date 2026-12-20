@@ -45,8 +45,8 @@ func (s *historySource) TrafficDaily(context.Context) (bool, error) {
 func (s *historySource) LocalTime(context.Context) (time.Time, error) {
 	return s.now, s.err["time"]
 }
-func (s *historySource) TrafficDays(context.Context) ([]string, error) {
-	return s.days, s.err["days"]
+func (s *historySource) TrafficFiles(context.Context) (openwrt.TrafficFiles, error) {
+	return openwrt.TrafficFiles{Days: s.days}, s.err["days"]
 }
 func (s *historySource) TrafficDay(_ context.Context, day string) (map[string]openwrt.Traffic, error) {
 	s.mu.Lock()

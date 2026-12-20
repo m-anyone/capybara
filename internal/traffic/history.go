@@ -20,7 +20,7 @@ var (
 type Source interface {
 	LocalTime(context.Context) (time.Time, error)
 	TrafficDaily(context.Context) (bool, error)
-	TrafficDays(context.Context) ([]string, error)
+	TrafficFiles(context.Context) (openwrt.TrafficFiles, error)
 	TrafficDay(ctx context.Context, day string) (map[string]openwrt.Traffic, error)
 	CommitTraffic(ctx context.Context, day, mac string, baseline openwrt.Traffic) error
 }
@@ -35,9 +35,10 @@ type ResetStore interface {
 }
 
 type Report struct {
-	MAC     string     `json:"mac"`
-	Start   time.Time  `json:"start"`
-	ResetAt *time.Time `json:"resetAt,omitempty"`
+	MAC     string          `json:"mac"`
+	Start   time.Time       `json:"start"`
+	ResetAt *time.Time      `json:"resetAt,omitempty"`
+	Storage *StorageWarning `json:"storage,omitempty"`
 	// 当天、近 3 天、近 7 天、近 30 天和累计. 仅 ready 对应的字节数可展示.
 	Totals [5]openwrt.Traffic `json:"totals"`
 	States [5]string          `json:"states"`
@@ -58,6 +59,7 @@ type History struct {
 	idle    *time.Timer
 	idleAt  time.Time
 	current map[string]*deviceSample
+	storage storageMonitor
 }
 
 type sample struct {
@@ -164,7 +166,8 @@ func (h *History) Report(ctx context.Context, src Source, mac string) (Report, e
 		at := time.Unix(reset.At, 0).In(s.at.Location())
 		r.ResetAt = &at
 		if !at.Before(start) {
-			// 重置当期的全部统计仅取本期增量. 旧归档即使完全无法访问也可直接返回.
+			// 重置当期只检查目录和剩余空间, 各档统计直接取本期增量.
+			h.includeStorage(ctx, src, &r)
 			increment := delta(s.row, reset)
 			for i := range r.Totals {
 				r.Totals[i], r.States[i] = increment, ready

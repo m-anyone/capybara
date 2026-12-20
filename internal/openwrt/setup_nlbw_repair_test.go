@@ -28,7 +28,7 @@ func TestSetupNLBWRetryMonthlyProcess(t *testing.T) {
 	if daily, err := c.TrafficDaily(ctx); daily || !errors.Is(err, ErrNLBWMismatch) || !slices.Equal(f.calls, []string{"status"}) {
 		t.Fatal("old process accepted", daily, err, f.calls)
 	}
-	if days, err := c.TrafficDays(ctx); days != nil || !errors.Is(err, ErrNLBWMismatch) {
+	if days, err := c.TrafficFiles(ctx); days.Days != nil || !errors.Is(err, ErrNLBWMismatch) {
 		t.Fatal("mixed archive directory", days, err)
 	}
 	c.run = func(cmd *exec.Cmd) error {

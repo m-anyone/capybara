@@ -42,12 +42,16 @@ func Compact(ctx context.Context, src archiveSource, db archiveStore, syncDB fun
 	if err != nil {
 		return 0, err
 	}
-	days, err := src.TrafficDays(ctx)
+	files, err := src.TrafficFiles(ctx)
+	// Web 服务停运时 cron 仍能报告低空间, 并继续尝试安全归档以回收空间.
+	if files.Available != nil && *files.Available < storageReserve {
+		warnLowSpace(ctx, *files.Available)
+	}
 	if err != nil {
 		return 0, ErrArchiveRead
 	}
 	start := cycleStart(now)
-	queue := orderedDays(start, days)
+	queue := orderedDays(start, files.Days)
 	if len(queue) == 0 || queue[len(queue)-1].age < retainedDays {
 		return 0, nil
 	}

@@ -34,12 +34,18 @@ if (instance?.running) {
 `
 
 const nlbwRuntimeCode = nlbwServiceCode + `
+// 只有双方都交给 cron 管理时才检查积压. 自定义轮换参数保持原有统计能力.
+if (active && cfg.get("nlbwmon", id, "database_generations") === "0") {
+    let i = index(cmd, "-G");
+    active.managed = i >= 1 && i === rindex(cmd, "-G") && cmd[i+1] === "0";
+}
 printf("%J", {dir, interval, active, stopped: !active});
 `
 
 type nlbwInstance struct {
 	Dir, Interval string
 	PID           int
+	Managed       bool
 }
 
 type nlbwRuntime struct {

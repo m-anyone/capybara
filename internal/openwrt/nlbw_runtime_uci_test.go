@@ -112,3 +112,40 @@ func isolatedNLBWRuntime(t *testing.T, bin, directory, modify string, staged boo
 	}
 	return c
 }
+
+func TestNLBWManagedRetentionUCI(t *testing.T) {
+	bin, err := exec.LookPath("ucode")
+	if err != nil {
+		t.Skip("requires OpenWrt ucode and uci")
+	}
+	for _, tc := range []struct {
+		modify  string
+		managed bool
+	}{
+		{`push(testInstance.command, "-G", "0");`, true},
+		{`push(testInstance.command, "-G", "30");`, false},
+		{`push(testInstance.command, "-G");`, false},
+		{`push(testInstance.command, "-G", "0", "-G", "0");`, false},
+		{"", false},
+	} {
+		c := isolatedNLBWRuntime(t, bin, " option database_directory '/mnt/stats'\n option database_generations '0'\n", tc.modify, false)
+		active, err := c.activeNLBW(t.Context())
+		if err != nil || active.Managed != tc.managed {
+			t.Fatal(tc, active, err)
+		}
+	}
+}
+
+func TestTrafficFilesSpace(t *testing.T) {
+	dir := t.TempDir()
+	c := runtimeClient(t, matchingNLBW(dir, testInterval))
+	files, err := c.TrafficFiles(t.Context())
+	if err != nil || files.Missing || files.Managed || files.Available == nil || files.Days == nil {
+		t.Fatal(files, err)
+	}
+	c = runtimeClient(t, matchingNLBW(dir+"/missing", testInterval))
+	files, err = c.TrafficFiles(t.Context())
+	if err != nil || !files.Missing || files.Available != nil || files.Days == nil {
+		t.Fatal(files, err)
+	}
+}
