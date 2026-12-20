@@ -1,6 +1,6 @@
 import type { HostList } from "./hosts";
 import type { HostnameUpdate } from "./hostname";
-import type { DeviceLimit } from "./limits";
+import type { DeviceLimitUpdate } from "./limits";
 import type { RebootPlan } from "./reboot";
 import type { UpdateCommand } from "./update";
 import type { WiFiAccess, WiFiInput, WiFiRadioInput, WiFiRef, WiFiUpdate } from "./wifi";
@@ -140,6 +140,7 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     0: "设备限速数据格式异常, 请稍后重试",
     400: "MAC 地址或限速值无效",
     409: "限速保存结果待确认, 系统将自动重试. 请稍后刷新并查看日志",
+    412: "该设备的限速已变化, 请重新加载后再次确认",
     424: "当前系统或局域网配置缺少 nftables 限速支持",
     503: "设备限速暂时不可用, 请稍后重试",
   },
@@ -234,7 +235,7 @@ export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | SystemSettings[keyof SystemSettings]
-    | { mac: string; note?: string } | DeviceLimit | Blob | WiFiBody | { debug: boolean } | { port: number } | UpdateCommand,
+    | { mac: string; note?: string } | DeviceLimitUpdate | Blob | WiFiBody | { debug: boolean } | { port: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {
   const headers = new Headers();

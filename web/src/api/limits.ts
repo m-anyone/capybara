@@ -7,6 +7,10 @@ export interface DeviceLimit {
   download: number;
 }
 
+export interface DeviceLimitUpdate extends DeviceLimit {
+  expected: Pick<DeviceLimit, "upload" | "download">;
+}
+
 export interface DeviceLimits {
   limits: DeviceLimit[];
   offloading: boolean;
@@ -56,7 +60,11 @@ export async function loadLimits(signal?: AbortSignal): Promise<DeviceLimits | n
   return readLimits(await request(endpoint, "GET", undefined, signal));
 }
 
-export async function saveLimit(limit: DeviceLimit): Promise<DeviceLimits | null> {
-  // 一次只提交目标设备的规则. 双向均为 0 时由路由器清除该设备的限速.
-  return readLimits(await request(endpoint, "PUT", checkedLimit(limit), AbortSignal.timeout(60_000)));
+export async function saveLimit(limit: DeviceLimit, expected: DeviceLimit): Promise<DeviceLimits | null> {
+  // 只核对目标设备的原始速率. 双向均为 0 表示无限速.
+  const next = checkedLimit(limit);
+  const { mac, upload, download } = checkedLimit(expected);
+  if (mac !== next.mac) throw new SessionError(400, "limits");
+  const body: DeviceLimitUpdate = { ...next, expected: { upload, download } };
+  return readLimits(await request(endpoint, "PUT", body, AbortSignal.timeout(60_000)));
 }

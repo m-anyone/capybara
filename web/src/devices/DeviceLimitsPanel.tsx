@@ -1,7 +1,7 @@
 import { Button, Chip, Spinner } from "@heroui/react";
 import { useState } from "react";
 import type { Device } from "../api/devices";
-import { formatMbps, loadLimits, saveLimit } from "../api/limits";
+import { formatMbps, loadLimits, saveLimit, type DeviceLimit } from "../api/limits";
 import { message, SessionError } from "../api/session";
 import { useSetting } from "../hooks/useSetting";
 import { LimitDialog } from "./LimitDialog";
@@ -15,14 +15,14 @@ function speed(value = 0) {
 export function DeviceLimitsPanel({ device, onChange }: { device: Device; onChange: SessionExpired }) {
   // 展开设备时单独读取限速配置, 流量统计服务的可用性由统计区域处理.
   const { saved, apply, invalidate, error, retry } = useSetting(loadLimits, onChange);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<{ limit?: DeviceLimit }>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const limit = saved?.limits.find(row => row.mac === device.mac && (row.upload || row.download));
 
   function edit(open: boolean) {
     setFailure("");
-    setEditing(open);
+    setEditing(open ? { limit } : undefined);
   }
 
   async function save(upload: number, download: number) {
@@ -30,12 +30,14 @@ export function DeviceLimitsPanel({ device, onChange }: { device: Device; onChan
     setBusy(true);
     setFailure("");
     try {
-      // 保存和一键取消共用同一条写入路径, 以服务端返回的规则和生效状态为准.
-      apply(await saveLimit({ mac: device.mac, upload, download }));
-      setEditing(false);
+      // 弹窗使用打开时的快照, 一键取消使用面板当前展示的速率.
+      const before = editing ? editing.limit : limit;
+      const expected = before ?? { mac: device.mac, upload: 0, download: 0 };
+      apply(await saveLimit({ mac: device.mac, upload, download }, expected));
+      setEditing(undefined);
     } catch (cause) {
-      if (cause instanceof SessionError && cause.status === 409) {
-        setEditing(false);
+      if (cause instanceof SessionError && (cause.status === 409 || cause.status === 412)) {
+        setEditing(undefined);
         invalidate(cause);
         return;
       }
@@ -79,7 +81,7 @@ export function DeviceLimitsPanel({ device, onChange }: { device: Device; onChan
       </div>
       {saved?.offloading && <p className="text-muted">已开启流量分载, 可能影响限速效果.</p>}
       {failure && !editing && <p className="text-danger">{failure}</p>}
-      {saved && editing && <LimitDialog device={device} limit={limit} active={saved.active}
+      {saved && editing && <LimitDialog device={device} limit={editing.limit} active={saved.active}
         offloading={saved.offloading} busy={busy} error={failure} onSave={save} onClose={() => edit(false)} />}
     </section>
   );
