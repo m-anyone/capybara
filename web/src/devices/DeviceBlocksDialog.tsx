@@ -1,7 +1,7 @@
 import { Button, FieldError, Input, Label, Modal, Spinner, TextField } from "@heroui/react";
 import { useState } from "react";
-import { DeviceBlockChanged, toggleDeviceBlock, type DeviceBlocks } from "../api/deviceBlocks";
-import { noteError, type Device } from "../api/devices";
+import { blockNoteError, DeviceBlockChanged, toggleDeviceBlock, type DeviceBlocks } from "../api/deviceBlocks";
+import type { Device } from "../api/devices";
 import { message } from "../api/session";
 import type { DeviceList } from "./useDeviceList";
 
@@ -54,9 +54,9 @@ export function DeviceBlocksDialog({ list, target }: Props) {
   const busy = !!pending;
   const device = target === "list" ? undefined : target;
   const blocked = device && saved?.has(device.mac);
-  // 设备备注仅用作初始值, 刷新名单和重试保留本次拉黑的草稿.
-  const [note, setNote] = useState(device?.note ?? "");
-  const invalid = noteError(note);
+  // 刷新名单和重试时保留本次拉黑的草稿.
+  const [note, setNote] = useState("");
+  const invalid = blockNoteError(note);
 
   async function save(mac: string) {
     const expectedBlocked = target === "list";
@@ -89,7 +89,7 @@ export function DeviceBlocksDialog({ list, target }: Props) {
       onOpenChange={open => { if (!open && !busy) closeBlocks(); }}>
       <Modal.Container placement="center" size="md">
         <Modal.Dialog>
-          <Modal.Header><Modal.Heading>{device ? "拉黑设备" : "拉黑名单"}</Modal.Heading></Modal.Header>
+          <Modal.Header><Modal.Heading>{device ? "拉黑设备" : "黑名单"}</Modal.Heading></Modal.Header>
           <Modal.Body className="flex flex-col gap-3">
             {device && (
               <div className="wrap-anywhere text-foreground">
@@ -102,7 +102,7 @@ export function DeviceBlocksDialog({ list, target }: Props) {
             {saved && !device && <BlockedDevices devices={saved} list={list} pending={pending} unblock={save} />}
             {device && blocked && (
               <div className="wrap-anywhere">
-                <p>这台设备已在拉黑名单中.</p>
+                <p>这台设备已在黑名单中.</p>
                 {saved?.get(device.mac) && <p className="text-foreground">拉黑备注 {saved.get(device.mac)}</p>}
               </div>
             )}
@@ -112,7 +112,7 @@ export function DeviceBlocksDialog({ list, target }: Props) {
                   <Label>拉黑备注</Label>
                   <Input autoComplete="off" placeholder="可选, 例如 陌生设备" />
                   {invalid ? <FieldError>{invalid}</FieldError> : (
-                    <p className="text-xs text-muted">独立保存, 取消拉黑时清除. {[...note.trim()].length}/64</p>
+                    <p className="text-xs text-muted">取消拉黑时清除. {[...note.trim()].length}/64</p>
                   )}
                 </TextField>
                 <p className="text-foreground">拉黑后, 此 MAC 地址将无法连接路由器的任何 WiFi.</p>

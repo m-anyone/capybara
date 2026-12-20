@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { DeviceBlockChanged, loadDeviceBlocks, toggleDeviceBlock } from "../src/api/deviceBlocks.ts";
+import { blockNoteError, DeviceBlockChanged, loadDeviceBlocks, toggleDeviceBlock } from "../src/api/deviceBlocks.ts";
 import { SessionError } from "../src/api/session.ts";
 
 const mac = "02:ab:cd:ef:00:01";
@@ -35,10 +35,18 @@ test("拉黑时去掉备注首尾空白, 取消时核对原备注, 返回名单�
   ]);
 });
 
+test("拉黑备注支持留空, 去掉首尾空白后按 Unicode 码点计数", () => {
+  const note = "灯💡".repeat(32);
+  assert.equal(blockNoteError("　"), "");
+  assert.equal(blockNoteError("  " + note + "　"), "");
+  assert.match(blockNoteError(note + "a"), /64/);
+});
+
 test("拒绝非法设备标识, 重复名单, 非法备注和与目标不符的写入结果", async t => {
   const api = t.mock.method(globalThis, "fetch", async () => Response.json({ devices: [other] }));
   await assert.rejects(toggleDeviceBlock("ff:ff:ff:ff:ff:ff", false, ""), SessionError);
-  for (const invalid of ["x".repeat(65), "a\nb", "\ud800"]) {
+  for (const invalid of ["🖥".repeat(65), "a\nb", "a\r", "\ta", "b\0", "设备\u0085", "\u007f", "\ud800"]) {
+    assert.ok(blockNoteError(invalid));
     for (const blocked of [true, false]) await assert.rejects(toggleDeviceBlock(mac, blocked, invalid), SessionError);
   }
   assert.equal(api.mock.callCount(), 0);
@@ -47,7 +55,7 @@ test("拒绝非法设备标识, 重复名单, 非法备注和与目标不符的�
   await assert.rejects(toggleDeviceBlock(mac, false, "其他备注"), /响应异常/);
   await assert.rejects(toggleDeviceBlock(mac, true, device.note), /响应异常/);
   for (const devices of [null, [null], [device, { ...device, mac: mac.toUpperCase() }],
-    [{ ...device, note: "a\nb" }], [{ ...device, mac: "invalid" }]]) {
+    [{ ...device, note: "a\nb" }], [{ ...device, note: null }], [{ ...device, mac: "invalid" }]]) {
     api.mock.mockImplementation(() => Response.json({ devices }));
     await assert.rejects(loadDeviceBlocks(), /响应异常/);
     api.mock.mockImplementation(() => Response.json({ devices }, { status: 412 }));

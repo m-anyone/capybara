@@ -5,7 +5,6 @@ import { Icon } from "../components/Icon";
 import { DeviceBlocksDialog } from "./DeviceBlocksDialog";
 import { DeviceHostnameDialog } from "./DeviceHostnameDialog";
 import { DeviceIPDialog } from "./DeviceIPDialog";
-import { DeviceNote } from "./DeviceNote";
 import { DeviceRow } from "./DeviceRow";
 import type { DeviceList, SessionExpired } from "./useDeviceList";
 
@@ -17,7 +16,7 @@ export function DeviceActions({ list }: { list: DeviceList }) {
     <div className="status-actions">
       {list.updated && <time dateTime={list.updated.toISOString()}>{time.format(list.updated)} 更新</time>}
       <Button variant="secondary" className="device-block-list" aria-haspopup="dialog" onPress={() => list.showBlocks("list")}>
-        <Icon name="block" />拉黑名单
+        <Icon name="block" />黑名单
       </Button>
       <Button variant="secondary" aria-label="刷新" isPending={list.busy} onPress={() => { list.refresh(); list.blocks.retry(); }}>
         <Icon name="refresh" /><span>刷新</span>
@@ -30,13 +29,13 @@ export function DevicesPage({ list, onChange }: { list: DeviceList; onChange: Se
   const [filter, setFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState("");
-  const [editing, setEditing] = useState<{ device: Device; field: "hostname" | "ip" | "note" }>();
+  const [editing, setEditing] = useState<{ device: Device; field: "hostname" | "ip" }>();
   const { rows, error } = list;
 
   const term = search.trim().toLowerCase();
   const visible = rows?.filter(row =>
     (filter === "all" || row.connection === filter) &&
-    [row.hostname, row.mac, row.note, row.ssid, row.interface, row.fixedIp ?? "", ...row.addresses]
+    [row.hostname, row.mac, row.ssid, row.interface, row.fixedIp ?? "", ...row.addresses]
       .some(text => text.toLowerCase().includes(term)),
   );
 
@@ -57,7 +56,7 @@ export function DevicesPage({ list, onChange }: { list: DeviceList; onChange: Se
           <TextField aria-label="搜索设备" className="device-search" value={search} onChange={setSearch}>
             <InputGroup fullWidth>
               <InputGroup.Prefix><Icon name="search" /></InputGroup.Prefix>
-              <InputGroup.Input type="search" placeholder="设备名, IP, MAC, 备注" autoComplete="off" />
+              <InputGroup.Input type="search" placeholder="设备名, IP, MAC" autoComplete="off" />
             </InputGroup>
           </TextField>
         </Card.Header>
@@ -65,7 +64,7 @@ export function DevicesPage({ list, onChange }: { list: DeviceList; onChange: Se
       {visible && (visible.length ? (
         <div className="device-rows">
           <div className="device-columns device-line">
-            <span>设备</span><span>连接方式</span><span>IP 地址</span><span>备注</span><span>操作</span>
+            <span>设备</span><span>连接方式</span><span>IP 地址</span><span>操作</span>
           </div>
           {visible.map(row => (
             <DeviceRow key={row.mac} device={row} expanded={expanded === row.mac}
@@ -79,8 +78,6 @@ export function DevicesPage({ list, onChange }: { list: DeviceList; onChange: Se
           <Icon name="devices" />{rows?.length ? "没有匹配的设备" : "暂无连接设备"}
         </div>
       ))}
-      {editing?.field === "note" && <DeviceNote device={editing.device} onSave={list.saved} onChange={onChange}
-        onClose={() => setEditing(undefined)} />}
       {editing?.field === "hostname" && <DeviceHostnameDialog device={editing.device} onRefresh={list.refresh} onChange={onChange}
         onClose={() => setEditing(undefined)} />}
       {editing?.field === "ip" && <DeviceIPDialog device={editing.device} onRefresh={list.refresh} onChange={onChange}

@@ -48,7 +48,7 @@ export function useDeviceList(active: boolean, onChange: SessionExpired) {
       clearTimeout(feedback);
       pending?.abort();
     }
-    // 每轮完成后再安排下一轮. 保存备注后的刷新会中止旧请求, 保护刚写入的内容.
+    // 每轮完成后再安排下一轮. 手动刷新或保存配置时中止旧请求.
     async function refresh() {
       cancel();
       if (document.hidden) return;
@@ -80,12 +80,8 @@ export function useDeviceList(active: boolean, onChange: SessionExpired) {
   }, [active, attempt, onChange]);
 
   const refresh = () => setAttempt(value => value + 1);
-  function saved(mac: string, note: string) {
-    setRows(rows => rows?.map(row => row.mac === mac ? { ...row, note } : row));
-    refresh();
-  }
   return {
-    rows, updated, error, busy, refresh, saved,
+    rows, updated, error, busy, refresh,
     blocks, blockTarget, blockNames, rememberBlocked, showBlocks, closeBlocks: () => setBlockTarget(undefined),
   };
 }

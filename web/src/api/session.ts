@@ -42,7 +42,7 @@ export interface Session {
 }
 
 type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
-  | "hosts" | "saveHosts" | "devices" | "deviceBlocks" | "deviceHostname" | "deviceIP" | "saveDeviceNote"
+  | "hosts" | "saveHosts" | "devices" | "deviceBlocks" | "deviceHostname" | "deviceIP"
   | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
   | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered" | "wifiHealth"
   | "limits" | "logs" | "settings" | "update" | "recovery";
@@ -149,14 +149,14 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
   },
   devices: { 503: "连接设备加载失败, 请稍后重试" },
   deviceBlocks: {
-    0: "拉黑名单响应异常, 请重新加载",
+    0: "黑名单响应异常, 请重新加载",
     400: "MAC 地址, 拉黑状态或备注无效",
     409: "WiFi 配置已变化或有待应用的更改, 请重新加载后核对",
     412: "该设备的拉黑状态或备注已变化, 请核对后再操作",
     422: "WiFi 的 MAC 过滤配置存在冲突, 请在 LuCI 中核对后重试",
     424: "WiFi 配置等待恢复, 可在设置页查看进度",
     500: "WiFi 配置回滚失败, 请通过有线 LAN 在 LuCI 中核对无线设置",
-    503: "拉黑名单暂时无法读取或更改, 请稍后重试",
+    503: "黑名单暂时无法读取或更改, 请稍后重试",
   },
   deviceIP: {
     0: "固定 IP 响应异常, 请重新加载",
@@ -170,14 +170,14 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     503: "固定 IP 暂时无法读取或更改, 请稍后重试",
   },
   deviceHostname: {
-    0: "设备主机名响应异常, 请重新加载",
-    400: "MAC 地址或主机名无效",
-    409: "该主机名已被占用, 请使用其他名称",
-    412: "设备主机名配置已变化, 请核对后再次确认",
+    0: "设备名响应异常, 请重新加载",
+    400: "MAC 地址或设备名无效",
+    409: "该设备名已被占用, 请使用其他名称",
+    412: "设备名已变化, 请核对后再次确认",
     422: "请先在 LuCI 中检查该设备的 DHCP 静态租约, 确保它单独对应一个 MAC 地址",
     423: "OpenWrt 有待应用的 DHCP 配置, 请先处理这些更改后重试",
-    424: "设备主机名配置等待恢复, 可在设置页查看进度",
-    503: "设备主机名暂时无法读取或更改, 请稍后重试",
+    424: "设备名配置等待恢复, 可在设置页查看进度",
+    503: "设备名暂时无法读取或更改, 请稍后重试",
   },
   limits: {
     0: "设备限速数据格式异常, 请稍后重试",
@@ -212,12 +212,6 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     409: "无线网卡配置或关联的 WiFi 已变化, 请刷新后重新确认",
     500: "无线网卡配置回滚失败, 请通过有线 LAN 在 LuCI 中核对无线设置",
     503: "无线网卡设置暂时不可用, 请稍后重试",
-  },
-  saveDeviceNote: {
-    400: "MAC 地址或备注无效",
-    412: "设备备注已变化, 请核对后再次确认",
-    502: "设备备注响应格式异常, 请稍后重试",
-    503: "设备备注保存失败, 请稍后重试",
   },
   traffic: {
     0: "设备流量数据格式异常, 请稍后重试",
@@ -294,8 +288,7 @@ export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | SystemSettings[keyof SystemSettings]
-    | { mac: string; revision: string } | { mac: string; note: string; expectedNote: string }
-    | { expected: string } | RecoveryCommand
+    | { mac: string; revision: string } | { expected: string } | RecoveryCommand
     | DeviceLimitUpdate | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {

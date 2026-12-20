@@ -17,6 +17,9 @@
 @import "@heroui/styles/components/list-box-item.css" layer(components);
 @import "@heroui/styles/components/combo-box.css" layer(components);
 @import "@heroui/styles/components/drawer.css" layer(components);
+@import "@heroui/styles/components/dropdown.css" layer(components);
+@import "@heroui/styles/components/menu-item.css" layer(components);
+@import "@heroui/styles/components/separator.css" layer(components);
 @import "@heroui/styles/components/meter.css" layer(components);
 @import "@heroui/styles/components/modal.css" layer(components);
 @import "@heroui/styles/components/toggle-button.css" layer(components);

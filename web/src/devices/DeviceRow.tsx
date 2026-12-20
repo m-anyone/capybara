@@ -1,4 +1,4 @@
-import { Button } from "@heroui/react";
+import { Button, Chip, Dropdown, Separator } from "@heroui/react";
 import type { Device } from "../api/devices";
 import { Icon } from "../components/Icon";
 import { duration } from "../format";
@@ -13,7 +13,7 @@ interface Props {
   showBlocks: (target: Device | "list") => void;
   expanded: boolean;
   toggle: () => void;
-  edit: (field: "hostname" | "ip" | "note") => void;
+  edit: (field: "hostname" | "ip") => void;
   onChange: SessionExpired;
 }
 
@@ -24,55 +24,47 @@ const connections = {
 } as const;
 
 export function DeviceRow({ device, blocked, showBlocks, expanded, toggle, edit, onChange }: Props) {
-  const { mac, hostname, connection, ssid, signal, connectedSeconds, addresses, note } = device;
+  const { mac, hostname, connection, ssid, signal, connectedSeconds, addresses } = device;
   const { title, icon } = connections[connection];
   const band = deviceBand(device);
-  const ipAction = device.fixedIp ? "编辑固定 IP" : "设置固定 IP";
   return (
-    <div className="device-entry" data-expanded={expanded}>
+    <div className="device-entry">
       <div className="device-line device-summary" onClick={toggle}>
         <div className="device-heading">
-          <div className="device-name">
-            <button type="button" className="device-identity" aria-expanded={expanded} aria-describedby={mac}>
-              <Icon name="chevron" />
-              <strong>{hostname || "未知设备"}</strong>
-            </button>
-            <span onClick={event => event.stopPropagation()}>
-              <Button variant="ghost" size="sm" isIconOnly aria-label="编辑主机名" aria-describedby={mac}
-                onPress={() => edit("hostname")}><Icon name="edit" /></Button>
-            </span>
-          </div>
+          <button type="button" className="device-identity" aria-expanded={expanded} aria-describedby={mac}>
+            <Icon name="chevron" />
+            <strong>{hostname || "未知设备"}</strong>
+          </button>
           <small id={mac} className="pl-6">{mac.toUpperCase()}</small>
+          {blocked && <Chip className="ml-6 mt-1" size="sm" variant="soft" color="danger">已拉黑</Chip>}
         </div>
         <div className="device-link">
           <span><Icon name={icon} />{band ? title + " " + band : title}</span>
           {(ssid || device.interface) && <small>{ssid || device.interface}</small>}
         </div>
         <div className="device-address">
-          <div className="device-ip">
-            <span>{addresses[0] || "-"}</span>
-            <span title={ipAction} onClick={event => event.stopPropagation()}>
-              <Button variant="ghost" size="sm" isIconOnly={!!device.fixedIp} aria-label={ipAction}
-                aria-haspopup="dialog" aria-describedby={mac} onPress={() => edit("ip")}>
-                {device.fixedIp ? <Icon name="edit" /> : "固定 IP"}
-              </Button>
-            </span>
-          </div>
+          <span>{addresses[0] || "-"}</span>
           {device.fixedIp && <small>{device.fixedIp === addresses[0] ? "已固定" : "固定 IP " + device.fixedIp}</small>}
           {addresses.length > 1 && <small>另有 {addresses.length - 1} 个地址</small>}
         </div>
+        {/* 菜单和弹窗操作独立于设备行的展开状态. */}
         <div className="device-actions" onClick={event => event.stopPropagation()}>
-          <div className="device-note">
-            {note ? <span>{note}</span> : (
-              <Button size="sm" variant="ghost" onPress={() => edit("note")}>添加备注<Icon name="edit" /></Button>
-            )}
-            {note && <Button variant="ghost" size="sm" isIconOnly aria-label="编辑备注"
-              onPress={() => edit("note")}><Icon name="edit" /></Button>}
-          </div>
-          <Button size="sm" variant="ghost" className={blocked ? "text-muted" : "text-danger"}
-            aria-haspopup="dialog" aria-describedby={mac} onPress={() => showBlocks(blocked ? "list" : device)}>
-            {blocked ? "已拉黑" : "拉黑"}
-          </Button>
+          <Dropdown>
+            <Button isIconOnly variant="ghost" aria-label="更多" aria-describedby={mac}>
+              <Icon name="more" />
+            </Button>
+            <Dropdown.Popover placement="bottom end" className="min-w-36">
+              <Dropdown.Menu aria-label="设备操作">
+                <Dropdown.Item onAction={() => edit("hostname")}>修改设备名</Dropdown.Item>
+                <Dropdown.Item onAction={() => edit("ip")}>{device.fixedIp ? "编辑固定 IP" : "设置固定 IP"}</Dropdown.Item>
+                <Separator />
+                <Dropdown.Item className={blocked ? undefined : "text-danger"}
+                  onAction={() => showBlocks(blocked ? "list" : device)}>
+                  {blocked ? "查看黑名单" : "拉黑"}
+                </Dropdown.Item>
+              </Dropdown.Menu>
+            </Dropdown.Popover>
+          </Dropdown>
         </div>
       </div>
       {expanded && (

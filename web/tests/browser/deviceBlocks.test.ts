@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { after, before, test, type TestContext } from "node:test";
 import { chromium, type Browser } from "playwright";
+import { deviceAction } from "./deviceActions.ts";
 import { openRouter } from "./router.ts";
 
 let browser: Browser;
@@ -10,7 +11,7 @@ after(async () => { await browser?.close(); });
 const mac = "02:12:34:56:78:9a";
 const other = "02:12:34:56:78:9b";
 const device = {
-  mac, hostname: "Living-Room", note: "客厅电视", connection: "wifi", ssid: "home", band: "5g",
+  mac, hostname: "Living-Room", connection: "wifi", ssid: "home", band: "5g",
   interface: "phy1-ap0", addresses: ["192.168.1.40"], signal: -47, connectedSeconds: 60,
 };
 const endpoint = "**/api/session/device-blocks";
@@ -41,8 +42,8 @@ async function open(t: TestContext, width: number, blocked: Map<string, string>,
   });
   await page.evaluate(() => { location.hash = "devices"; });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  const dialog = page.getByRole("dialog", { name: /^拉黑(设备|名单)$/ });
-  for (const name of ["拉黑名单", stayOnline ? "已拉黑" : "拉黑"]) {
+  const dialog = page.getByRole("dialog", { name: /^(拉黑设备|黑名单)$/ });
+  for (const name of ["黑名单", "更多"]) {
     const box = (await button(name).boundingBox())!;
     assert.ok(box.width >= 40 && box.height >= 40);
   }
@@ -55,12 +56,12 @@ test("桌面和手机拉黑同一设备, 名单保留离线设备, 取消时核�
   const writes: unknown[] = [];
   const desktop = await open(t, 1280, blocked, writes);
   const phone = await open(t, 320, blocked, writes);
-  for (const { button, dialog, field } of [desktop, phone]) {
-    await button("拉黑").tap();
+  for (const { page, dialog, field } of [desktop, phone]) {
+    await deviceAction(page, "拉黑", "tap");
     await dialog.getByText(/Living-Room/).waitFor();
     await dialog.getByText(mac.toUpperCase()).waitFor();
     await dialog.getByText(/任何 WiFi/).waitFor();
-    assert.equal(await field.inputValue(), device.note);
+    assert.equal(await field.inputValue(), "");
   }
   assert.equal(writes.length, 0);
   blocked.set(other, "x".repeat(64));
@@ -70,11 +71,11 @@ test("桌面和手机拉黑同一设备, 名单保留离线设备, 取消时核�
   await desktop.page.getByText("暂无连接设备").waitFor();
   await phone.button("确认拉黑").tap();
   await phone.dialog.getByRole("alert").getByText(/备注已变化/).waitFor();
-  await phone.dialog.getByText(/已在拉黑名单中/).waitFor();
+  await phone.dialog.getByText(/已在黑名单中/).waitFor();
   await phone.dialog.getByText("拉黑备注 " + block.note).waitFor();
   await phone.button("关闭").tap();
   for (const { button, dialog } of [desktop, phone]) {
-    await button("拉黑名单").tap();
+    await button("黑名单").tap();
     await dialog.getByText(device.hostname).waitFor();
     await dialog.getByText(block.note).waitFor();
     await dialog.getByText("x".repeat(64)).waitFor();
@@ -88,18 +89,25 @@ test("桌面和手机拉黑同一设备, 名单保留离线设备, 取消时核�
   await phone.button("取消拉黑").tap();
   await phone.dialog.getByText("暂无拉黑设备").waitFor();
   await phone.button("关闭").tap();
-  await phone.page.locator(".device-note").getByText(device.note).waitFor();
-  await phone.button("拉黑").waitFor();
-  assert.deepEqual(writes, [block, { ...block, note: device.note }, unblock, unblock,
+  await phone.page.locator(".device-summary").getByText(device.hostname).waitFor();
+  await phone.button("更多").tap();
+  await phone.page.getByRole("menuitem", { name: "拉黑", exact: true }).waitFor();
+  assert.deepEqual(writes, [block, { ...block, note: "" }, unblock, unblock,
     { ...unblock, mac: other, expectedNote: "x".repeat(64) }]);
   assert.equal(blocked.size, 0);
 });
 
-test("仍在线的拉黑设备可通过已拉黑按钮查看拉黑名单", async t => {
+test("仍在线的拉黑设备在名称下展示状态, 通过更多菜单查看黑名单", async t => {
   const writes: unknown[] = [];
   const { page, button } = await open(t, 320, new Map([[mac, block.note]]), writes, true);
-  await button("已拉黑").tap();
-  const list = page.getByRole("dialog", { name: "拉黑名单", exact: true });
+  const status = page.locator(".device-heading").getByText("已拉黑", { exact: true });
+  await status.waitFor();
+  assert.ok(await status.evaluate(node => !node.closest("button, [role=button]")));
+  await button("更多").tap();
+  const viewList = page.getByRole("menuitem").last();
+  assert.equal(await viewList.innerText(), "查看黑名单");
+  await viewList.tap();
+  const list = page.getByRole("dialog", { name: "黑名单", exact: true });
   await list.getByText(mac.toUpperCase()).waitFor();
   await list.getByText(block.note).waitFor();
   assert.deepEqual(writes, []);
@@ -109,16 +117,16 @@ test("拉黑备注可清空, 备注冲突时保留另一端的新限制并按当
   const writes: unknown[] = [];
   const blocked = new Map<string, string>();
   const { page, dialog, button, field } = await open(t, 320, blocked, writes);
-  await button("拉黑").tap();
+  await deviceAction(page, "拉黑", "tap");
   await field.fill("字".repeat(65));
   await dialog.getByText(/备注最多 64 个字符/).waitFor();
   assert.ok(await button("确认拉黑").isDisabled());
   await field.fill("");
   await button("确认拉黑").tap();
   await dialog.waitFor({ state: "hidden" });
-  await button("拉黑名单").tap();
+  await button("黑名单").tap();
   await dialog.getByText(device.hostname).waitFor();
-  assert.equal(await dialog.getByText(device.note).count(), 0);
+  assert.equal(await dialog.getByRole("listitem").getByText(/字/).count(), 0);
   blocked.set(mac, "已重新拉黑");
   await button("取消拉黑").tap();
   await dialog.getByRole("alert").getByText(/备注已变化/).waitFor();
@@ -126,7 +134,7 @@ test("拉黑备注可清空, 备注冲突时保留另一端的新限制并按当
   await button("取消拉黑").tap();
   await dialog.getByText("暂无拉黑设备").waitFor();
   await button("关闭").tap();
-  await page.locator(".device-note").getByText(device.note).waitFor();
+  await page.locator(".device-summary").getByText(device.hostname).waitFor();
   assert.deepEqual(writes, [{ ...block, note: "" }, { ...unblock, expectedNote: "" }, { ...unblock, expectedNote: "已重新拉黑" }]);
 });
 
@@ -134,12 +142,12 @@ test("名单读取失败时可重试并保留设备页, 配置冲突后重新确
   const writes: unknown[] = [];
   const { page, dialog, button, field } = await open(t, 390, new Map(), writes);
   await page.route(endpoint, route => route.fulfill({ status: 503 }), { times: 1 });
-  await button("拉黑名单").tap();
+  await button("黑名单").tap();
   await dialog.getByText(/暂时无法读取/).waitFor();
   await button("重新加载").tap();
   await dialog.getByText("暂无拉黑设备").waitFor();
   await button("关闭").tap();
-  await button("拉黑").tap();
+  await deviceAction(page, "拉黑", "tap");
   await field.fill(block.note);
   await page.route(endpoint, route => route.fulfill({ status: 409 }), { times: 1 });
   await button("确认拉黑").tap();
@@ -150,7 +158,7 @@ test("名单读取失败时可重试并保留设备页, 配置冲突后重新确
   await button("确认拉黑").tap();
   await dialog.waitFor({ state: "hidden" });
   assert.deepEqual(writes, [block]);
-  await button("拉黑名单").tap();
+  await button("黑名单").tap();
   await button("取消拉黑").waitFor();
   await page.route(endpoint, route => route.fulfill({ status: 401 }), { times: 1 });
   await button("取消拉黑").tap();

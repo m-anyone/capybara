@@ -12,6 +12,9 @@ const icons = {
   wifi: <path d="M2 8a15 15 0 0 1 20 0M5.5 11.5a10 10 0 0 1 13 0M9 15a4.5 4.5 0 0 1 6 0M12 18.5v.2"/>,
   wired: <path d="M3 4h18v13h-5v3H8v-3H3zM7.5 4v5m3-5v5m3-5v5m3-5v5"/>,
   chevron: <path d="m9 6 6 6-6 6"/>,
+  more: <g fill="currentColor" stroke="none">
+    <circle cx="12" cy="4" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="20" r="2"/>
+  </g>,
   search: <><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></>,
   block: <><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6 18.4 18.4"/></>,
   settings: <><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></>,

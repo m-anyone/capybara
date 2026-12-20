@@ -27,10 +27,10 @@ const responses = {
   ] },
   devices: { devices: [{
     mac, connection: "wifi", ssid: "客厅", band: "5g", interface: "phy1-ap0", signal: -54,
-    connectedSeconds: 7560, addresses: ["192.168.1.104", ipv6], hostname: "Living-Room", note: "客厅电视",
+    connectedSeconds: 7560, addresses: ["192.168.1.104", ipv6], hostname: "Living-Room",
   }, {
     mac: "02:12:34:56:78:9b", connection: "wired", ssid: "", interface: "lan1", signal: null,
-    connectedSeconds: null, addresses: [ipv6], hostname: "a".repeat(63), note: "b".repeat(64),
+    connectedSeconds: null, addresses: [ipv6], hostname: "a".repeat(63),
   }] },
   "device-blocks": { devices: [] },
   "device-limits": { limits: [{ mac, download: 102400, upload: 20480 }], offloading: false, active: true },

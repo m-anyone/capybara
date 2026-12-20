@@ -112,10 +112,16 @@ test("设备, 无线网卡和测速图标对齐主文案, 名称换行时保持�
   const page = await phone(t, 390, 844);
   await navigate(page, "连接设备");
   await page.locator(".device-identity").first().tap();
-  for (const width of [320, 390, 1280]) {
+  for (const width of [320, 390, 481, 640, 641, 751, 981, 1280]) {
     await page.setViewportSize({ width, height: 844 });
-    await checkAlignment(page, ".device-summary", ".device-identity strong", ".chevron", ".device-name .edit", ".device-link svg");
-    if (width <= 390) await checkAlignment(page, ".device-note", "span", ".button svg");
+    await checkAlignment(page, ".device-summary", ".device-identity strong", ".device-identity .chevron", ".device-link svg");
+    const overflow = await page.locator(".device-summary").evaluateAll(rows => rows.map(row => row.scrollWidth - row.clientWidth));
+    assert.ok(overflow.every(px => px <= 1), `${width}px 设备行溢出 ${overflow}px`);
+    assert.ok(await page.locator(".device-actions button").evaluateAll(buttons => buttons.length > 0 && buttons.every(button => {
+      const box = button.getBoundingClientRect();
+      const icon = button.querySelector("svg")!.getBoundingClientRect();
+      return box.height >= 40 && box.width >= 40 && Math.abs(icon.y + icon.height / 2 - box.y - box.height / 2) <= 1;
+    })));
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await navigate(page, "WiFi");
@@ -129,6 +135,40 @@ test("设备, 无线网卡和测速图标对齐主文案, 名称换行时保持�
   await page.setViewportSize({ width: 390, height: 844 });
   await navigate(page, "测速");
   await checkAlignment(page, ".speed-metrics > div", "dt", "dt svg", "dd strong", "dd span");
+});
+
+test("每行操作集中在更多菜单, 键盘操作后焦点回到原设备并保留展开状态", async t => {
+  const page = await phone(t, 320, 844);
+  await navigate(page, "连接设备");
+  const rows = page.locator(".device-summary");
+  const first = rows.first().locator(".device-identity");
+  await first.tap();
+  const row = rows.nth(1);
+  const more = row.getByRole("button", { name: "更多", exact: true });
+  // 设备名负责展开详情, 其余操作共用菜单入口.
+  assert.equal(await row.getByRole("button").count(), 2);
+  assert.equal(await more.innerText(), "");
+  const dots = await more.locator("circle").evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
+  assert.equal(dots.length, 3);
+  assert.ok(dots.every(dot => dot.x === dots[0].x) && dots[0].y < dots[1].y && dots[1].y < dots[2].y);
+  const menu = page.getByRole("menu");
+  await more.press("Enter");
+  await menu.waitFor();
+  assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), ["修改设备名", "设置固定 IP", "拉黑"]);
+  assert.equal(await menu.getByRole("separator").count(), 1);
+  assert.ok(await menu.getByRole("menuitem").evaluateAll(items => items.every(item => item.clientHeight >= 40)));
+  await page.keyboard.press("Escape");
+  await more.and(page.locator(":focus")).waitFor();
+
+  await more.press("Enter");
+  await menu.waitFor();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog", { name: "拉黑设备" }).getByText("02:12:34:56:78:9B").waitFor();
+  await page.keyboard.press("Escape");
+  await more.and(page.locator(":focus")).waitFor();
+  assert.equal(await first.getAttribute("aria-expanded"), "true");
+  assert.equal(await row.locator(".device-identity").getAttribute("aria-expanded"), "false");
 });
 
 test("限速保存和取消待确认时关闭旧表单, 重新加载后按最新配置编辑", async t => {
@@ -284,7 +324,7 @@ test("横屏首屏可以登录, 菜单能滚动到退出登录", async t => {
   await page.getByPlaceholder("请输入密码").fill("test");
   await login.tap();
   await button(page, "打开主菜单").tap();
-  assert.ok(await page.locator(".menu-item").evaluateAll(items =>
+  assert.ok(await page.locator(".sidebar-item").evaluateAll(items =>
     items.length > 1 && items.every(item => item.clientHeight >= 44)));
   await button(page, "退出登录").tap();
   await login.waitFor();
