@@ -11,6 +11,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"capybara/internal/openwrt"
 	"capybara/internal/store"
 )
 
@@ -35,6 +36,8 @@ func TestImportSnapshotFormat(t *testing.T) {
 		{"office.lan", "*"}, {`"hosts"`, `"hosts":[],"hosts"`}, {`"rebootPlan"`, `"rebootPlan2"`},
 		{`"enabled":false`, `"enabled":null`}, {"04:00", "24:00"}, {"[1,7]", "[1,1]"},
 		{`"hostname"`, `"deviceNotes":[],"hostname"`},
+		{`"hostname"`, `"configuredHostname":null,"hostname"`},
+		{`"hostname"`, `"configuredHostname":"a\nb","hostname"`},
 	} {
 		invalid := strings.Replace(string(data), change[0], change[1], 1)
 		if _, err := decodeImportSnapshot([]byte(invalid)); err == nil {
@@ -45,6 +48,34 @@ func TestImportSnapshotFormat(t *testing.T) {
 	legacy := strings.Replace(backupV1, `"maxSessions":64`, `"maxSessions":0`, 1)
 	if _, err := decodeImportSnapshot([]byte(legacy)); err == nil {
 		t.Fatal("accepted malformed legacy snapshot")
+	}
+}
+
+func TestImportOriginalHostnameSnapshot(t *testing.T) {
+	cfg, err := parseBackup([]byte(backupV1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, names := range []openwrt.HostnameState{
+		{Hostname: "old.router", Configured: ""},
+		{Hostname: "old.router", Configured: "old.router"},
+		{Hostname: "Office-Router", Configured: "Saved"},
+	} {
+		cfg.Hostname = names.ConfiguredName()
+		current := configSnapshot{backupConfig: cfg, names: names}
+		data, err := current.system().snapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := decodeImportSnapshot(data)
+		if err != nil || got.hostnameState() != names {
+			t.Fatalf("restored %+v, want %+v, err=%v", got.hostnameState(), names, err)
+		}
+	}
+	// 两处原值只供服务端恢复. 上传文件仅接受一个设备名.
+	extra := strings.Replace(backupV1, `"hostname"`, `"configuredHostname":"Saved","hostname"`, 1)
+	if _, err := parseBackup([]byte(extra)); err == nil {
+		t.Fatal("accepted private hostname in a public backup")
 	}
 }
 
