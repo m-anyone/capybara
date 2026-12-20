@@ -13,19 +13,19 @@ test("cron 异常时暂停下次重启预览, 支持显式修复及停用", () =
   assert.equal(planAction(saved, { ...plan, time: "03:00" }, true), "确认保存");
   assert.equal(planAction({ ...saved, cronIssue: "stopped" }, { ...plan, time: "03:00" }, true), "保存并启动 cron");
   for (const [cronIssue, action] of [
-    ["stopped", "启动并启用 cron"], ["pending", "重试迁移"], ["missing", "重试"],
+    ["stopped", "启动并启用 cron"], ["missing", "重试"],
   ] as const) {
     const issue = { ...saved, cronIssue };
     assert.equal(nextReboot(issue, clock), null);
     assert.equal(planAction(issue, issue), action);
     assert.equal(planAction(issue, { ...plan, enabled: false }), "保存");
   }
-  const paused = { ...saved, enabled: false, cronIssue: "pending" } as const;
-  assert.equal(planAction(paused, paused), "重试迁移");
+  const paused = { ...saved, enabled: false };
+  assert.equal(planAction(paused, paused), null);
 });
 
 test("读取仅报告 cron 状态, 用户确认后原样提交计划字段并恢复", async t => {
-  for (const cronIssue of ["stopped", "pending", "missing"] as const) {
+  for (const cronIssue of ["stopped", "missing"] as const) {
     const issue = { ...saved, cronIssue };
     const api = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
       assert.equal(url, "/api/session/reboot-plan");
@@ -47,7 +47,7 @@ test("拒绝未知 cron 状态, 服务故障和重试保留请求编号", async 
   const api = t.mock.method(globalThis, "fetch");
   const id = "0acbdab47e5121cd";
   const headers = { "X-Request-ID": id };
-  for (const cronIssue of [null, "unsafe", "", 1, ["pending"]]) {
+  for (const cronIssue of [null, "unsafe", "", 1, ["stopped"]]) {
     api.mock.mockImplementation(() => Response.json({ ...saved, cronIssue }, { headers }));
     await assert.rejects(loadPlan(), /响应格式异常.*0acbdab47e5121cd/);
   }

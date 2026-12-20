@@ -31,7 +31,7 @@ test("读回的计划有差异或 cron 状态异常时保留实际结果供核�
   const api = t.mock.method(globalThis, "fetch");
   for (const fields of [
     { time: "05:21" }, { enabled: false }, { days: [1, 2] },
-    { cronIssue: "stopped" }, { cronIssue: "pending" }, { cronIssue: "missing" },
+    { cronIssue: "stopped" }, { cronIssue: "missing" },
   ]) {
     const actual = { ...saved, ...fields };
     api.mock.mockImplementation(async (_: string, init: RequestInit) =>

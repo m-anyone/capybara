@@ -4,7 +4,6 @@ export const weekdays = ["周一", "周二", "周三", "周四", "周五", "周�
 
 export const cronIssues = {
   stopped: { label: "待启动", description: "cron 服务已停止或开机自启已关闭.", action: "启动并启用 cron" },
-  pending: { label: "待迁移", description: "请迁移旧版计划, 以便系统忙时自动跳过定时重启.", action: "重试迁移" },
   missing: { label: "缺少系统组件", description: "请检查 OpenWrt 的 cron 服务及 crond, ucode, logger, date 和 reboot 命令.", action: "重试" },
 } satisfies Record<CronIssue, { label: string; description: string; action: string }>;
 

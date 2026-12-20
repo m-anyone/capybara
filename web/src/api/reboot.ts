@@ -8,7 +8,7 @@ export interface RebootPlan {
   days: number[];
 }
 
-export type CronIssue = "stopped" | "pending" | "missing";
+export type CronIssue = "stopped" | "missing";
 
 export interface SavedPlan extends RebootPlan {
   cronIssue?: CronIssue;
@@ -30,7 +30,7 @@ async function readPlan(response: Response): Promise<SavedPlan | null> {
   if (!response.ok) throw responseError(response, "reboot");
   const plan = await readJSON<SavedPlan>(response, "reboot");
   if (!validPlan(plan) || !validRouterTime(plan.routerTime)
-    || (plan.cronIssue !== undefined && !["stopped", "pending", "missing"].includes(plan.cronIssue))) {
+    || (plan.cronIssue !== undefined && !["stopped", "missing"].includes(plan.cronIssue))) {
     throw responseError(response, "reboot", 502);
   }
   return plan;
