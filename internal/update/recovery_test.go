@@ -1,10 +1,43 @@
 package update
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func registerUpdate(t *testing.T, db string, tx *Trial) {
+	t.Helper()
+	register := func(path string) cleanupFile {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		file, err := trackOpen(f, digestOf(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	tx.candidate = register(tx.executable)
+	info, err := os.Lstat(tx.target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx.original = cleanupFile{tx.target, identify(info)}
+	if !absent(tx.snapshot) {
+		tx.marker = register(tx.snapshot)
+	}
+	if err := tx.save(db + filepath.Base(tx.executable) + ownerSuffix); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func recoveryFixture(t *testing.T, name string) (string, *Trial) {
 	t.Helper()
@@ -20,6 +53,7 @@ func recoveryFixture(t *testing.T, name string) (string, *Trial) {
 			t.Fatal(err)
 		}
 	}
+	registerUpdate(t, db, tx)
 	return db, tx
 }
 
@@ -38,7 +72,6 @@ func TestRecoveryAcrossInterruptions(t *testing.T) {
 		mark, activate bool
 	}{
 		{"snapshot", downloadPrefix + "0", false, false},
-		{"legacy", stagingPrefix + "234", true, false},
 		{"pending", downloadPrefix + "42", true, false},
 		{"activated", downloadPrefix + "4294967295", true, true},
 	} {
@@ -96,7 +129,7 @@ func TestRecoveryKeepsUnverifiedPair(t *testing.T) {
 	if err := os.Chmod(tx.executable, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := scanRecovery(t, db, tx.target, false, false).Finish(nil); err != nil {
+	if err := scanRecovery(t, db, tx.target, false, false).Finish(nil); !errors.Is(err, ErrCleanupConflict) {
 		t.Fatal(err)
 	}
 	checkTrialFile(t, tx.executable, "candidate")
@@ -176,7 +209,8 @@ func TestRecoveryDownloadScope(t *testing.T) {
 	bin := filepath.Dir(tx.target)
 	part := filepath.Join(bin, downloadPrefix+"456")
 	trialFile(t, part, "partial")
-	foreign := []string{stagingPrefix + "987", downloadPrefix, downloadPrefix + "7.bak", downloadPrefix + "12345678901", "x" + downloadPrefix + "1"}
+	registerUpdate(t, db, trial(part, tx.target, db))
+	foreign := []string{stagingPrefix + "987", stagingPrefix + "v1-139", downloadPrefix + "999", downloadPrefix, downloadPrefix + "7.bak", downloadPrefix + "12345678901", "x" + downloadPrefix + "1"}
 	for _, name := range foreign {
 		trialFile(t, filepath.Join(bin, name), "keep")
 	}
@@ -204,11 +238,7 @@ func TestRecoveryPreservesUnsafeFiles(t *testing.T) {
 	} {
 		for _, role := range []string{"candidate", "snapshot"} {
 			t.Run(role+"/"+tc.name, func(t *testing.T) {
-				prefix := downloadPrefix
-				if role == "snapshot" {
-					prefix = stagingPrefix
-				}
-				db, tx := recoveryFixture(t, prefix+"789")
+				db, tx := recoveryFixture(t, downloadPrefix+"789")
 				path := tx.executable
 				if role == "snapshot" {
 					path = tx.snapshot
@@ -222,7 +252,7 @@ func TestRecoveryPreservesUnsafeFiles(t *testing.T) {
 				if role == "snapshot" && tx.mark() == nil {
 					t.Fatal("accepted unsafe snapshot")
 				}
-				if err := scanRecovery(t, db, tx.target, false, false).Finish(nil); err != nil {
+				if err := scanRecovery(t, db, tx.target, false, false).Finish(nil); !errors.Is(err, ErrCleanupConflict) {
 					t.Fatal(err)
 				}
 				for _, file := range []string{tx.snapshot, tx.executable, path + ".real"} {

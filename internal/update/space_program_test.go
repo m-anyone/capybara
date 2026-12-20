@@ -2,6 +2,7 @@ package update
 
 import (
 	"crypto/sha256"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -126,7 +127,7 @@ func TestUpdateCleanupRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	trialFile(t, filepath.Join(staged, "busy"), "busy")
-	if _, err := p.Latest(t.Context()); err != ErrStorage || p.staged != staged {
+	if _, err := p.Latest(t.Context()); !errors.Is(err, ErrStorage) || p.staged != staged {
 		t.Fatal("cleanup failure was lost", err, p.staged)
 	}
 	if err := os.Rename(staged, staged+".busy"); err != nil {

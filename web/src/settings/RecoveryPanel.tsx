@@ -10,6 +10,7 @@ const names = {
 };
 
 function description({ id, state }: RecoveryTask) {
+  if (id === "update" && state === "blocked") return "更新文件或恢复记录已变化, 已暂停清理. 请核对数据库快照和临时文件后重新检查.";
   if (state === "blocked") return "配置可能经过手动修改, 或恢复记录已损坏. 请查看日志并核对配置后重新检查.";
   if (id === "update") return state === "running" ? "正在清理更新后的数据库快照和临时文件." : "更新后的数据库快照和临时文件仍待清理.";
   if (state === "running") return "正在核对并恢复配置.";

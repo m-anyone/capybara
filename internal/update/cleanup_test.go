@@ -21,31 +21,32 @@ func TestRecoveryRetryRemainingOnly(t *testing.T) {
 	done, changed := filepath.Join(bin, downloadPrefix+"11"), filepath.Join(bin, downloadPrefix+"12")
 	trialFile(t, done, "old")
 	trialFile(t, changed, "old")
+	for _, path := range []string{done, changed} {
+		registerUpdate(t, db, trial(path, tx.target, db))
+	}
 	r := scanRecovery(t, db, tx.target, true, false)
 	// 临时失去快照目录的同时, 一份独立下载已被换成同名文件.
 	moveCleanupFile(t, dir, dir+".offline")
 	moveCleanupFile(t, changed, changed+".saved")
 	trialFile(t, changed, "new")
-	if err := r.Finish(nil); err == nil || errors.Is(err, ErrCleanupConflict) || len(r.pending) != 2 {
+	if err := r.Finish(nil); err == nil || errors.Is(err, ErrCleanupConflict) || len(r.pending) != 3 {
 		t.Fatalf("temporary failure lost: %v, remaining=%d", err, len(r.pending))
 	}
-	if !absent(done) {
-		t.Fatal("independent cleanup stalled")
-	}
+	checkTrialFile(t, done, "old")
 	checkTrialFile(t, tx.executable, "candidate")
 	checkTrialFile(t, changed, "new")
 
 	// 下一次只重试未完成项. 已清理的名称被新下载复用, 同时还有全新的下载.
 	moveCleanupFile(t, dir+".offline", dir)
 	fresh := filepath.Join(bin, downloadPrefix+"13")
-	trialFile(t, done, "new download")
 	trialFile(t, fresh, "fresh download")
 	if err := r.Finish(nil); !errors.Is(err, ErrCleanupConflict) || len(r.pending) != 1 {
 		t.Fatalf("expected only conflict: %v, remaining=%d", err, len(r.pending))
 	}
-	if !absent(tx.executable) || !absent(tx.snapshot) {
+	if !absent(done) || !absent(tx.executable) || !absent(tx.snapshot) {
 		t.Fatal("missed retry of original pair")
 	}
+	trialFile(t, done, "new download")
 	checkTrialFile(t, changed, "new")
 	moveCleanupFile(t, changed+".saved", changed)
 	if err := r.Finish(nil); err != nil || len(r.pending) != 0 || !absent(changed) {
@@ -125,4 +126,21 @@ func TestRecoveryRetryTrial(t *testing.T) {
 	checkTrialFile(t, tx.snapshot, "reused name")
 	checkTrialFile(t, db, "latest settings")
 	checkTrialFile(t, tx.target, "candidate")
+}
+
+func TestCleanupAfterManualReview(t *testing.T) {
+	db, tx := recoveryFixture(t, downloadPrefix+"43")
+	r := scanRecovery(t, db, tx.target, true, false)
+	moveCleanupFile(t, tx.receipt.path, tx.receipt.path+".saved")
+	if !errors.Is(r.Finish(nil), ErrCleanupConflict) {
+		t.Fatal("accepted missing receipt")
+	}
+	for _, path := range []string{tx.executable, tx.snapshot} {
+		moveCleanupFile(t, path, path+".saved")
+	}
+	if err := r.Finish(nil); err != nil || len(r.pending) != 0 {
+		t.Fatal("manual cleanup still pending", err)
+	}
+	checkTrialFile(t, tx.executable+".saved", "candidate")
+	checkTrialFile(t, tx.snapshot+".saved", "old snapshot")
 }

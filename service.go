@@ -46,7 +46,10 @@ func serve(ctx context.Context, addr, path string, trial *update.Trial, guard *r
 	for {
 		program := update.NewProgram(s.path)
 		restart, err := s.run(ctx, web, program, failure)
-		if program.Discard() != nil {
+		cleanupErr := program.Discard()
+		if errors.Is(cleanupErr, update.ErrCleanupConflict) {
+			diagnostics.Warn(ctx, "service.cleanup", "failed", diagnostics.Reason("conflict"))
+		} else if cleanupErr != nil {
 			diagnostics.Warn(ctx, "service.cleanup", "failed", diagnostics.Reason("storage"))
 		}
 		if !restart || ctx.Err() != nil {
@@ -55,8 +58,20 @@ func serve(ctx context.Context, addr, path string, trial *update.Trial, guard *r
 		// exec 成功后内核直接接管. 快照写入或进程切换失败时重新打开当前版本.
 		s.trial, s.recovery = nil, nil
 		failure = "restart"
-		if errors.Is(err, update.ErrStorage) {
+		switch {
+		case errors.Is(cleanupErr, update.ErrCleanupConflict):
+			failure = "conflict"
+		case errors.Is(err, update.ErrVerification):
+			failure = "verification"
+		case errors.Is(err, update.ErrStorage):
 			failure = "storage"
+		}
+		// 交接失败后继续运行旧版, 将未清理的文件纳入同一套恢复检查.
+		if cleanupErr != nil {
+			s.recovery, err = update.Recover(path)
+			if err != nil {
+				diagnostics.Warn(ctx, "service.recovery", "failed", diagnostics.Reason("storage"))
+			}
 		}
 		diagnostics.Error(ctx, "service.restart", "failed", diagnostics.Reason(failure))
 	}

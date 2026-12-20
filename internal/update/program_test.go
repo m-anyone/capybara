@@ -46,11 +46,13 @@ func TestProgramStageAndConfirm(t *testing.T) {
 		t.Fatal("accepted modified executable")
 	}
 	path := program.staged
+	if _, err := program.Latest(t.Context()); !errors.Is(err, ErrCleanupConflict) {
+		t.Fatal("expected changed program to be retained", err)
+	}
+	checkTrialFile(t, path, binary+"\n")
+	moveCleanupFile(t, path, filepath.Join(t.TempDir(), "changed"))
 	if _, err := program.Latest(t.Context()); err != nil {
 		t.Fatal(err)
-	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatal("stale download retained")
 	}
 	asset = packageAsset(t, strings.Replace(binary, "1.12.3", "1.11.1", 1), "capybara")
 	if err := program.stage(t.Context(), r, nil); err != ErrVerification {

@@ -82,6 +82,24 @@ test("恢复状态加载失败时仍能编辑端口, 重新加载后展示待恢
   await panel.getByText("流量归档", { exact: true }).waitFor();
 });
 
+test("更新文件冲突时暂停清理, 核对后可重新检查", async t => {
+  const { page, panel, visit } = await settings(t, 1280);
+  const writes: unknown[] = [];
+  await page.route(recover, route => {
+    if (route.request().method() === "POST") {
+      writes.push(route.request().postDataJSON());
+      return route.fulfill({ status: 202, json: empty });
+    }
+    return route.fulfill({ json: writes.length ? empty : { revision, tasks: [{ id: "update", state: "blocked" }] } });
+  });
+  await visit();
+  await panel.getByText(/已暂停清理.*核对数据库快照和临时文件/).waitFor();
+  assert.deepEqual(writes, []);
+  await panel.getByRole("button", { name: "重新检查" }).tap();
+  await panel.waitFor({ state: "hidden" });
+  assert.deepEqual(writes, [{ id: "update", expected: revision }]);
+});
+
 test("后台重试的状态随轮询更新, WiFi 手动配置冲突只在用户确认后复查", async t => {
   const { page, panel, visit } = await settings(t, 1280);
   let reads = 0;

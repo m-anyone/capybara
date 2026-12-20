@@ -1,9 +1,9 @@
 package update
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -17,7 +17,7 @@ import (
 const (
 	installed      = "/usr/bin/capybara"
 	stagingPrefix  = ".capybara-update-"
-	downloadPrefix = stagingPrefix + "v1-"
+	downloadPrefix = stagingPrefix + "v2-"
 )
 
 var errInstall = errors.New("update: service installation unavailable")
@@ -29,6 +29,7 @@ type Program struct {
 	database    string
 	probeVolume func(string) (volume, error)
 	staged      string
+	files       cleanupPair
 	release     Release
 	payload     [sha256.Size]byte
 	restart     chan struct{}
@@ -58,10 +59,11 @@ func running(path string) bool {
 func (p *Program) Discard() error {
 	if p.staged != "" {
 		// 清理失败时保留路径, 以便下次检查更新时重试.
-		if err := discard(p.staged); err != nil {
-			return ErrStorage
+		if err := p.files.cleanup(); err != nil {
+			return errors.Join(ErrStorage, err)
 		}
 		p.staged = ""
+		p.files = cleanupPair{}
 	}
 	return nil
 }
@@ -99,13 +101,20 @@ func (p *Program) stage(ctx context.Context, r Release, progress func(int64)) er
 		if err != nil {
 			return nil, p.writeFailure(size)
 		}
+		// 先记录打开的文件, 确认登记已落盘后才写入下载内容.
+		p.staged = file.Name()
+		p.files.candidate, err = trackOpen(file, "")
+		if err != nil || p.files.save(p.database+filepath.Base(p.staged)+ownerSuffix) != nil {
+			return nil, ErrStorage
+		}
 		return io.MultiWriter(file, hash), nil
 	}, progress)
 	if file == nil {
 		return err
 	}
-	if err == nil && (file.Chmod(0755) != nil || file.Sync() != nil) {
-		err = ErrStorage
+	if err == nil {
+		copy(p.payload[:], hash.Sum(nil))
+		err = p.sealDownload(file)
 	}
 	if closeErr := file.Close(); err == nil && closeErr != nil {
 		err = ErrStorage
@@ -114,10 +123,9 @@ func (p *Program) stage(ctx context.Context, r Release, progress func(int64)) er
 	if err == nil {
 		err = p.checkSpace(0)
 	}
-	p.staged = file.Name()
 	if err != nil {
-		if p.Discard() != nil {
-			return ErrStorage
+		if discardErr := p.Discard(); discardErr != nil {
+			return discardErr
 		}
 		if err == ErrStorage {
 			return p.writeFailure(binarySize)
@@ -125,33 +133,47 @@ func (p *Program) stage(ctx context.Context, r Release, progress func(int64)) er
 		return err
 	}
 	p.release = r
-	copy(p.payload[:], hash.Sum(nil))
+	return nil
+}
+
+// 先同步文件并登记完整摘要, 再赋予执行权限. 恢复时可核对权限切换前后的文件.
+func (p *Program) sealDownload(file *os.File) error {
+	candidate, err := trackOpen(file, hex.EncodeToString(p.payload[:]))
+	if err != nil || candidate.id.Mode != 0600 || candidate.check() != nil || file.Sync() != nil {
+		return ErrStorage
+	}
+	p.files.candidate = candidate
+	if p.files.save(p.files.receipt.path) != nil || file.Chmod(0755) != nil {
+		return ErrStorage
+	}
+	p.files.candidate.id.Mode = 0755
+	// 数据库和程序可能位于不同分区. 建立快照前先持久化候选文件名.
+	if file.Sync() != nil || syncParent(p.staged) != nil || p.files.candidate.check() != nil {
+		return ErrStorage
+	}
 	return nil
 }
 
 // 即使下载后等待了很久, 重启前仍要重新验证本地内容, 以及目标系统能否执行这个版本.
 func (p *Program) verify(ctx context.Context, r Release) error {
-	if r != p.release {
+	if r != p.release || p.staged == "" || p.files.candidate.id.Mode != 0755 ||
+		p.files.candidate.id.Digest != hex.EncodeToString(p.payload[:]) || p.files.receipt.verify() != nil {
 		return ErrVerification
 	}
-	f, err := os.OpenFile(p.staged, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := p.files.candidate.verified()
 	if err != nil {
 		return ErrVerification
 	}
 	defer f.Close()
-	stat, err := f.Stat()
-	if err != nil || !stat.Mode().IsRegular() || stat.Mode().Perm() != 0755 || stat.Size() > maxBinary ||
-		stat.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) || stat.Sys().(*syscall.Stat_t).Nlink != 1 {
-		return ErrVerification
-	}
-	hash := sha256.New()
-	if _, err := io.Copy(hash, io.LimitReader(f, stat.Size()+1)); err != nil || !bytes.Equal(hash.Sum(nil), p.payload[:]) {
-		return ErrVerification
-	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, p.staged, "version").Output()
-	if err != nil || string(out) != r.Version+"\n" {
+	cmd := exec.CommandContext(ctx, p.staged, "version")
+	if runtime.GOOS == "linux" {
+		cmd.Path = "/proc/self/fd/3"
+		cmd.ExtraFiles = []*os.File{f}
+	}
+	out, err := cmd.Output()
+	if err != nil || string(out) != r.Version+"\n" || p.files.candidate.check() != nil {
 		return ErrVerification
 	}
 	return nil

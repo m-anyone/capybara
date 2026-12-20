@@ -22,6 +22,14 @@ test("更新中断后读取原版本及自动恢复提示", async t => {
   assert.match(updateError(result), /已自动恢复原版本/);
 });
 
+test("同名文件被替换时提示先核对文件", async t => {
+  const status = { ...idle, state: "failed", reason: "conflict" };
+  t.mock.method(globalThis, "fetch", async () => Response.json(status));
+  const result = await updateStatus();
+  assert.ok(result);
+  assert.match(updateError(result), /已保留.*核对.*重新检查更新/);
+});
+
 test("空间不足时显示对应分区, 所需和可用容量, 清理建议及请求编号", async t => {
   const api = t.mock.method(globalThis, "fetch", async () => Response.json(lowSpace));
   for (const [target, label] of [["shared", "路由器"], ["program", "程序分区"], ["database", "数据库分区"]]) {

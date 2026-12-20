@@ -1,12 +1,13 @@
 package update
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"syscall"
 
+	"capybara/internal/atomicfile"
 	"capybara/internal/rebootlock"
 )
 
@@ -17,27 +18,12 @@ type Trial struct {
 	executable string
 	target     string
 	snapshot   string
+	database   string
 	cleanupPair
 }
 
 func trial(staged, target, database string) *Trial {
-	return &Trial{executable: staged, target: target, snapshot: database + filepath.Base(staged)}
-}
-
-// 先启动候选文件, 原程序仍留在 procd 使用的固定位置. exec 保留 PID, 启动参数和日志管道.
-func (p *Program) Exec(ctx context.Context, snapshot func(context.Context, string) error) error {
-	if !p.Supported() || p.staged == "" {
-		return errInstall
-	}
-	return trial(p.staged, p.path, p.database).launch(ctx, snapshot)
-}
-
-func (t *Trial) launch(ctx context.Context, snapshot func(context.Context, string) error) error {
-	if err := snapshot(ctx, t.snapshot); err != nil {
-		return ErrStorage
-	}
-	defer os.Remove(t.snapshot)
-	return syscall.Exec(t.executable, os.Args, append(os.Environ(), trialKey+"=1"))
+	return &Trial{executable: staged, target: target, database: database, snapshot: database + filepath.Base(staged)}
 }
 
 // 在线更新只支持固定安装路径. 通过独立文件锁保护下载、试运行和启动清理,
@@ -83,24 +69,39 @@ func WasRolledBack() bool {
 	return failed
 }
 
-// 候选程序在打开 SQLite 前将快照本身标记为待完成. 兼容只生成普通快照的旧版.
-// 先持久化候选文件所在目录, 使掉电后可以通过同名候选文件判断切换进度.
+// 试运行继承停机前的登记, 在打开 SQLite 前独占发布进度标记.
 func (t *Trial) mark() error {
+	p, err := loadPair(t.database, t.target, filepath.Base(t.executable))
+	if err != nil {
+		return err
+	}
+	if p.marker.path != t.snapshot || p.candidate.path != t.executable || p.candidate.id.Mode != 0755 ||
+		p.marker.id.Digest == "" || p.candidate.id.Digest == "" || p.candidate.verify() != nil || p.marker.verify() != nil {
+		return ErrVerification
+	}
+	t.original = p.original
+	if !t.originalInstalled() {
+		return ErrVerification
+	}
 	if err := syncParent(t.executable); err != nil {
 		return err
 	}
-	pending := t.snapshot + pendingSuffix
-	marker := trackFile(t.snapshot, 0600)
-	if marker.info == nil || !absent(pending) {
-		return errInstall
+	if p.receipt.check() != nil || p.marker.check() != nil || p.candidate.check() != nil {
+		return ErrVerification
 	}
-	if err := os.Rename(t.snapshot, pending); err != nil {
+	pending := t.snapshot + pendingSuffix
+	if err := atomicfile.RenameNew(t.snapshot, pending); err != nil {
 		return err
 	}
 	t.snapshot = pending
-	marker.path = pending
-	t.cleanupPair = cleanupPair{marker: marker, candidate: trackFile(t.executable, 0755)}
+	p.marker.path = pending
+	t.cleanupPair = p
 	return syncParent(t.snapshot)
+}
+
+func (t *Trial) originalInstalled() bool {
+	info, err := os.Lstat(t.target)
+	return err == nil && owned(info) && t.original.id == identify(info)
 }
 
 // 程序切换是升级的分界点. rename 成功后即使同步失败也应由固定路径上的
@@ -108,6 +109,12 @@ func (t *Trial) mark() error {
 func (t *Trial) Activate() error {
 	if t == nil {
 		return nil
+	}
+	// 试运行期间外部替换的程序或快照由管理员处理. 此处所有文件都必须存在.
+	if t.receipt.verify() != nil || t.marker.verify() != nil || t.candidate.verify() != nil ||
+		t.candidate.path != t.executable || t.receipt.check() != nil || t.marker.check() != nil ||
+		!t.originalInstalled() || t.candidate.check() != nil {
+		return ErrVerification
 	}
 	if err := os.Rename(t.executable, t.target); err != nil {
 		return err
@@ -122,9 +129,17 @@ func (t *Trial) Rollback() error {
 	if t == nil || t.executable == "" {
 		return nil
 	}
+	f, err := t.original.verified()
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if !t.originalInstalled() {
+		return ErrVerification
+	}
 	// 清理失败时仍启动原版, 留给下次启动重试.
 	_ = t.cleanup()
-	return syscall.Exec(t.target, os.Args, append(os.Environ(), rolledBack+"=1"))
+	return syscall.Exec("/proc/self/fd/"+strconv.Itoa(int(f.Fd())), os.Args, append(os.Environ(), rolledBack+"=1"))
 }
 
 func syncParent(path string) error {

@@ -23,22 +23,27 @@ func checkTrialFile(t *testing.T, path, want string) {
 func TestTrialActivationFailure(t *testing.T) {
 	dir := t.TempDir()
 	database := filepath.Join(dir, "state.db")
-	tx := trial(filepath.Join(dir, stagingPrefix+"100"), dir, database)
+	tx := trial(filepath.Join(dir, downloadPrefix+"100"), filepath.Join(dir, "installed"), database)
+	trialFile(t, tx.target, "installed")
 	trialFile(t, tx.snapshot, "snapshot")
 	trialFile(t, tx.executable, "candidate")
 	trialFile(t, database, "live data")
 	if err := os.Chmod(tx.executable, 0755); err != nil {
 		t.Fatal(err)
 	}
+	registerUpdate(t, database, tx)
 	if err := tx.mark(); err != nil {
 		t.Fatal(err)
 	}
+	moveCleanupFile(t, tx.target, tx.target+".old")
+	trialFile(t, tx.target, "replacement")
 	if tx.Activate() == nil || tx.executable == "" {
 		t.Fatal("expected install failure before switching")
 	}
 	if err := tx.cleanup(); err != nil {
 		t.Fatal(err)
 	}
+	checkTrialFile(t, tx.target, "replacement")
 	checkTrialFile(t, database, "live data")
 	if !absent(tx.executable) || !absent(tx.snapshot) {
 		t.Fatal("stale update files")

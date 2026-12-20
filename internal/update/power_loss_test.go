@@ -35,6 +35,7 @@ func TestPowerLoss(t *testing.T) {
 				t.Fatal(err)
 			}
 			version := seedUpgrade(t, path, tx.snapshot)
+			registerUpdate(t, path, tx)
 			cut := func(when string) {
 				t.Helper()
 				ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)

@@ -184,6 +184,8 @@ func TestUpdateRecovery(t *testing.T) {
 		}
 	}
 	run(checkBody, "failed", "rate_limit")
+	u.checkErr = errors.Join(update.ErrStorage, update.ErrCleanupConflict)
+	run(checkBody, "failed", "conflict")
 	u.checkErr = nil
 	run(checkBody, "available", "")
 	run(downloadBody, "failed", "verification")

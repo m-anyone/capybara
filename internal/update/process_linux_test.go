@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,7 +25,7 @@ func TestProcessHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"success", "rollback"} {
+	for _, mode := range []string{"success", "rollback", "before-exec", "before-activate"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			target := filepath.Join(dir, "capybara")
@@ -47,13 +48,22 @@ func TestProcessHandoff(t *testing.T) {
 				t.Fatalf("handoff: %v %s", err, out)
 			}
 			current, err := os.Stat(target)
-			if err != nil || os.SameFile(current, old) != (mode == "rollback") {
+			if err != nil || os.SameFile(current, old) != (mode != "success") {
 				t.Fatal("wrong executable after handoff")
+			}
+			db := filepath.Join(dir, "state")
+			if mode == "before-exec" || mode == "before-activate" {
+				checkTrialFile(t, db, "rollback")
+				r := scanRecovery(t, db, target, false, false)
+				if !errors.Is(r.Finish(nil), ErrCleanupConflict) || absent(staged) || absent(staged+".old") {
+					t.Fatal("lost replacement after interrupted handoff")
+				}
+				return
 			}
 			if _, err := os.Stat(staged); !os.IsNotExist(err) {
 				t.Fatal("staged executable retained")
 			}
-			checkTrialFile(t, filepath.Join(dir, "state"), mode)
+			checkTrialFile(t, db, mode)
 		})
 	}
 }
@@ -65,6 +75,7 @@ func testHandoffProcess(t *testing.T, dir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	mode := os.Getenv("CAPYBARA_TEST_MODE")
 	if WasRolledBack() {
 		if !running(target) {
 			t.Fatal("failed to return to installed program")
@@ -81,14 +92,30 @@ func testHandoffProcess(t *testing.T, dir string) {
 		}
 		trialFile(t, database, "rollback")
 		tx = trial(filepath.Join(dir, downloadPrefix+"12345"), target, database)
-		t.Fatal(tx.launch(t.Context(), func(_ context.Context, snapshot string) error {
-			return os.WriteFile(snapshot, []byte("older snapshot"), 0600)
-		}))
+		registerUpdate(t, database, tx)
+		err := tx.launch(t.Context(), func(_ context.Context, snapshot *os.File) error {
+			if mode == "before-exec" {
+				changeUpdateFile(t, tx.executable, true)
+			}
+			_, err := snapshot.WriteString("older snapshot")
+			return err
+		})
+		if mode == "before-exec" && errors.Is(err, ErrVerification) {
+			return
+		}
+		t.Fatal(err)
 	}
 	if os.Getenv("CAPYBARA_TEST_PID") != strconv.Itoa(os.Getpid()) || running(target) {
 		t.Fatal("invalid trial process")
 	}
-	if os.Getenv("CAPYBARA_TEST_MODE") == "rollback" {
+	if mode == "before-activate" {
+		changeUpdateFile(t, tx.executable, true)
+		if !errors.Is(tx.Activate(), ErrVerification) {
+			t.Fatal("accepted replacement during trial")
+		}
+		t.Fatal(tx.Rollback())
+	}
+	if mode == "rollback" {
 		t.Fatal(tx.Rollback())
 	}
 	if err := tx.Activate(); err != nil || !running(target) {

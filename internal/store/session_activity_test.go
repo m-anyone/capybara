@@ -83,7 +83,7 @@ func TestSessionActivityPersistence(t *testing.T) {
 	now = now.Add(time.Minute)
 	checkSession(t, s, id, key, true)
 	snapshot := filepath.Join(dir, "upgrade.db")
-	if err := s.Snapshot(ctx, snapshot); err != nil {
+	if err := saveSnapshot(ctx, s, snapshot); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(time.Minute)

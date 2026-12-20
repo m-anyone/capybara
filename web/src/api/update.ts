@@ -7,6 +7,7 @@ const reasons = {
   no_release: "GitHub 暂无正式版本, 请稍后再检查",
   rate_limit: "GitHub 请求次数已达上限, 请稍后重试",
   release: "发布文件或校验信息异常, 请检查 GitHub 发布记录",
+  conflict: "更新文件已被修改, 已保留相关文件. 请核对后重新检查更新",
   verification: "更新文件校验失败, 请重新下载",
   space: "存储空间不足, 请清理后重新检查更新",
   storage: "无法保存更新文件, 请检查剩余空间和目录权限",

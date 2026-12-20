@@ -1,10 +1,20 @@
 package store
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func saveSnapshot(ctx context.Context, db *Store, path string) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	return db.Snapshot(ctx, file)
+}
 
 func TestUpgradeSnapshot(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "private", "service.db")
@@ -18,7 +28,7 @@ func TestUpgradeSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := dbPath + ".snapshot"
-	if err := db.Snapshot(t.Context(), path); err != nil {
+	if err := saveSnapshot(t.Context(), db, path); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
@@ -27,7 +37,7 @@ func TestUpgradeSnapshot(t *testing.T) {
 	if err := db.SetPort(t.Context(), 9080); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Snapshot(t.Context(), path); !os.IsExist(err) {
+	if err := saveSnapshot(t.Context(), db, path); !os.IsExist(err) {
 		t.Fatal("overwrote previous snapshot")
 	}
 	copy := openStore(t, path)

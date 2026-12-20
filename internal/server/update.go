@@ -226,6 +226,8 @@ func (u *updateTask) stop() {
 func updateFailure(err error) (string, *update.SpaceError) {
 	var space *update.SpaceError
 	switch {
+	case errors.Is(err, update.ErrCleanupConflict):
+		return "conflict", nil
 	case errors.As(err, &space):
 		// 只向登录用户提供固定分区标识和检查时的容量快照. 容量异常时沿用通用存储错误.
 		if space != nil && space.AvailableBytes >= 0 && space.RequiredBytes > space.AvailableBytes {

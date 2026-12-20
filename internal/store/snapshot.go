@@ -3,26 +3,38 @@ package store
 import (
 	"context"
 	"os"
+	"syscall"
 )
 
-// 服务已停止接收请求. 由 SQLite 生成完整快照, 兼作跨进程升级进度标记.
-func (s *Store) Snapshot(ctx context.Context, path string) error {
-	// 在线更新快照包含停服前的最后一次会话访问.
+// 调用方独占创建并登记快照文件. SQLite 使用路径打开文件, 写入前后均核对原始描述符.
+func (s *Store) Snapshot(ctx context.Context, file *os.File) error {
 	if err := s.flushSessions(ctx); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	info, err := file.Stat()
 	if err != nil {
 		return err
 	}
-	if _, err = s.db.ExecContext(ctx, "VACUUM INTO ?", path); err == nil {
-		err = f.Sync()
+	if !info.Mode().IsRegular() || info.Mode() != 0600 || info.Size() != 0 {
+		return os.ErrInvalid
 	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
+	check := func(empty bool) error {
+		current, err := os.Lstat(file.Name())
+		if err != nil {
+			return err
+		}
+		stat := current.Sys().(*syscall.Stat_t)
+		if !os.SameFile(info, current) || current.Mode() != 0600 || stat.Nlink != 1 ||
+			stat.Uid != uint32(os.Geteuid()) || empty && current.Size() != 0 {
+			return os.ErrInvalid
+		}
+		return nil
 	}
-	if err != nil {
-		_ = os.Remove(path)
+	if err := check(true); err != nil {
+		return err
 	}
-	return err
+	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", file.Name()); err != nil {
+		return err
+	}
+	return check(false)
 }

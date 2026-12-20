@@ -4,84 +4,85 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
-	"syscall"
+	"strings"
 )
 
 // ErrCleanupConflict 表示原路径上的文件已被更改, 需要管理员核对.
 var ErrCleanupConflict = errors.New("update: cleanup file changed")
 
-type cleanupFile struct {
-	path string
-	info os.FileInfo
+type cleanupPair struct {
+	receipt, marker, candidate, original cleanupFile
 }
 
-func owned(info os.FileInfo) bool {
-	stat := info.Sys().(*syscall.Stat_t)
-	return stat.Nlink == 1 && stat.Uid == uint32(os.Geteuid())
-}
-
-// 只在扫描和试运行交接时登记清理对象. 后台重试始终沿用当时的身份和权限.
-func trackFile(path string, modes ...os.FileMode) cleanupFile {
-	info, err := os.Lstat(path)
-	if err != nil || !slices.Contains(modes, info.Mode()) || !owned(info) {
-		return cleanupFile{}
-	}
-	return cleanupFile{path, info}
-}
-
-func (f *cleanupFile) check() error {
-	if f.info == nil {
+// 成功移除后只重试目录同步. 即使名称被重复使用, 后续清理也保留新文件.
+func (f *cleanupFile) remove() error {
+	if f.path == "" {
 		return nil
 	}
-	info, err := os.Lstat(f.path)
-	if os.IsNotExist(err) {
-		// 上级目录暂时不可用时, 保留这项清理的原始身份.
+	if f.id != (fileID{}) {
+		if err := f.verify(); err == nil {
+			if err := os.Remove(f.path); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+		} else if !os.IsNotExist(err) {
+			return err
+		} else if _, err := os.Stat(filepath.Dir(f.path)); err != nil {
+			return err
+		}
+		f.id = fileID{}
+	}
+	if err := syncParent(f.path); err != nil {
+		return err
+	}
+	*f = cleanupFile{}
+	return nil
+}
+
+// 管理员已经移走整组文件时结束重试. 只缺归属记录时保留其余文件.
+func (p *cleanupPair) checkReceipt() error {
+	if err := p.receipt.verify(); !os.IsNotExist(err) {
+		return err
+	}
+	for _, f := range []cleanupFile{p.receipt, p.marker, p.candidate} {
+		if f.path == "" {
+			continue
+		}
 		if _, err := os.Stat(filepath.Dir(f.path)); err != nil {
 			return err
 		}
-		f.info = nil
-		return nil
+		if !absent(f.path) {
+			return ErrCleanupConflict
+		}
 	}
-	if err != nil {
-		return err
-	}
-	if !os.SameFile(f.info, info) || !owned(info) || info.Mode() != f.info.Mode() ||
-		info.Size() != f.info.Size() || !info.ModTime().Equal(f.info.ModTime()) {
-		return ErrCleanupConflict
-	}
+	*p = cleanupPair{}
 	return nil
 }
 
-func (f *cleanupFile) remove() error {
-	if err := f.check(); err != nil || f.info == nil {
-		return err
-	}
-	if err := discard(f.path); err != nil {
-		return err
-	}
-	f.info = nil
-	return nil
-}
-
-type cleanupPair struct {
-	marker, candidate cleanupFile
-}
-
-// 先核对配对文件, 再移除快照并同步目录, 最后删除候选文件.
-// 已删除的文件只保留待同步的目录路径, 重试时同名新文件归新操作所有.
+// 同组文件在首次删除前一起核对. 快照和候选文件所在目录均同步后才清除归属记录.
 func (p *cleanupPair) cleanup() error {
-	if p.marker.path != "" {
-		if err := p.candidate.check(); err != nil {
+	if p.receipt.id != (fileID{}) && (p.marker.path != "" || p.candidate.path != "") {
+		if err := p.checkReceipt(); err != nil {
 			return err
+		}
+	}
+	if p.marker.path != "" {
+		if err := p.candidate.optional(); err != nil {
+			return err
+		}
+		// 标记仍在但候选已消失时, 必须核实它确实已切换到安装路径.
+		if p.candidate.path != "" && absent(p.candidate.path) && !absent(p.marker.path) {
+			fixed := cleanupFile{p.original.path, p.candidate.id}
+			if !strings.HasSuffix(p.marker.path, pendingSuffix) || fixed.verify() != nil {
+				return ErrCleanupConflict
+			}
+			p.candidate = cleanupFile{}
 		}
 		if err := p.marker.remove(); err != nil {
 			return err
 		}
-		if err := syncParent(p.marker.path); err != nil {
-			return err
-		}
-		p.marker = cleanupFile{}
 	}
-	return p.candidate.remove()
+	if err := p.candidate.remove(); err != nil {
+		return err
+	}
+	return p.receipt.remove()
 }
