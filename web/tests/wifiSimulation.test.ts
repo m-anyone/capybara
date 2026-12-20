@@ -45,6 +45,20 @@ test("新增双频 WiFi 从零台连接开始, 仅保存公开字段, 删除与�
   await assert.rejects(api.deleteWiFi(ref));
 });
 
+test("删除需重新确认增减的频段, 运行状态和连接数变化允许继续删除", async () => {
+  const api = simulateWiFi();
+  const [home, iot] = (await api.loadWiFi())!.networks;
+  const expanded = (await api.setWiFiBands(iot, ["radio0", "radio1"]))!;
+  await assert.rejects(api.deleteWiFi(iot), { status: 409 });
+  assert.deepEqual(await api.loadWiFi(), expanded);
+  const reduced = (await api.setWiFiBands(home, ["radio0"]))!;
+  await assert.rejects(api.deleteWiFi(home), { status: 409 });
+  assert.deepEqual(await api.loadWiFi(), reduced);
+  api.set5GHzState("failed");
+  const confirmed = { ...expanded.networks[1], connected: 8 };
+  assert.deepEqual((await api.deleteWiFi(confirmed))?.networks.map(n => n.id), [home.id]);
+});
+
 test("双频编辑保持网段和权限, 变更后重置连接数, 拒绝过期标识与冲突", async () => {
   const api = simulateWiFi();
   const before = (await api.loadWiFi())!;

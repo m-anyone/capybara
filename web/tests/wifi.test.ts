@@ -74,10 +74,14 @@ test("新增保留 SSID 和密码首尾空格, 默认关闭有线 LAN 互访和�
   assert.deepEqual(await addWiFi(form), config);
   assert.deepEqual(await addWiFi({ ...form, lan: true }), config);
   assert.deepEqual(await deleteWiFi(network), config);
+  const dual = { ...network, secondary: "radio1", connected: 5, admin: true };
+  assert.deepEqual(await deleteWiFi(dual), config);
   assert.deepEqual(sent, [
-    ["POST", { ...input, lan: false, admin: false }], ["POST", { ...input, lan: true, admin: false }], ["DELETE", ref],
+    ["POST", { ...input, lan: false, admin: false }], ["POST", { ...input, lan: true, admin: false }],
+    ["DELETE", { ...ref, expectedRadios: ["radio0"] }],
+    ["DELETE", { ...ref, expectedRadios: ["radio0", "radio1"] }],
   ]);
-  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [60_000, 60_000, 60_000]);
+  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), Array(4).fill(60_000));
 });
 
 test("新增时可指定启用状态, 同源 PATCH 仅发送网络标识与目标状态", async t => {
@@ -333,6 +337,9 @@ test("校验标识, SSID, 密码, 加密方式和访问权限, 本地拦截无�
     await assert.rejects(setWiFiEnabled({ ...ref, ...patch }, true), SessionError);
     await assert.rejects(setWiFiBands({ ...ref, ...patch }, ["radio1"]), SessionError);
   }
+  for (const secondary of ["", "radio0", "radio-1", null as unknown as string]) {
+    await assert.rejects(deleteWiFi({ ...ref, secondary }), { status: 400 });
+  }
   for (const { ssid } of names) {
     assert.ok(wiFiEditError(network, ssid, "", config));
     await assert.rejects(editWiFi(ref, ssid), SessionError);
@@ -383,6 +390,9 @@ test("WiFi 接口处理会话过期和配置冲突, 使用本地错误提示", a
   assert.equal(await setWiFiEnabled(ref, false), null);
   assert.equal(await setWiFiAccess(network, true, false, false), null);
   assert.equal(await setWiFiBands(ref, ["radio1"]), null);
+  api.mock.mockImplementation(() => new Response(null, { status: 409, headers: { "X-Request-ID": "0123456789abcdef" } }));
+  await assert.rejects(deleteWiFi(network), err => err instanceof SessionError && err.status === 409
+    && /已取消删除.*0123456789abcdef/.test(message(err)));
   for (const [status, reason] of [[400, /配置无效/], [409, /同名网络.*无线设备状态.*局域网配置/], [422, /独立网段/], [424, /等待恢复.*自动重试/], [500, /回滚失败/], [503, /暂时失败/]] as const) {
     api.mock.mockImplementation(() => new Response("internal detail", { status }));
     await assert.rejects(addWiFi(input), err => err instanceof SessionError && err.status === status

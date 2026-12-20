@@ -18,7 +18,14 @@ interface Props {
 export function WiFiPage({ onChange, api = wifiAPI }: Props) {
   const [action, setAction] = useState<WiFiAction | { kind: "radio"; radio: EditableRadio }>();
   // 弹窗期间冻结列表, 让提交结果成为下一次轮询的起点.
-  const { saved, apply, error, retry } = useSetting(api.loadWiFi, onChange, action ? null : 10_000);
+  const { saved, apply, clear, error, retry } = useSetting(api.loadWiFi, onChange, action ? null : 10_000);
+
+  function closeDialog(stale: boolean) {
+    // 关闭冲突弹窗时立即重新读取, 等最新列表返回后再开放编辑和删除.
+    if (stale) clear();
+    setAction(undefined);
+  }
+
   if (error) return (
     <div className="flex flex-wrap items-center gap-3">
       <span className="text-danger">{error}</span>
@@ -58,7 +65,7 @@ export function WiFiPage({ onChange, api = wifiAPI }: Props) {
       {action && (action.kind === "radio" ? (
         <RadioDialog api={api} radio={action.radio} networks={networks} onClose={() => setAction(undefined)} onSave={apply} />
       ) : (
-        <WiFiDialog api={api} action={action} config={saved} onClose={() => setAction(undefined)} onSave={apply} />
+        <WiFiDialog api={api} action={action} config={saved} onClose={closeDialog} onSave={apply} />
       ))}
     </div>
   );

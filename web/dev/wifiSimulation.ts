@@ -127,6 +127,8 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
     },
     async deleteWiFi(ref) {
       const item = findManaged(ref);
+      // findManaged 已核对主网卡, 再核对用户确认的另一块网卡.
+      if (item.secondary !== ref.secondary) throw new SessionError(409, "wifiDelete");
       config.networks = config.networks.filter(n => n !== item);
       return snapshot();
     },

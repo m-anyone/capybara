@@ -12,7 +12,7 @@ interface Props {
   api: WiFiAPI;
   action: WiFiAction;
   config: WiFiConfig;
-  onClose: () => void;
+  onClose: (stale: boolean) => void;
   onSave: (config: WiFiConfig | null) => void;
 }
 
@@ -51,7 +51,7 @@ export function WiFiDialog({ api, action, config, onClose, onSave }: Props) {
         : deleting ? await api.deleteWiFi(network)
         : await api.updateWiFi(network, update);
       onSave(result);
-      onClose();
+      onClose(false);
     } catch (cause) {
       // 等待恢复时, 弹窗中的原权限和热点标识也可能已经过期.
       setConflict(!!network && cause instanceof SessionError && (cause.status === 409 || cause.status === 424));
@@ -62,7 +62,7 @@ export function WiFiDialog({ api, action, config, onClose, onSave }: Props) {
 
   return (
     <Modal.Backdrop isOpen isDismissable={!busy} isKeyboardDismissDisabled={busy}
-      onOpenChange={open => { if (!open && !busy) onClose(); }}>
+      onOpenChange={open => { if (!open && !busy) onClose(conflict); }}>
       <Modal.Container placement="center" size="md" scroll="inside">
         <Modal.Dialog className="wifi-dialog">
           <Form key={deleting ? "delete" : "fields"} onSubmit={event => {
@@ -90,9 +90,13 @@ export function WiFiDialog({ api, action, config, onClose, onSave }: Props) {
             <Modal.Footer>
               <ConnectionWarning risk={risk} />
               {!deleting && showError && invalid && <p className="w-full text-sm text-danger">{invalid}</p>}
-              {error && <p role="alert" className="w-full text-sm text-danger">{error}{conflict && ". 请关闭弹窗并根据最新配置重新确认."}</p>}
+              {error && (
+                <p role="alert" className="w-full text-sm text-danger">
+                  {error}{conflict && (deleting ? ". 请关闭弹窗并重新确认名称和频段." : ". 请关闭弹窗并根据最新配置重新确认.")}
+                </p>
+              )}
               <Button type="button" variant="secondary" isDisabled={busy}
-                onPress={() => deleting && !conflict ? confirmDelete(false) : onClose()}>取消</Button>
+                onPress={() => deleting && !conflict ? confirmDelete(false) : onClose(conflict)}>取消</Button>
               {deleting ? (
                 <Button type="button" variant="danger" isDisabled={conflict} isPending={busy} onPress={save}>
                   {busy && <Spinner size="sm" color="current" />}确认删除

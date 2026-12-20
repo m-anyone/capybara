@@ -128,8 +128,14 @@ function reference(ref: WiFiRef): WiFiRef {
   return { id: ref.id, radio: ref.radio, ssid: ref.ssid };
 }
 
-export async function deleteWiFi(ref: WiFiRef): Promise<WiFiConfig | null> {
-  return readWiFi(await request(endpoint, "DELETE", reference(ref), AbortSignal.timeout(60_000)));
+export async function deleteWiFi(network: WiFiRef & { secondary?: string }): Promise<WiFiConfig | null> {
+  const ref = reference(network);
+  // 删除范围以弹窗展示的原始网卡为准, 连接数和运行状态可随时变化.
+  const expectedRadios = network.secondary === undefined ? [ref.radio] : [ref.radio, network.secondary];
+  if (!validRadios(expectedRadios)) throw new SessionError(400, "wifi");
+  const response = await request(endpoint, "DELETE", { ...ref, expectedRadios }, AbortSignal.timeout(60_000));
+  if (response.status === 409) throw responseError(response, "wifiDelete");
+  return readWiFi(response);
 }
 
 export async function editWiFi(ref: WiFiRef, newSSID: string, password = ""): Promise<WiFiConfig | null> {

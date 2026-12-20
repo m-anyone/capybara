@@ -42,5 +42,5 @@ export function useSetting<T>(load: (signal: AbortSignal) => Promise<T | null>, 
     setError(message(cause));
   }
 
-  return { saved, apply, invalidate, error, retry: () => setAttempt(n => n + 1) };
+  return { saved, apply, invalidate, error, clear: () => setSaved(undefined), retry: () => setAttempt(n => n + 1) };
 }
