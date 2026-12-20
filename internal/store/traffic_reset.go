@@ -60,8 +60,11 @@ func (s *Store) SetTrafficReset(ctx context.Context, mac string, reset TrafficRe
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "DELETE FROM traffic_totals WHERE mac=?", mac); err != nil {
-		return err
+	// 采样损坏时仅登记请求. 保留已归档累计, 等首份通过落盘检查的样本到达后一起提交.
+	if !reset.Pending {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM traffic_totals WHERE mac=?", mac); err != nil {
+			return err
+		}
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO traffic_resets(mac,reset_at,reset_day,upload,download,pending) VALUES(?,?,?,?,?,?)
 		ON CONFLICT(mac) DO UPDATE SET reset_at=excluded.reset_at, reset_day=excluded.reset_day,
@@ -78,7 +81,12 @@ func (s *Store) CompareAndSwapTrafficReset(ctx context.Context, mac string, befo
 	if !validTrafficMAC(mac) || !before.valid() || !after.valid() {
 		return false, errTrafficReset
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE traffic_resets SET reset_at=?, reset_day=?, upload=?, download=?, pending=?
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `UPDATE traffic_resets SET reset_at=?, reset_day=?, upload=?, download=?, pending=?
 		WHERE mac=? AND reset_at=? AND reset_day=? AND upload=? AND download=? AND pending=?`,
 		after.At, after.Day, trafficBytes(after.Upload), trafficBytes(after.Download), after.Pending,
 		mac, before.At, before.Day, trafficBytes(before.Upload), trafficBytes(before.Download), before.Pending)
@@ -86,7 +94,19 @@ func (s *Store) CompareAndSwapTrafficReset(ctx context.Context, mac string, befo
 		return false, err
 	}
 	n, err := result.RowsAffected()
-	return n == 1, err
+	if err != nil || n != 1 {
+		return false, err
+	}
+	// 仅完成等待中的重置时清除该设备累计. 迟到的请求和普通计数回退都保留历史.
+	if before.Pending && !after.Pending {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM traffic_totals WHERE mac=?", mac); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 const selectTrafficResets = "SELECT mac,reset_at,reset_day,upload,download,pending FROM traffic_resets"
