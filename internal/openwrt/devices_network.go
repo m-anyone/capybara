@@ -13,6 +13,7 @@ type deviceSnapshot struct {
 	Ports     map[string]devicePort
 	Stations  []deviceStation
 	Hints     map[string]string
+	Fixed     map[string]string
 	Leases    []deviceLease
 	Neighbors string
 }
@@ -161,6 +162,10 @@ func (s deviceSnapshot) devices(sys fs.FS) []Device {
 	s.addresses(live, blocked, allowed)
 	devices := make([]Device, 0, len(live))
 	for _, d := range live {
+		// 固定地址需等客户端续租后生效, 和当前可见地址分别展示.
+		if ip := s.Fixed[d.MAC]; ValidDeviceIP(ip) {
+			d.FixedIP = ip
+		}
 		slices.Sort(d.Addresses)
 		devices = append(devices, *d)
 	}

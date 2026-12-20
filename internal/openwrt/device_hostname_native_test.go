@@ -9,8 +9,8 @@ import (
 
 // 启动和重载都会重新从 UCI 构造 dhcp-host. 只抽取系统的记录生成函数,
 // 以临时目录接收输出, 交给 dnsmasq --test 校验, 保持系统服务和网络处于原状态.
-func TestDeviceHostnameNative(t *testing.T) {
-	c, dir := isolatedDeviceHostname(t, "config dnsmasq 'main'\n option domain 'lan'\n")
+func nativeDeviceHost(t *testing.T, dir string) func(string) {
+	t.Helper()
 	if _, err := os.Stat(dnsmasqService); err != nil {
 		t.Skip("requires OpenWrt dnsmasq")
 	}
@@ -27,7 +27,7 @@ config_foreach dhcp_host_add host > dnsmasq.conf || exit 1
 /usr/sbin/dnsmasq --test --conf-file="$1/dnsmasq.conf"
 `
 	ctx := t.Context()
-	check := func(want string) {
+	return func(want string) {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, "/bin/sh", "-c", generate, "check", dir)
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -37,6 +37,11 @@ config_foreach dhcp_host_add host > dnsmasq.conf || exit 1
 			t.Fatalf("dhcp-host: %s %v", data, err)
 		}
 	}
+}
+
+func TestDeviceHostnameNative(t *testing.T) {
+	c, dir := isolatedDeviceHostname(t, "config dnsmasq 'main'\n option domain 'lan'\n")
+	ctx, check := t.Context(), nativeDeviceHost(t, dir)
 	state, err := c.DeviceHostname(ctx, laptopMAC)
 	if err != nil {
 		t.Fatal(err)

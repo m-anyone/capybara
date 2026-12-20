@@ -49,15 +49,17 @@ for (let name, link in links) {
         bridge:link.bridge, wireless:link.wireless, members:link.ports
     };
 }
-` + deviceStationsCode + deviceHostnameHelpers + `
+` + deviceStationsCode + deviceHostHelpers + `
 
-let hints = {}, leases = [];
+let hints = {}, fixed = {}, leases = [];
 for (let mac, hint in call("luci-rpc", "getHostHints"))
     if (hint.name) hints[lc(mac)] = hint.name;
 // 按 MAC 优先展示正式配置. 旧租约和反向 DNS 结果可能一直保留到客户端续租.
 if (uci.load("/etc/config/dhcp")) {
-    for (let mac, record in deviceHostnameRecords(uci))
+    for (let mac, record in deviceHostRecords(uci)) {
         if (record.hostname) hints[mac] = record.hostname;
+        if (type(record.ip) === "string") fixed[mac] = record.ip;
+    }
 }
 let dhcp = call("luci-rpc", "getDHCPLeases");
 for (let list in [dhcp.dhcp_leases, dhcp.dhcp6_leases]) {
@@ -69,7 +71,7 @@ for (let list in [dhcp.dhcp_leases, dhcp.dhcp6_leases]) {
 let neighbors = "";
 let f = fs.popen("/sbin/ip -4 neigh show; /sbin/ip -6 neigh show", "r");
 if (f) { neighbors = f.read("all"); f.close(); }
-printf("%J", {lan, wan, ports, stations, hints, leases, neighbors});
+printf("%J", {lan, wan, ports, stations, hints, fixed, leases, neighbors});
 `
 
 // 同名 WiFi 可能跨多个频段. 回退到 netifd 时用接口名关联, 并且每次快照最多查询一次.

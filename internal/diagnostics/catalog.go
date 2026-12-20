@@ -20,6 +20,7 @@ var actions = map[string]string{
 	"system.uci": "执行 UCI 脚本", "system.rollback_hostname": "还原设备名",
 	"devices.list": "读取连接设备", "devices.note": "修改设备备注", "devices.limits": "查询设备限速", "devices.limit": "设置设备限速", "devices.refresh": "同步限速规则",
 	"devices.hostname_read": "读取连接设备主机名", "devices.hostname": "修改连接设备主机名", "devices.hostname_recovery": "连接设备主机名配置",
+	"devices.ip_read": "读取设备固定 IP", "devices.ip": "设置设备固定 IP", "devices.ip_recovery": "设备固定 IP 配置",
 	"wifi.ap": "WiFi 热点启动", "wifi.ap_2g": "2.4 GHz WiFi 启动", "wifi.ap_5g": "5 GHz WiFi 启动", "wifi.ap_6g": "6 GHz WiFi 启动",
 	"wifi.radio":         "修改无线网卡配置",
 	"wifi.health":        "WiFi 健康检查",
@@ -77,4 +78,7 @@ var reasons = map[string]string{
 	"unauthorized": "身份验证失败", "forbidden": "请求来源或权限校验失败", "limited": "请求过于频繁", "large": "数据超出限制", "method": "请求方法无效", "missing": "接口不存在",
 	"install": "安装失败", "config": "配置失败", "start": "启动失败", "unknown": "未知错误", "database": "数据库操作失败", "listener": "监听失败", "clock": "读取系统时间失败", "incompatible": "配置不兼容", "shared": "WiFi 与有线 LAN 共用网段",
 	"device_hostname_pending": "连接设备主机名待恢复",
+	"device_ip_pending":       "设备固定 IP 待恢复",
+	"device_ip_subnet":        "固定 IP 超出可用网段",
+	"device_ip_conflict":      "固定 IP 地址冲突",
 }

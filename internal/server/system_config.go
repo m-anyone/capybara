@@ -30,6 +30,9 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 	if a.recoverDeviceName(ctx) {
 		a.scheduleRecovery(recoverDeviceName)
 	}
+	if a.recoverDeviceIP(ctx) {
+		a.scheduleRecovery(recoverDeviceIP)
+	}
 	// 限速和流量归档独立核对, 各自处理启动失败.
 	check, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()

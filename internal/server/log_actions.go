@@ -13,6 +13,7 @@ var operations = map[string]string{
 	"POST /reboot": "reboot.manual", "GET /reboot-plan": "reboot.read", "PUT /reboot-plan": "reboot.save", "GET /power-history": "reboot.history",
 	"GET /hosts": "hosts.list", "PUT /hosts": "hosts.save", "GET /devices": "devices.list", "PUT /devices": "devices.note",
 	"GET /device-hostname": "devices.hostname_read", "PUT /device-hostname": "devices.hostname",
+	"GET /device-ip": "devices.ip_read", "PUT /device-ip": "devices.ip",
 	"GET /device-limits": "devices.limits", "PUT /device-limits": "devices.limit", "GET /device-traffic": "traffic.read",
 	"GET /traffic-reset":   "traffic.baseline",
 	"POST /traffic-reset":  "traffic.reset",
@@ -44,6 +45,7 @@ func setAction(w http.ResponseWriter, action string) {
 
 func failureReason(action string, status int) string {
 	traffic := action == "traffic.read" || action == "traffic.reset"
+	deviceIP := action == "devices.ip" || action == "devices.ip_read"
 	switch status {
 	case 401:
 		return "unauthorized"
@@ -54,6 +56,9 @@ func failureReason(action string, status int) string {
 	case 405:
 		return "method"
 	case 409:
+		if deviceIP {
+			return "device_ip_conflict"
+		}
 		if action == "system.hostname" {
 			return "hostname_unconfirmed"
 		}
@@ -74,6 +79,10 @@ func failureReason(action string, status int) string {
 		return "conflict"
 	case 413:
 		return "large"
+	case 416:
+		if deviceIP {
+			return "device_ip_subnet"
+		}
 	case 422:
 		if strings.HasPrefix(action, "wifi.") {
 			return "shared"
@@ -85,6 +94,9 @@ func failureReason(action string, status int) string {
 		}
 		return "conflict"
 	case 424:
+		if deviceIP {
+			return "device_ip_pending"
+		}
 		if action == "devices.hostname" || action == "devices.hostname_read" {
 			return "device_hostname_pending"
 		}

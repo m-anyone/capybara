@@ -9,6 +9,7 @@ type Device struct {
 	MAC              string   `json:"mac"`
 	Hostname         string   `json:"hostname"`
 	Addresses        []string `json:"addresses"`
+	FixedIP          string   `json:"fixedIp,omitempty"`
 	Connection       string   `json:"connection"`
 	Interface        string   `json:"interface"`
 	SSID             string   `json:"ssid"`

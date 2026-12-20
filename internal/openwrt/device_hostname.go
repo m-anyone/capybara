@@ -49,9 +49,9 @@ func (r deviceNameRecord) valid() bool {
 	return false
 }
 
-// 版本仅覆盖本机的名称和配置归属. 同一租约的地址和租期始终沿用 UCI 现场值.
+// 按 MAC 核对名称. 保存时按最新的租约归属决定如何更新, 允许另一端先绑定 IP.
 func (r deviceNameRecord) state(mac string) DeviceHostnameState {
-	return DeviceHostnameState{mac, r.Hostname, Revision([]string{mac, r.Kind, r.Hostname})}
+	return DeviceHostnameState{mac, r.Hostname, Revision([]string{mac, "hostname", r.Hostname})}
 }
 
 func (r deviceNameRecord) withName(name string) deviceNameRecord {
@@ -65,14 +65,20 @@ func (r deviceNameRecord) withName(name string) deviceNameRecord {
 	return r
 }
 
-func lockDeviceHostname(ctx context.Context) (func(), error) {
-	// WiFi 网段, DNS 映射和设备名都提交 dhcp 包.
-	select {
-	case dhcpWrites <- struct{}{}:
-		return func() { <-dhcpWrites }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
+func (r deviceNameRecord) canSet(next deviceNameRecord) bool {
+	return ValidDeviceHostname(next.Hostname) && r.withName(next.Hostname) == next
+}
+
+func (c *Client) deviceNames() deviceField[deviceNameRecord] {
+	return deviceField[deviceNameRecord]{
+		client: c, path: c.deviceNamePath, code: deviceHostnameCode, action: "devices.hostname_recovery",
+		changed: ErrHostnameChanged, conflict: ErrHostConflict, unsupported: ErrDeviceHostnameUnsupported,
+		pending: ErrDeviceHostnameRecovery, blocked: ErrDeviceHostnameBlocked,
 	}
+}
+
+func (c *Client) RecoverDeviceHostname(ctx context.Context) error {
+	return c.deviceNames().recover(ctx)
 }
 
 func (c *Client) DeviceHostname(ctx context.Context, mac string) (DeviceHostnameState, error) {
@@ -82,12 +88,12 @@ func (c *Client) DeviceHostname(ctx context.Context, mac string) (DeviceHostname
 	}
 	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
-	unlock, err := lockDeviceHostname(ctx)
+	unlock, err := lockDeviceDHCP(ctx)
 	if err != nil {
 		return DeviceHostnameState{}, err
 	}
 	defer unlock()
-	current, err := c.readDeviceName(ctx, mac)
+	current, err := c.deviceNames().read(ctx, mac)
 	if err != nil {
 		return DeviceHostnameState{}, err
 	}
@@ -101,15 +107,15 @@ func (c *Client) SetDeviceHostname(ctx context.Context, mac, revision, hostname 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 16*time.Second)
 	defer cancel()
-	unlock, err := lockDeviceHostname(ctx)
+	unlock, err := lockDeviceDHCP(ctx)
 	if err != nil {
 		return DeviceHostnameState{}, err
 	}
 	defer unlock()
-	if err := c.resumeDeviceName(ctx); err != nil {
+	if err := c.deviceNames().resume(ctx); err != nil {
 		return DeviceHostnameState{}, err
 	}
-	current, err := c.readDeviceName(ctx, mac)
+	current, err := c.deviceNames().read(ctx, mac)
 	if err != nil {
 		return DeviceHostnameState{}, err
 	}
@@ -120,7 +126,7 @@ func (c *Client) SetDeviceHostname(ctx context.Context, mac, revision, hostname 
 	if current.Hostname == hostname {
 		return state, nil
 	}
-	actual, err := c.applyDeviceName(ctx, deviceNameChange{mac, current, current.withName(hostname)})
+	actual, err := c.deviceNames().apply(ctx, deviceChange[deviceNameRecord]{mac, current, current.withName(hostname)})
 	if err != nil && !errors.Is(err, ErrHostnameChanged) {
 		return DeviceHostnameState{}, err
 	}

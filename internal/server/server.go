@@ -34,6 +34,9 @@ type router interface {
 	DeviceHostname(context.Context, string) (openwrt.DeviceHostnameState, error)
 	SetDeviceHostname(context.Context, string, string, string) (openwrt.DeviceHostnameState, error)
 	RecoverDeviceHostname(context.Context) error
+	DeviceIP(context.Context, string) (openwrt.DeviceIPState, error)
+	SetDeviceIP(context.Context, string, string, string) (openwrt.DeviceIPState, error)
+	RecoverDeviceIP(context.Context) error
 	DeviceLimits(context.Context) (openwrt.LimitConfig, error)
 	RefreshDeviceLimits(context.Context) error
 	SetDeviceLimit(context.Context, openwrt.DeviceLimit, openwrt.DeviceLimit) error
@@ -66,6 +69,7 @@ type api struct {
 	rebootPending     atomic.Bool
 	updateBlocked     atomic.Bool
 	deviceNameBlocked atomic.Bool
+	deviceIPBlocked   atomic.Bool
 	zonePending       atomic.Uint64
 	limitPending      atomic.Uint64
 	setup             trafficTask
@@ -107,6 +111,7 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/hosts", origin.Handler(a.setting(a.hosts)))
 	mux.Handle(sessionPath+"/devices", origin.Handler(a.setting(a.devices)))
 	mux.Handle(sessionPath+"/device-hostname", origin.Handler(a.setting(a.deviceHostname)))
+	mux.Handle(sessionPath+"/device-ip", origin.Handler(a.setting(a.deviceIP)))
 	mux.Handle(sessionPath+"/device-limits", origin.Handler(a.setting(a.deviceLimits)))
 	mux.Handle(sessionPath+"/wifi", origin.Handler(a.setting(a.wifi)))
 	mux.Handle(sessionPath+"/wifi-health", origin.Handler(http.HandlerFunc(a.wifiHealth)))

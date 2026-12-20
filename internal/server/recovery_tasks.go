@@ -19,6 +19,7 @@ const (
 	recoverArchive
 	recoverUpdate
 	recoverDeviceName
+	recoverDeviceIP
 	recoveryCount
 )
 
@@ -27,6 +28,7 @@ var recoveryNames = [recoveryCount]string{
 	recoverLimits: "limits", recoverReboot: "reboot", recoverArchive: "archive",
 	recoverUpdate:     "update",
 	recoverDeviceName: "device-hostname",
+	recoverDeviceIP:   "device-ip",
 }
 
 func (id recoveryKind) mode() activityMode {
@@ -59,6 +61,8 @@ func (a *api) retryRecovery(ctx context.Context, id recoveryKind) bool {
 		return a.refreshDeviceLimits(ctx)
 	case recoverDeviceName:
 		return a.recoverDeviceName(ctx)
+	case recoverDeviceIP:
+		return a.recoverDeviceIP(ctx)
 	case recoverReboot:
 		return a.upgradeRebootGuard(ctx)
 	case recoverArchive:
@@ -81,6 +85,16 @@ func (a *api) recoverDeviceName(ctx context.Context) bool {
 	blocked := errors.Is(err, openwrt.ErrDeviceHostnameBlocked)
 	if !a.deviceNameBlocked.Swap(blocked) && blocked {
 		diagnostics.Warn(ctx, "devices.hostname_recovery", "skipped", diagnostics.Reason("conflict"))
+	}
+	return err != nil && !blocked
+}
+
+// 固定 IP 和主机名各自核对恢复记录. 有外部冲突时, 等待用户处理后手动重试.
+func (a *api) recoverDeviceIP(ctx context.Context) bool {
+	err := a.router.RecoverDeviceIP(ctx)
+	blocked := errors.Is(err, openwrt.ErrDeviceIPBlocked)
+	if !a.deviceIPBlocked.Swap(blocked) && blocked {
+		diagnostics.Warn(ctx, "devices.ip_recovery", "skipped", diagnostics.Reason("conflict"))
 	}
 	return err != nil && !blocked
 }

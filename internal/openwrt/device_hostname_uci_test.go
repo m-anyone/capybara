@@ -178,11 +178,11 @@ func TestDeviceHostnameUCIList(t *testing.T) {
         if (method == "dump") return {interface:[]};
         if (method == "get_clients") return {clients:{"02:00:00:00:00:AB":{assoc:true}}};
         if (method == "getHostHints") return {"02:00:00:00:00:AB":{name:"Mac.lan"}};
-        if (method == "getDHCPLeases") return {dhcp_leases:[{macaddr:"02:00:00:00:00:ab",hostname:"Mac"}]};
+        if (method == "getDHCPLeases") return {dhcp_leases:[{macaddr:"02:00:00:00:00:ab",hostname:"Mac",ipaddr:"192.168.1.71"}]};
         return {};
     }
 }`
-	c, _ := isolatedDeviceHostname(t, "config dnsmasq 'main'\n")
+	c, _ := isolatedDeviceHostname(t, "config dnsmasq 'main'\nconfig host\n list mac '"+leaseMAC+"'\n option ip '192.168.1.72'\n")
 	run := c.run
 	c.run = func(cmd *exec.Cmd) error {
 		if cmd.Path == "/usr/bin/ucode" && cmd.Args[2] == devicesCode {
@@ -211,7 +211,8 @@ func TestDeviceHostnameUCIList(t *testing.T) {
 		if want == "" {
 			want = "Mac.lan"
 		}
-		if devices, err := c.Devices(ctx); err != nil || len(devices) != 1 || devices[0].Hostname != want {
+		if devices, err := c.Devices(ctx); err != nil || len(devices) != 1 || devices[0].Hostname != want ||
+			devices[0].FixedIP != "192.168.1.72" || len(devices[0].Addresses) != 1 || devices[0].Addresses[0] != "192.168.1.71" {
 			t.Fatal(want, devices, err)
 		}
 	}
