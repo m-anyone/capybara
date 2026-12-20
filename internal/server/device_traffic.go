@@ -17,6 +17,11 @@ func (a *api) deviceTraffic(w http.ResponseWriter, r *http.Request) {
 	if !a.authorized(w, r, sessionID(r)) {
 		return
 	}
+	// 设备查询可能完成用户已确认的待重置操作.
+	if !sameOrigin(r) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	query := r.URL.Query()
 	mac := openwrt.DeviceMAC(query.Get("mac"))
 	if mac == "" || len(query["mac"]) != 1 {

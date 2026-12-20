@@ -97,6 +97,10 @@ func failureReason(action string, status int) string {
 		return "unavailable"
 	case 504:
 		return "timeout"
+	case 507:
+		if traffic {
+			return "traffic_checkpoint"
+		}
 	}
 	if status >= 500 {
 		return "unknown"

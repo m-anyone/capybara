@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	ErrNotDaily     = errors.New("traffic: nlbwmon is not configured for daily accounting")
-	ErrResetStorage = errors.New("traffic: could not save reset")
+	ErrNotDaily        = errors.New("traffic: nlbwmon is not configured for daily accounting")
+	ErrResetStorage    = errors.New("traffic: could not save reset")
+	ErrResetCheckpoint = errors.New("traffic: could not confirm saved device counters")
 )
 
 type Source interface {
@@ -21,6 +22,7 @@ type Source interface {
 	TrafficDaily(context.Context) (bool, error)
 	TrafficDays(context.Context) ([]string, error)
 	TrafficDay(ctx context.Context, day string) (map[string]openwrt.Traffic, error)
+	CommitTraffic(ctx context.Context, day, mac string, baseline openwrt.Traffic) error
 }
 
 type ResetStore interface {
@@ -42,6 +44,9 @@ type Report struct {
 
 type History struct {
 	Resets ResetStore
+	// 仅完成上次确认过的待重置请求时申请系统写锁. 普通采样保持独立.
+	BeginResetRecovery func() func()
+	resetMu            sync.Mutex
 
 	mu     sync.Mutex
 	cache  *archives
@@ -84,6 +89,11 @@ func (s sample) baseline() store.TrafficReset {
 // 每日归档由所有设备共用. 单设备重置清除该设备的长期累计, 以系统读数为增量起点.
 // 当天数据格式损坏时先记下用户的重置意图, 以恢复后的第一份有效样本为起点.
 func (h *History) Reset(ctx context.Context, src Source, mac string) (pending bool, err error) {
+	h.resetMu.Lock()
+	defer h.resetMu.Unlock()
+	if h.Resets == nil {
+		return false, ErrResetStorage
+	}
 	s, err := live(ctx, src, mac)
 	pending = errors.Is(err, openwrt.ErrInvalidTrafficSample) && !s.at.IsZero()
 	if err != nil && !pending {
@@ -91,7 +101,12 @@ func (h *History) Reset(ctx context.Context, src Source, mac string) (pending bo
 	}
 	reset := s.baseline()
 	reset.Pending = pending
-	if h.Resets == nil || h.Resets.SetTrafficReset(ctx, mac, reset) != nil {
+	if pending {
+		reset.Upload, reset.Download = 0, 0
+	} else if !s.checkpoint(ctx, src, mac) {
+		return false, ErrResetCheckpoint
+	}
+	if h.Resets.SetTrafficReset(ctx, mac, reset) != nil {
 		return false, ErrResetStorage
 	}
 	return pending, nil
@@ -128,6 +143,22 @@ func (h *History) Report(ctx context.Context, src Source, mac string) (Report, e
 			return Report{}, err
 		}
 	}
+	if reset.Pending {
+		// 并发查询只让第一份有效样本触发落盘. 等待期间其它请求可能已完成重置.
+		h.resetMu.Lock()
+		defer h.resetMu.Unlock()
+		reset, err = h.Resets.TrafficReset(ctx, mac)
+		if err != nil {
+			return Report{}, ErrResetStorage
+		}
+		if reset.Pending && h.BeginResetRecovery != nil {
+			finish := h.BeginResetRecovery()
+			if finish == nil {
+				return Report{}, ErrResetCheckpoint
+			}
+			defer finish()
+		}
+	}
 	s, err := live(ctx, src, mac)
 	if err != nil {
 		return Report{}, err
@@ -139,6 +170,9 @@ func (h *History) Report(ctx context.Context, src Source, mac string) (Report, e
 	start := cycleStart(s.at)
 	r := Report{MAC: mac, Start: start}
 	if reset.At != 0 {
+		if reset.Pending && !s.checkpoint(ctx, src, mac) {
+			return Report{}, ErrResetCheckpoint
+		}
 		if reset.Pending || reset.At >= start.Unix() {
 			reset, err = h.reconcile(ctx, mac, s, reset)
 			if err != nil || reset.Pending {

@@ -93,6 +93,16 @@ type resetRouter struct {
 	live       openwrt.Traffic
 	liveErr    error
 	duringRead func()
+	commitErr  error
+	commits    int
+}
+
+func (r *resetRouter) CommitTraffic(_ context.Context, day, mac string, sample openwrt.Traffic) error {
+	r.commits++
+	if day != "2026-12-18" || mac != trafficMAC || sample != r.live {
+		return errors.New("unexpected device checkpoint")
+	}
+	return r.commitErr
 }
 
 func (r *resetRouter) TrafficDay(_ context.Context, day string) (map[string]openwrt.Traffic, error) {
@@ -166,10 +176,28 @@ func TestTrafficResetDamagedSample(t *testing.T) {
 	if w := resetRequest(h, c, resetBody, nil); w.Code != http.StatusAccepted {
 		t.Fatal(w.Code)
 	}
-	if pending, err := h.db.TrafficReset(t.Context(), trafficMAC); err != nil || !pending.Pending {
+	if pending, err := h.db.TrafficReset(t.Context(), trafficMAC); err != nil || !pending.Pending || r.commits != 0 {
 		t.Fatal(pending, err)
 	}
 	r.liveErr = nil
+	// 暂存的重置只能在系统空闲时由已登录的同源查询完成.
+	query := func(edit func(http.Header), want, commits int) {
+		t.Helper()
+		got := settingRequest(h, c, trafficPath+trafficQuery, "GET", "", edit)
+		if got.Code != want || r.commits != commits {
+			t.Fatalf("status=%d commits=%d", got.Code, r.commits)
+		}
+	}
+	query(func(h http.Header) { h.Set("Sec-Fetch-Site", "cross-site") }, 403, 0)
+	h.migration.Lock()
+	query(nil, 507, 0)
+	h.migration.Unlock()
+	r.commitErr = errors.New("storage busy")
+	query(nil, 507, 1)
+	if pending, err := h.db.TrafficReset(t.Context(), trafficMAC); err != nil || !pending.Pending {
+		t.Fatal(pending, err)
+	}
+	r.commitErr = nil
 	check := func(up, down, wantUp, wantDown uint64) {
 		t.Helper()
 		r.live = openwrt.Traffic{Upload: up, Download: down}
@@ -189,7 +217,7 @@ func TestTrafficResetDamagedSample(t *testing.T) {
 	check(93, 130, 3, 10)
 	check(1, 140, 0, 20)
 	check(91, 160, 90, 40)
-	if row, err := h.db.TrafficReset(t.Context(), trafficMAC); err != nil || row.Pending || row.Upload != 1 || row.Download != 120 {
+	if row, err := h.db.TrafficReset(t.Context(), trafficMAC); err != nil || row.Pending || row.Upload != 1 || row.Download != 120 || r.commits != 2 {
 		t.Fatal(row, err)
 	}
 }
@@ -229,6 +257,9 @@ func TestTrafficResetRetry(t *testing.T) {
 	r.liveErr = errors.New("private sample error")
 	check(503, "unavailable")
 	r.liveErr = nil
+	r.commitErr = errors.New("private checkpoint error")
+	check(507, "traffic_checkpoint")
+	r.commitErr = nil
 	h.traffic.Resets = unavailableResetStore{h.db}
 	check(500, "database")
 	if saved, err := h.db.TrafficReset(t.Context(), trafficMAC); err != nil || saved.Upload != 12 {

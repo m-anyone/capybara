@@ -36,6 +36,9 @@ func fixture() *historySource {
 	}
 }
 
+func (s *historySource) CommitTraffic(context.Context, string, string, openwrt.Traffic) error {
+	return nil
+}
 func (s *historySource) TrafficDaily(context.Context) (bool, error) {
 	return s.daily, s.err["daily"]
 }

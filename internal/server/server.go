@@ -90,6 +90,7 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 		logs: diagnostics.Default, readLogs: diagnostics.Read, reading: make(chan struct{}, 2),
 	}
 	a.updates.init(rt)
+	a.traffic.BeginResetRecovery = func() func() { return a.beginActivity(exclusiveChange) }
 	mux := http.NewServeMux()
 	origin := http.NewCrossOriginProtection()
 	mux.Handle(sessionPath, origin.Handler(http.HandlerFunc(a.handle)))

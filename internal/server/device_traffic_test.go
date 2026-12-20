@@ -22,6 +22,9 @@ const (
 	trafficMAC   = "02:ab:cd:ef:12:34"
 )
 
+func (r *fakeRouter) CommitTraffic(context.Context, string, string, openwrt.Traffic) error {
+	return nil
+}
 func (r *fakeRouter) TrafficDaily(context.Context) (bool, error) {
 	return r.zone != "monthly", r.failure
 }
