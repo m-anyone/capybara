@@ -11,6 +11,7 @@ var actions = map[string]string{
 	"service.start": "启动服务", "service.stop": "停止服务", "service.fatal": "服务运行", "service.shutdown": "记录关机",
 	"service.logs": "读取日志", "service.debug_on": "开启调试模式", "service.debug_off": "关闭调试模式",
 	"auth.login": "登录", "auth.logout": "退出登录", "auth.session": "验证会话",
+	"auth.cleanup":  "保存会话活动并清理过期会话",
 	"system.status": "读取设备状态", "system.hostname": "修改设备名", "system.timezone": "设置时区", "system.zones": "读取时区",
 	"system.hostname_read": "读取设备名", "system.hostname_check": "核对设备名保存结果",
 	"system.timezone_recovery": "时区和定时任务服务",

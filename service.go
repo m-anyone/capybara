@@ -116,6 +116,7 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 	// 交接旧配置所需的写操作在迁移提交之后执行.
 	handler.AdoptSystemConfig(ctx)
 	s.guard.End()
+	stopSessionCleanup := startSessionCleanup(ctx, db.MaintainSessions)
 	svc.start(listener)
 	tag := version
 	if tag == "" {
@@ -131,6 +132,7 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 		err = s.guard.Begin()
 		requested = err == nil
 	}
+	stopSessionCleanup()
 	// Shutdown 等待触发更新的请求发送完响应, 再移交进程.
 	grace, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 	defer cancel()
