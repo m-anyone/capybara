@@ -81,11 +81,16 @@ func (c *Client) recoverWiFiLocked(ctx context.Context) WiFiRecovery {
 // 可以结束后台恢复, 同时让当前受影响的写请求返回配置冲突.
 func (c *Client) recoverWiFiEntries(ctx context.Context, entries []wifiJournal) (state WiFiRecovery, skipped bool) {
 	networks := entries[:0]
+	var reloads []wifiJournal
 	for _, j := range entries {
 		if ctx.Err() != nil {
 			return WiFiRetry, skipped
 		}
 		if _, cleaning := c.wifiCleanup[j.Name]; cleaning {
+			continue
+		}
+		if j.Reload != nil {
+			reloads = append(reloads, j)
 			continue
 		}
 		if j.Edit == nil {
@@ -104,6 +109,10 @@ func (c *Client) recoverWiFiEntries(ctx context.Context, entries []wifiJournal) 
 	}
 	if len(networks) > 0 {
 		state = max(state, c.recoverWiFiNetworks(ctx, networks))
+	}
+	if len(reloads) > 0 {
+		// 网段恢复负责在防火墙检查通过后重载全部无线. 同一轮其它任务只核验运行状态.
+		state = max(state, c.recoverWiFiReloads(ctx, reloads, len(networks) == 0))
 	}
 	return state, skipped
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -31,6 +32,8 @@ func TestWiFiPowerLoss(t *testing.T) {
 			t.Fatal(editPowerWiFi(t, c))
 		case "expand":
 			t.Fatal(expandPowerWiFi(t, c))
+		case "disable":
+			t.Fatal(c.SetWiFiEnabled(t.Context(), WiFiRef{ID: "iot", Radio: "radio0", SSID: "IoT"}, false))
 		case "recover":
 			c.RecoverWiFi(t.Context())
 		}
@@ -224,6 +227,9 @@ func powerWiFiClient(t *testing.T, root, cut string) *Client {
 	reloaded, verified := false, false
 	c.run = func(cmd *exec.Cmd) error {
 		if cmd.Path == "/sbin/wifi" {
+			if cut == "reload" {
+				t.Fatal(syscall.Kill(os.Getpid(), syscall.SIGKILL))
+			}
 			reloaded = true
 			return nil
 		}
@@ -231,6 +237,8 @@ func powerWiFiClient(t *testing.T, root, cut string) *Client {
 			if cmd.Path == "/usr/sbin/nft" && cmd.Args[len(cmd.Args)-1] == "forward" {
 				// 模拟的运行规则来自临时 UCI 已提交的策略, 包括编辑时的过渡策略.
 				pending, err := c.wifiJournals()
+				// 无线写入可能在预检中触发之前的网段恢复. 仅网段记录持有防火墙策略.
+				pending = slices.DeleteFunc(pending, func(j wifiJournal) bool { return j.Reload != nil })
 				if err != nil || len(pending) != 1 {
 					t.Fatalf("expected a pending WiFi operation: %v", err)
 				}
@@ -242,6 +250,10 @@ func powerWiFiClient(t *testing.T, root, cut string) *Client {
 				z.zone = probe.Existing
 			}
 			return mock(cmd)
+		}
+		if cmd.Args[2] == wifiReloadStatusCode && cut == "reload" {
+			_, err := fmt.Fprint(cmd.Stdout, `"stale"`)
+			return err
 		}
 		if cmd.Args[2] == wifiEditRuntimeCode {
 			if cut == "before-verify" || cut == "grant" {

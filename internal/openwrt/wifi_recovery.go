@@ -10,6 +10,11 @@ import (
 
 func (c *Client) beginWiFiJournal(ctx context.Context, j wifiJournal) error {
 	if err := c.saveWiFiJournal(j); err != nil {
+		if errors.Is(err, os.ErrExist) && j.Reload != nil {
+			// 同一范围的旧操作先核对运行状态, 让当前编辑重新确认.
+			names := []string{j.Name}
+			return c.recoverBeforeWiFiWrite(ctx, names, names)
+		}
 		// 写入异常可能发生在记录已发布、目录尚待同步时. 后台重新检查实际文件.
 		c.noteWiFiRecovery(WiFiRetry)
 		if errors.Is(err, os.ErrExist) || errors.Is(err, os.ErrInvalid) {

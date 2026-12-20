@@ -12,9 +12,9 @@ import (
 // 旧操作已经恢复, 当前请求的配置快照需由用户重新确认.
 var ErrWiFiEditRecovered = fmt.Errorf("%w: previous WiFi edit recovered", ErrWiFiConflict)
 
-// 仅列出恢复记录对应的网段. 持有 wifiWrites 期间, 由 UCI 从本次写入的
-// 同一份无线配置中选出受影响的网段, 再单独读取记录, 隔离其他网段的损坏.
-func (c *Client) guardedWiFiNetworks() ([]string, error) {
+// 先处理同一热点或网卡的无线重载. 网段由 UCI 从本次写入的同一份无线配置
+// 中选出, 再单独读取关联记录, 隔离其他网段的损坏.
+func (c *Client) guardedWiFiNetworks(ctx context.Context, change wifiChange) ([]string, error) {
 	dir, err := c.wifiJournalDir(false)
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -28,8 +28,15 @@ func (c *Client) guardedWiFiNetworks() ([]string, error) {
 	}
 	var names []string
 	for _, entry := range entries {
-		if name, ok := strings.CutSuffix(entry.Name(), ".json"); ok && wifiManagedName.MatchString(name) {
+		name, ok := strings.CutSuffix(entry.Name(), ".json")
+		if !ok {
+			continue
+		}
+		if wifiManagedName.MatchString(name) {
 			names = append(names, name)
+		} else if change.Add == nil && name == change.reloadJournal().Name {
+			target := []string{name}
+			return nil, c.recoverBeforeWiFiWrite(ctx, target, target)
 		}
 	}
 	return names, nil

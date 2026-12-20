@@ -15,12 +15,13 @@ import (
 	"syscall"
 )
 
-// 每个受管网段只保存一次操作所需的标识, 网络策略和无线配置摘要. 无线凭据始终由 UCI 管理.
+// 按受管网段或无线重载范围记录操作. 无线凭据始终由 UCI 管理.
 type wifiJournal struct {
 	Action string           `json:"action"`
 	Name   string           `json:"name"`
 	Zone   wifiZone         `json:"zone"`
 	Edit   *wifiEditJournal `json:"edit,omitempty"`
+	Reload *wifiReloadScope `json:"reload,omitempty"`
 }
 
 type wifiEditJournal struct {
@@ -32,6 +33,10 @@ type wifiEditJournal struct {
 var wifiJournalHash = regexp.MustCompile("^[0-9a-f]{64}$")
 
 func (j wifiJournal) valid() bool {
+	if j.Reload != nil {
+		return j.Action == "reload" && j.Edit == nil && j.Zone == (wifiZone{}) &&
+			j.Reload.valid() && j.Name == j.Reload.name()
+	}
 	if !wifiManagedName.MatchString(j.Name) || !validJournalZone(j.Zone) {
 		return false
 	}
@@ -59,10 +64,10 @@ func validJournalZone(zone wifiZone) bool {
 	return err == nil && managementPorts(port) == ports
 }
 
-// 新增和删除沿用原有文件格式. 编辑记录覆盖新旧策略和无线摘要, 校验可检测格式仍合法的字段损坏.
+// 编辑和重载记录同时校验内容, 可检测格式仍合法的策略、无线摘要和网卡范围损坏.
 func (j wifiJournal) encode() ([]byte, error) {
 	data, err := json.Marshal(j)
-	if err != nil || j.Edit == nil {
+	if err != nil || j.Edit == nil && j.Reload == nil {
 		return data, err
 	}
 	digest := sha256.Sum256(data)
@@ -140,9 +145,14 @@ func readWiFiJournal(path string) (wifiJournal, error) {
 	return j, nil
 }
 
-// 单独读取目标网段的进度, 让其它网段的编辑独立进行.
+func wifiJournalName(name string) bool {
+	id, reload := strings.CutPrefix(name, "reload-")
+	return wifiManagedName.MatchString(name) || reload && ValidRevision(id)
+}
+
+// 单独读取目标操作的进度, 让其它网段的编辑独立进行.
 func (c *Client) pendingWiFiJournal(name string) (*wifiJournal, error) {
-	if !wifiManagedName.MatchString(name) {
+	if !wifiJournalName(name) {
 		return nil, os.ErrInvalid
 	}
 	dir, err := c.wifiJournalDir(false)
@@ -178,7 +188,7 @@ func (c *Client) wifiJournals() ([]wifiJournal, error) {
 		if !ok {
 			continue
 		}
-		if !wifiManagedName.MatchString(name) {
+		if !wifiJournalName(name) {
 			if err == nil {
 				err = os.ErrInvalid
 			}

@@ -88,7 +88,7 @@ func (c *Client) writeWiFi(ctx context.Context, change wifiChange) (wifiResult, 
 		return wifiResult{}, err
 	}
 	if len(reply.Recover) > 0 {
-		return wifiResult{}, c.recoverBeforeWiFiWrite(ctx, change.Guarded, reply.Recover)
+		return wifiResult{State: "guarded"}, c.recoverBeforeWiFiWrite(ctx, change.Guarded, reply.Recover)
 	}
 	result := reply.wifiResult
 	if result.Current != "" && !wifiManagedName.MatchString(result.Current) {
@@ -149,9 +149,11 @@ func (c *Client) applyWiFi(ctx context.Context, change wifiChange, manager wifiN
 		}
 	}()
 	// 在本次操作创建自己的恢复记录前取出已有网段, 直至写入完成一直持锁.
-	change.Guarded, err = c.guardedWiFiNetworks()
+	change.Guarded, err = c.guardedWiFiNetworks(ctx, change)
 	if err != nil {
-		c.noteWiFiRecovery(WiFiRetry)
+		if err == errUnavailable {
+			c.noteWiFiRecovery(WiFiRetry)
+		}
 		return err
 	}
 	var setup wifiProvision
@@ -172,6 +174,13 @@ func (c *Client) applyWiFi(ctx context.Context, change wifiChange, manager wifiN
 	if setup.Existing != nil {
 		return c.editManagedWiFi(ctx, change, *setup.Existing)
 	}
+	// 仅修改 wireless 时也可能在 UCI 提交和 netifd 重载之间中断.
+	if setup.Journal == nil && change.Add == nil && change.Toggle == nil {
+		setup.Journal = change.reloadJournal()
+		if err := c.beginWiFiJournal(ctx, *setup.Journal); err != nil {
+			return err
+		}
+	}
 	// 提交可能断开浏览器连接. 先持久化无线回滚, 再撤销网段.
 	ctx = context.WithoutCancel(ctx)
 	err = c.commitWiFi(ctx, change, manager, setup.Journal)
@@ -188,13 +197,13 @@ func (c *Client) commitWiFi(ctx context.Context, change wifiChange, manager wifi
 	start := time.Now()
 	result, err := c.writeWiFi(ctx, change)
 	// 预检转入恢复流程时没有提交新配置, 恢复结果由原操作记录.
-	if result.State == "same" || err == ErrWiFiEditPending || err == ErrWiFiEditRecovered {
+	if result.State == "same" || result.State == "guarded" {
 		return err
 	}
 	logStep(ctx, "wifi.commit", start, err)
 	if err != nil {
 		// 命令可能在 UCI 已提交后中断. 无线文件的真实状态决定恢复方向.
-		if change.Delete != nil && journal != nil && (err == errUnavailable || err == errResponse) {
+		if journal != nil && (change.Delete != nil || journal.Reload != nil) && (err == errUnavailable || err == errResponse) {
 			return ErrWiFiRollback
 		}
 		return err
