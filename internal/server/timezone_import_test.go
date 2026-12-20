@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"testing"
@@ -82,4 +83,46 @@ func TestTimezoneRecoveryTriggeredByImportRollback(t *testing.T) {
 			t.Fatal(r.events, r.zone)
 		}
 	})
+}
+
+func TestManualHostnameRecoveryWaitsForTimezone(t *testing.T) {
+	ctx := t.Context()
+	saved := "original"
+	r := &fakeRouter{hostname: "temporary", configuredHostname: &saved, zone: "UTC"}
+	h := newHandler(t, r).(*api)
+	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+	current, err := h.snapshot(ctx, r.zone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := current.system().snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := current.backupConfig
+	next.Hostname, next.Timezone = "imported", "Asia/Shanghai"
+	target, err := next.system().snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.db.BeginConfigImport(ctx, before, target); err != nil {
+		t.Fatal(err)
+	}
+	const pending = 1<<importHostnameStep | 1<<importTimezoneStep
+	if err := h.db.SetConfigImportPending(ctx, pending); err != nil {
+		t.Fatal(err)
+	}
+	r.hostname, r.configuredHostname, r.zone = next.Hostname, nil, next.Timezone
+	r.zoneErr = errors.New("timezone busy")
+	body := `{"hostname":"edited","expectedHostname":"imported","expectedConfigured":"imported"}`
+	if w := putHostname(h, c, body, nil); w.Code != 503 || r.writes != 0 {
+		t.Fatalf("premature rename: %d, writes=%d", w.Code, r.writes)
+	}
+	checkPendingSteps(t, h, pending)
+	// 还原原先的两个名称后, 旧表单需要重新核对.
+	r.zoneErr = nil
+	if w := putHostname(h, c, body, nil); w.Code != 412 || r.zone != current.Timezone || r.hostnameState() != current.names {
+		t.Fatalf("after recovery: %d, names=%+v, zone=%s", w.Code, r.hostnameState(), r.zone)
+	}
+	checkPendingSteps(t, h, 0)
 }
