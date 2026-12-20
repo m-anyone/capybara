@@ -21,12 +21,18 @@ func TestReplaceImportHosts(t *testing.T) {
 	writes, reloads := 0, 0
 	c := testClient(t)
 	c.run = func(cmd *exec.Cmd) error {
-		if cmd.Path == "/etc/init.d/dnsmasq" && cmd.Args[1] == "reload" {
-			reloads++
+		if cmd.Path == "/etc/init.d/dnsmasq" {
+			switch cmd.Args[1] {
+			case "reload":
+				reloads++
+			case "running":
+			default:
+				t.Fatal("unexpected dnsmasq command")
+			}
 			return nil
 		}
 		switch cmd.Args[2] {
-		case hostsImportReadCode, hostsReadCode:
+		case hostsCheckedReadCode:
 			return json.NewEncoder(cmd.Stdout).Encode(current)
 		case hostsWriteCode:
 			var data hostsUpdate

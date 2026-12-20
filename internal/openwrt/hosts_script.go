@@ -18,14 +18,14 @@ const hostsReadCode = hostsCursor + `
 printf("%J", hosts);
 `
 
-const hostsImportReadCode = hostsCursor + `
-if (length(uci.cursor().changes("dhcp"))) exit(1);
+const hostsCheckedReadCode = hostsCursor + `
+if (length(uci.cursor().changes("dhcp"))) { print("pending"); exit(0); }
 printf("%J", hosts);
 `
 
 const hostsWriteCode = hostsCursor + `
 let update = json(require("fs").stdin.read("all"));
-if (length(uci.cursor().changes("dhcp"))) exit(1);
+if (length(uci.cursor().changes("dhcp"))) { print("pending"); exit(0); }
 // 写锁外的 UCI 修改也需要向页面报告版本变化.
 if (length(update.previous) !== length(hosts)) { print("stale"); exit(0); }
 for (let i = 0; i < length(hosts); i++) {

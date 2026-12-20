@@ -30,6 +30,9 @@ func (c *Client) readHosts(ctx context.Context, script string) ([]Host, error) {
 	if c.runUCICommand(ctx, cmd) != nil {
 		return nil, errUnavailable
 	}
+	if string(data) == "pending" {
+		return nil, ErrHostsPending
+	}
 	var hosts []Host
 	if json.Unmarshal(data, &hosts) != nil {
 		return nil, errResponse
@@ -68,27 +71,27 @@ func (c *Client) setHosts(ctx context.Context, hosts []Host, opts hostWriteOptio
 	if err != nil {
 		return err
 	}
-	// 同一时间只有一个请求能修改映射及重载 dnsmasq.
+	// 与 WiFi 共用写锁. 限制排队和初始读取时间, 为提交后的核对和回滚留出时间.
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
 	select {
 	case dhcpWrites <- struct{}{}:
 		defer func() { <-dhcpWrites }()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	script := hostsReadCode
-	expected := opts.importExpected
-	if expected != nil {
-		script = hostsImportReadCode
-	}
-	previous, err := c.readHosts(ctx, script)
+	previous, err := c.readHosts(ctx, hostsCheckedReadCode)
 	if err != nil {
 		return err
 	}
-	// 重试已生效的请求时, 原版本可能已过期. 相同目标直接确认, 其余修改再核对版本.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	expected := opts.importExpected
+	// 旧版本重试或导入恢复时, 上次请求可能只写入了 UCI. 只补做重载和核对.
 	if slices.Equal(previous, next) {
-		// 恢复进程可能在写回 UCI 之后, 重载 dnsmasq 之前退出.
-		if expected != nil {
-			return c.reloadHosts(ctx, next)
+		if expected != nil || opts.revision != HostsRevision(previous) {
+			return c.reloadHosts(context.WithoutCancel(ctx), next)
 		}
 		return nil
 	}
@@ -99,27 +102,8 @@ func (c *Client) setHosts(ctx context.Context, hosts []Host, opts hostWriteOptio
 	} else if opts.revision != HostsRevision(previous) {
 		return ErrHostsChanged
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	// 提交后即使浏览器断开也完成重载. 回滚时再核对记录, 保护外部并发修改.
-	ctx = context.WithoutCancel(ctx)
-	if err := c.writeHosts(ctx, previous, next); err != nil {
-		return err
-	}
-	if err := c.reloadHosts(ctx, next); err != nil {
-		start := time.Now()
-		undoErr := c.writeHosts(ctx, next, previous)
-		if undoErr == nil {
-			undoErr = c.reloadHosts(ctx, previous)
-		}
-		logStep(ctx, "hosts.rollback", start, undoErr)
-		if undoErr != nil {
-			return errors.New("openwrt: hosts rollback failed")
-		}
-		return err
-	}
-	return nil
+	// 提交后即使浏览器断开也完成重载, 各命令使用独立超时.
+	return c.applyHosts(context.WithoutCancel(ctx), previous, next)
 }
 
 func (c *Client) writeHosts(ctx context.Context, prev, next []Host) error {
@@ -142,26 +126,9 @@ func (c *Client) writeHosts(ctx context.Context, prev, next []Host) error {
 		return ErrHostConflict
 	case "stale":
 		return ErrHostsChanged
+	case "pending":
+		return ErrHostsPending
 	default:
 		return errResponse
 	}
-}
-
-func (c *Client) reloadHosts(ctx context.Context, want []Host) error {
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	start := time.Now()
-	err := c.run(exec.CommandContext(ctx, "/etc/init.d/dnsmasq", "reload"))
-	if err == nil {
-		var got []Host
-		got, err = c.Hosts(ctx)
-		if err == nil && !slices.Equal(got, want) {
-			err = errResponse
-		}
-	}
-	logStep(ctx, "hosts.reload", start, err)
-	if err != nil {
-		return errUnavailable
-	}
-	return nil
 }

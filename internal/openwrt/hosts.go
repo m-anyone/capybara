@@ -16,6 +16,7 @@ var (
 	ErrInvalidHosts = errors.New("openwrt: invalid host records")
 	ErrHostConflict = errors.New("openwrt: host record conflict")
 	ErrHostsChanged = errors.New("openwrt: host records changed")
+	ErrHostsPending = errors.New("openwrt: pending DHCP changes")
 )
 
 type Host struct {

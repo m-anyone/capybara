@@ -27,8 +27,10 @@ func TestHostsUCI(t *testing.T) {
 		{"invalid", []Host{{Name: "bad;name", IP: "192.0.2.4"}}, old, 0, 0, ErrInvalidHosts},
 		{"conflict", input, old, 1, 0, ErrHostConflict},
 		{"external edit", input, old, 1, 0, ErrHostsChanged},
+		{"pending at commit", input, old, 1, 0, ErrHostsPending},
 		{"commit failure", input, old, 1, 0, errUnavailable},
 		{"reload failure", input, old, 2, 2, errUnavailable},
+		{"service failure", input, old, 2, 2, errUnavailable},
 		{"readback failure", input, old, 2, 2, errUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -36,6 +38,12 @@ func TestHostsUCI(t *testing.T) {
 			disk := old
 			writes, reloads := 0, 0
 			c.run = func(cmd *exec.Cmd) error {
+				if cmd.Path == "/etc/init.d/dnsmasq" && slices.Equal(cmd.Args, []string{cmd.Path, "running"}) {
+					if tc.name == "service failure" && reloads == 1 {
+						return errors.New("service check failed")
+					}
+					return nil
+				}
 				if cmd.Path == "/etc/init.d/dnsmasq" && slices.Equal(cmd.Args, []string{cmd.Path, "reload"}) {
 					reloads++
 					if tc.name == "reload failure" && reloads == 1 {
@@ -47,12 +55,12 @@ func TestHostsUCI(t *testing.T) {
 					t.Fatalf("unexpected command: %v", cmd.Args)
 				}
 				switch cmd.Args[2] {
-				case hostsReadCode:
+				case hostsCheckedReadCode:
 					if tc.name == "invalid" {
 						t.Fatal("queried device for an invalid request")
 					}
 					if tc.name == "readback failure" && reloads == 1 {
-						return json.NewEncoder(cmd.Stdout).Encode(old)
+						return errors.New("readback failed")
 					}
 					return json.NewEncoder(cmd.Stdout).Encode(disk)
 				case hostsWriteCode:
@@ -67,6 +75,9 @@ func TestHostsUCI(t *testing.T) {
 						return err
 					case "external edit":
 						_, err := io.WriteString(cmd.Stdout, "stale")
+						return err
+					case "pending at commit":
+						_, err := io.WriteString(cmd.Stdout, "pending")
 						return err
 					case "commit failure":
 						return errors.New("pending changes")
@@ -114,9 +125,14 @@ func TestHostsUCIWriteLock(t *testing.T) {
 func TestHostsStaleRevision(t *testing.T) {
 	c := testClient(t)
 	current := []Host{{"nas.lan", "192.168.1.10"}}
+	var actions []string
 	c.run = func(cmd *exec.Cmd) error {
-		if cmd.Path != "/usr/bin/ucode" || cmd.Args[2] != hostsReadCode {
-			t.Fatalf("unexpected write or reload: %v", cmd.Args)
+		if cmd.Path == "/etc/init.d/dnsmasq" {
+			actions = append(actions, cmd.Args[1])
+			return nil
+		}
+		if cmd.Path != "/usr/bin/ucode" || cmd.Args[2] != hostsCheckedReadCode {
+			t.Fatalf("unexpected write: %v", cmd.Args)
 		}
 		return json.NewEncoder(cmd.Stdout).Encode(current)
 	}
@@ -124,14 +140,18 @@ func TestHostsStaleRevision(t *testing.T) {
 	if err := c.SetHosts(ctx, "", current); !errors.Is(err, ErrInvalidHosts) {
 		t.Fatalf("missing revision: %v", err)
 	}
-	// 页面在列表为空时打开. 另一页已添加 NAS, 旧页面只能重复确认完全相同的目标.
+	// 旧页面提交其它目标时直接报冲突, 重试相同的目标时补做 DNS 重载.
 	stale := HostsRevision([]Host{})
 	for _, next := range [][]Host{{}, {{"printer.lan", "192.168.1.20"}}, {{"nas.lan", "192.168.1.30"}}} {
 		if err := c.SetHosts(ctx, stale, next); !errors.Is(err, ErrHostsChanged) {
 			t.Fatalf("stale save %+v: %v", next, err)
 		}
 	}
-	if err := c.SetHosts(ctx, stale, []Host{{"NAS.LAN.", "192.168.1.10"}}); err != nil {
-		t.Fatalf("idempotent save: %v", err)
+	if len(actions) != 0 {
+		t.Fatalf("reloaded stale configuration: %v", actions)
+	}
+	err := c.SetHosts(ctx, stale, []Host{{"NAS.LAN.", "192.168.1.10"}})
+	if err != nil || !slices.Equal(actions, []string{"reload", "running"}) {
+		t.Fatalf("idempotent save: %v, actions=%v", err, actions)
 	}
 }
