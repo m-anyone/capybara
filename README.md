@@ -90,7 +90,9 @@
 
 点击 "编辑" 可以调整名称, 密码, 频段, 加密方式, 启用状态和访问权限. 新密码留空时沿用原密码. 开放网络设置密码时默认使用 WPA2, 6 GHz 使用 WPA3. 自定义认证由 LuCI 管理. 点击 "保存" 一次提交本次修改, 双频 WiFi 的设置同时应用于两个频段. 修改名称或密码后, 请使用新信息重新连接.
 
-停用会断开已连接的设备, 停用期间调整的频段在下次启用时生效. 如需移除网络, 在编辑弹窗底部点击 "删除 WiFi", 核对名称和频段后点击 "确认删除". 若正通过此 WiFi 管理路由器, 请在停用, 删除, 迁移网段或关闭管理页权限前先切换到有线 LAN 或其他可访问管理页的 WiFi.
+停用会断开已连接的设备, 停用期间调整的频段在下次启用时生效. 若正通过此 WiFi 管理路由器, 请在停用, 删除, 迁移网段或关闭管理页权限前先切换到有线 LAN 或其他可访问管理页的 WiFi.
+
+如需移除网络, 在编辑弹窗底部点击 "删除 WiFi", 核对名称和频段后点击 "确认删除". 如果其他人已改名或调整了频段, 本次删除会取消. 关闭弹窗后列表自动刷新, 请根据最新配置重新确认.
 
 卡皮巴拉通过 netifd 和 hostapd 逐个检查热点. 一个频段正常而另一个启动失败时, 列表会标注 "部分异常" 和失败原因. 读取不到某个频段的状态时, 该频段显示 "状态未知". 读取列表或保存配置后发现启动失败时, 服务会记录频段和原因, 同一热点同一频段的连续相同故障只记录一次.
 
@@ -304,7 +306,7 @@ capybara config -session-ttl 72h -max-sessions 64
 - `internal/openwrt` 先确认本机 root 已设置密码, 再由 `http://127.0.0.1:80/ubus` 上的 rpcd 校验. 登录时仅借助 rpcd 校验密码. 后续请求通过卡皮巴拉的持久会话校验后, 用本机 ucode 和 ubus 查询设备状态.
 - `GET /api/session/devices` 读取设备并合并备注, `PUT` 按 MAC 保存备注. `GET /api/session/device-traffic?mac=...` 读取流量汇总, `states` 分别标记五档数据的状态, `resetAt` 表示设备重置时间. `POST /api/session/traffic-reset` 提交单个 MAC, 需要确认头 `X-Capybara-Confirm: reset-device-traffic`. 204 表示完成, 202 表示等待有效采样. `POST /api/session/traffic-setup` 启动可选安装或启用任务, `GET` 查询进度.
 - `/api/session/device-limits` 通过 GET 查询限速列表及生效状态, PUT 按 MAC 写入一条规则. 速率使用整数 Kbps.
-- `/api/session/wifi` 通过 GET 读取, POST 新增, PATCH 编辑, PUT 更新访问权限, DELETE 删除. 编辑请求用原始 id, radio 和 ssid 标识目标, update 携带变更字段, 其中 access 包含原权限快照. 无线密码通过标准输入传给配置脚本.
+- `/api/session/wifi` 通过 GET 读取, POST 新增, PATCH 编辑, PUT 更新访问权限, DELETE 删除. 编辑和删除请求用原始 id, radio 和 ssid 标识目标. 编辑请求的 update 携带变更字段, 其中 access 包含原权限快照. 无线密码通过标准输入传给配置脚本. 删除请求还需携带 `expectedRadios` 数组, 包含确认时的全部网卡 ID. 缺失或格式无效时返回 400, 与当前分组冲突时返回 409.
 - `/api/session/settings` 使用 GET 查询实际端口和启动参数覆盖状态, PUT 修改端口. `/api/session/update` 使用 GET 读取本机更新状态, POST 按顺序执行 `check`, `download` 和 `restart`. 下载和重启需携带已检查的版本号.
 - `/api/session/config` 使用 GET 下载卡皮巴拉 JSON 配置, POST 预览, PUT 导入. 预览和导入使用相同的文件格式和大小限制.
 - `internal/openwrt` 通过系统的 cron 管理定时重启, 立即重启使用 `ubus call system reboot`. 设备限速由 fw4 和接口事件应用.
