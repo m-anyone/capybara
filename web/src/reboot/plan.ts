@@ -14,9 +14,10 @@ export function samePlan(a: RebootPlan, b: RebootPlan) {
 }
 
 // 仅由用户提交表单时修复 cron. 关闭开关后始终允许保存停用计划.
-export function planAction(saved: SavedPlan, draft: RebootPlan): string | null {
+export function planAction(saved: SavedPlan, draft: RebootPlan, review = false): string | null {
   if (!samePlan(saved, draft)) {
-    return draft.enabled && saved.cronIssue === "stopped" ? "保存并启动 cron" : "保存";
+    if (draft.enabled && saved.cronIssue === "stopped") return "保存并启动 cron";
+    return review ? "确认保存" : "保存";
   }
   return saved.cronIssue ? cronIssues[saved.cronIssue].action : null;
 }

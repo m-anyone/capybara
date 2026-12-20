@@ -219,7 +219,7 @@ export function responseError(response: Response, action: Action = "session", st
 export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
-  body?: { password: string } | HostnameUpdate | RebootPlan | { zone: string } | HostList
+  body?: { password: string } | HostnameUpdate | (RebootPlan & { expected: RebootPlan }) | { zone: string } | HostList
     | { mac: string; note?: string } | DeviceLimit | Blob | WiFiBody | { debug: boolean } | { port: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {

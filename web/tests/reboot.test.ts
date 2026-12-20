@@ -20,13 +20,15 @@ test("重启时间, 启用状态或星期无效时在本地拦截", async t => {
   ]) {
     const invalid = { ...plan, ...fields } as RebootPlan;
     assert.equal(validPlan(invalid), false);
-    await assert.rejects(savePlan(invalid), /重启计划无效/);
+    await assert.rejects(savePlan(invalid, saved), /重启计划无效/);
+    await assert.rejects(savePlan(plan, invalid), /重启计划无效/);
   }
   assert.equal(api.mock.callCount(), 0);
 });
 
-test("同源读取支持取消, 保存时只提交计划字段并附带写请求标记", async t => {
+test("同源读取支持取消, 保存时只提交原计划与新计划的可写字段并附带写请求标记", async t => {
   const { signal } = new AbortController();
+  const expected = { enabled: false, time: "04:00", days: [2, 3, 4] };
   const api = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     assert.equal(url, "/api/session/reboot-plan");
     assert.equal(init.mode, "same-origin");
@@ -41,12 +43,12 @@ test("同源读取支持取消, 保存时只提交计划字段并附带写请求
       assert.ok(init.signal instanceof AbortSignal);
       assert.equal(headers.get("X-Capybara-Request"), "1");
       assert.equal(headers.get("Content-Type"), "application/json");
-      assert.deepEqual(JSON.parse(String(init.body)), plan);
+      assert.deepEqual(JSON.parse(String(init.body)), { ...plan, expected });
     }
     return Response.json(saved);
   });
   assert.deepEqual(await loadPlan(signal), saved);
-  assert.deepEqual(await savePlan(saved), saved);
+  assert.deepEqual(await savePlan(saved, { ...saved, ...expected }), saved);
   assert.equal(api.mock.callCount(), 2);
 });
 
@@ -69,10 +71,10 @@ test("路由器时间保留原偏移, 拒绝缺少时区或无效的接口数据
 test("重启计划处理会话过期和服务错误, 返回本地错误提示", async t => {
   const api = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 401 }));
   assert.equal(await loadPlan(), null);
-  assert.equal(await savePlan(plan), null);
+  assert.equal(await savePlan(plan, saved), null);
   for (const [status, reason] of [[400, /重启计划无效/], [503, /OpenWrt/]] as const) {
     api.mock.mockImplementation(() => new Response("server detail", { status }));
-    await assert.rejects(savePlan(plan), (err: unknown) => {
+    await assert.rejects(savePlan(plan, saved), (err: unknown) => {
       assert.match(message(err), reason);
       assert.doesNotMatch(message(err), /server detail/);
       return true;

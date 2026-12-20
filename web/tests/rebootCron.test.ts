@@ -10,6 +10,8 @@ test("cron 异常时暂停下次重启预览, 支持显式修复及停用", () =
   const clock = new Date("2026-12-18T15:20:17Z");
   assert.ok(nextReboot(saved, clock));
   assert.equal(planAction(saved, saved), null);
+  assert.equal(planAction(saved, { ...plan, time: "03:00" }, true), "确认保存");
+  assert.equal(planAction({ ...saved, cronIssue: "stopped" }, { ...plan, time: "03:00" }, true), "保存并启动 cron");
   for (const [cronIssue, action] of [
     ["stopped", "启动并启用 cron"], ["pending", "重试迁移"], ["missing", "重试"],
   ] as const) {
@@ -30,12 +32,12 @@ test("读取仅报告 cron 状态, 用户确认后原样提交计划字段并恢
       if (init.method === "GET") return Response.json(issue);
       assert.equal(init.method, "PUT");
       assert.equal(new Headers(init.headers).get("X-Capybara-Request"), "1");
-      assert.deepEqual(JSON.parse(String(init.body)), plan);
+      assert.deepEqual(JSON.parse(String(init.body)), { ...plan, expected: plan });
       return Response.json(saved);
     });
     assert.deepEqual(await loadPlan(), issue);
     assert.equal(api.mock.callCount(), 1);
-    assert.deepEqual(await savePlan(issue), saved);
+    assert.deepEqual(await savePlan(issue, issue), saved);
     assert.equal(api.mock.callCount(), 2);
     api.mock.restore();
   }
@@ -53,7 +55,7 @@ test("拒绝未知 cron 状态, 服务故障和重试保留请求编号", async 
     [409, /\/etc\/crontabs\/root/], [424, /BusyBox crond/], [500, /回滚失败/], [503, /OpenWrt/],
   ] as const) {
     api.mock.mockImplementation(() => new Response("private", { status, headers }));
-    await assert.rejects(savePlan({ ...plan }), (err: Error) => {
+    await assert.rejects(savePlan({ ...plan }, saved), (err: Error) => {
       assert.match(err.message, description);
       assert.ok(err.message.includes(id));
       assert.ok(!err.message.includes("private"));
@@ -61,5 +63,5 @@ test("拒绝未知 cron 状态, 服务故障和重试保留请求编号", async 
     });
   }
   api.mock.mockImplementation(() => Response.json(saved));
-  assert.deepEqual(await savePlan(plan), saved);
+  assert.deepEqual(await savePlan(plan, saved), saved);
 });

@@ -4,11 +4,12 @@ import { PlanCheckError, validPlan, type RebootPlan, type SavedPlan } from "../a
 import { message } from "../api/session";
 import { ServiceSetupButton } from "../components/ServiceSetup";
 import { planAction, samePlan, weekdays } from "./plan";
+import { PlanConflict } from "./PlanConflict";
 
 interface Props {
   saved: SavedPlan;
   needsCheck: boolean;
-  onSave: (plan: RebootPlan) => Promise<void>;
+  onSave: (plan: RebootPlan, expected: RebootPlan) => Promise<void>;
 }
 
 export function PlanForm({ saved, needsCheck, onSave }: Props) {
@@ -16,12 +17,15 @@ export function PlanForm({ saved, needsCheck, onSave }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
+  const [review, setReview] = useState("");
   const changed = !samePlan(saved, plan);
   const locked = busy || needsCheck;
-  const action = needsCheck ? "重新核对" : planAction(saved, plan);
+  const action = needsCheck ? "重新核对" : planAction(saved, plan, !!review);
 
   function edit(fields: Partial<RebootPlan>) {
-    setPlan({ ...plan, ...fields });
+    const draft = { ...plan, ...fields };
+    setPlan(draft);
+    if (samePlan(saved, draft)) setReview("");
     setSuccess(false);
     setError("");
   }
@@ -38,10 +42,17 @@ export function PlanForm({ saved, needsCheck, onSave }: Props) {
     setSuccess(false);
     setError("");
     try {
-      await onSave(plan);
+      await onSave(plan, saved);
+      setReview("");
       setSuccess(true);
     } catch (cause) {
-      setError(cause instanceof PlanCheckError ? cause.message : message(cause));
+      // 父页面更新已保存的计划, 表单保留草稿. 由用户核对后再次提交或还原.
+      if (cause instanceof PlanCheckError && cause.actual && !samePlan(cause.actual, plan)) {
+        setReview(cause.message);
+      } else {
+        if (cause instanceof PlanCheckError) setReview("");
+        setError(cause instanceof PlanCheckError ? cause.message : message(cause));
+      }
     } finally {
       setBusy(false);
     }
@@ -81,9 +92,10 @@ export function PlanForm({ saved, needsCheck, onSave }: Props) {
           </div>
           {plan.days.length === 0 && <p className="text-danger">请至少选择一天</p>}
         </div>
+        {review && <PlanConflict title={review} saved={saved} />}
         <Card.Footer>
           {error && <span className="text-danger">{error}</span>}
-          {changed && !busy && !error && <span className="text-muted">待保存</span>}
+          {changed && !busy && !error && !review && <span className="text-muted">待保存</span>}
           {success && !saved.cronIssue && <span className="text-accent">已保存</span>}
           {!needsCheck && (changed || !saved.cronIssue) &&
             <Button type="button" variant="secondary" isDisabled={!changed || busy} onPress={() => edit(saved)}>还原</Button>}

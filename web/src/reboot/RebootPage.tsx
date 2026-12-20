@@ -10,9 +10,9 @@ export function RebootPage({ onChange }: { onChange: (session: null) => void }) 
   const { saved, error, retry, apply } = useSetting(loadPlan, onChange);
   const [needsCheck, setNeedsCheck] = useState(false);
 
-  async function submit(plan: RebootPlan) {
+  async function submit(plan: RebootPlan, expected: RebootPlan) {
     try {
-      const result = await (needsCheck ? checkPlan(plan) : savePlan(plan));
+      const result = await (needsCheck ? checkPlan(plan) : savePlan(plan, expected));
       setNeedsCheck(false);
       apply(result);
     } catch (cause) {
