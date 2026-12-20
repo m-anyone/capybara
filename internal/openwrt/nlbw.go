@@ -2,13 +2,9 @@ package openwrt
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"math"
 	"os"
 	"os/exec"
-	"slices"
-	"strconv"
 	"time"
 )
 
@@ -27,8 +23,36 @@ type Traffic struct {
 }
 
 // TrafficDay 按 MAC 汇总系统计数. 空日期读取 nlbwmon 内存中的当前周期.
-// -t 使用 YYYY-MM-DD, 客户端会将它转换成守护进程使用的数字日期.
 func (c *Client) TrafficDay(ctx context.Context, day string) (map[string]Traffic, error) {
+	out, err := c.trafficJSON(ctx, day)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := parseNLBW(out)
+	if day == "" && err != nil {
+		return nil, ErrInvalidTrafficSample
+	}
+	return rows, err
+}
+
+// TrafficDevice 只保留选中设备的实时读数. 返回值区分缺失的设备和实际为零的计数.
+func (c *Client) TrafficDevice(ctx context.Context, mac string) (Traffic, bool, error) {
+	if mac = DeviceMAC(mac); mac == "" {
+		return Traffic{}, false, errResponse
+	}
+	out, err := c.trafficJSON(ctx, "")
+	if err != nil {
+		return Traffic{}, false, err
+	}
+	row, present, err := parseNLBWDevice(out, mac)
+	if err != nil {
+		return Traffic{}, false, ErrInvalidTrafficSample
+	}
+	return row, present, nil
+}
+
+// -t 使用 YYYY-MM-DD, 客户端会将它转换成守护进程使用的数字日期.
+func (c *Client) trafficJSON(ctx context.Context, day string) ([]byte, error) {
 	args := []string{"-c", "json", "-g", "mac", "-o", "mac"}
 	if day != "" {
 		if _, err := time.Parse(time.DateOnly, day); err != nil {
@@ -56,49 +80,7 @@ func (c *Client) TrafficDay(ctx context.Context, day string) (map[string]Traffic
 	if _, err := c.activeNLBW(ctx); err != nil {
 		return nil, err
 	}
-	// 区分当前计数格式损坏和服务、权限、超时等异常, 供单设备重置选择基准.
-	rows, err := parseNLBW(out)
-	if day == "" && err != nil {
-		return nil, ErrInvalidTrafficSample
-	}
-	return rows, err
-}
-
-// 按列名从 JSON 原文提取字节数, 保留超过 2^53 的整数精度.
-// 与 OpenWrt LuCI 一致, tx_bytes 为设备上传, rx_bytes 为设备下载.
-func parseNLBW(out []byte) (map[string]Traffic, error) {
-	var table struct {
-		Columns []string            `json:"columns"`
-		Data    [][]json.RawMessage `json:"data"`
-	}
-	if json.Unmarshal(out, &table) != nil || table.Data == nil {
-		return nil, errResponse
-	}
-	macCol := slices.Index(table.Columns, "mac")
-	tx := slices.Index(table.Columns, "tx_bytes")
-	rx := slices.Index(table.Columns, "rx_bytes")
-	if macCol < 0 || tx < 0 || rx < 0 {
-		return nil, errResponse
-	}
-	totals := make(map[string]Traffic)
-	for _, row := range table.Data {
-		var raw string
-		if len(row) != len(table.Columns) || json.Unmarshal(row[macCol], &raw) != nil {
-			return nil, errResponse
-		}
-		mac := DeviceMAC(raw)
-		if mac == "" {
-			continue
-		}
-		up, errUp := strconv.ParseUint(string(row[tx]), 10, 64)
-		down, errDown := strconv.ParseUint(string(row[rx]), 10, 64)
-		prev := totals[mac]
-		if errUp != nil || errDown != nil || up > math.MaxUint64-prev.Upload || down > math.MaxUint64-prev.Download {
-			return nil, errResponse
-		}
-		totals[mac] = Traffic{Upload: prev.Upload + up, Download: prev.Download + down}
-	}
-	return totals, nil
+	return out, nil
 }
 
 // 只通过固定程序和参数读取系统数据. 与其他状态查询共用输出大小限制.
