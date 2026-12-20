@@ -105,6 +105,30 @@ test("限速保存和取消待确认时关闭旧表单, 重新加载后按最新
   assert.equal(attempts, 3);
 });
 
+test("流量计数保存失败可再次确认, 受理重置后仅重新读取统计", async t => {
+  const page = await phone(t, 390, 844);
+  await navigate(page, "连接设备");
+  await page.getByRole("button", { name: /Living-Room/ }).tap();
+  let resets = 0;
+  await page.route("**/api/session/traffic-reset", route => route.fulfill({ status: ++resets === 1 ? 507 : 202 }));
+  const reset = button(page, "重置流量统计");
+  await reset.tap();
+  const dialog = page.getByRole("dialog");
+  await button(page, "确认重置").tap();
+  await dialog.getByText(/nlbwmon.*原统计已保留/).waitFor();
+  assert.equal(resets, 1);
+  await button(page, "确认重置").tap();
+  await dialog.getByText(/下一次有效采样/).waitFor();
+  await page.route("**/api/session/device-traffic?*", route => route.fulfill({ status: 507 }), { times: 1 });
+  await button(page, "完成").tap();
+  await page.getByText(/流量重置待确认/).waitFor();
+  assert.equal(await reset.count(), 0);
+  assert.equal(await button(page, "安装并启用").count(), 0);
+  await button(page, "重新加载").tap();
+  await reset.waitFor();
+  assert.equal(resets, 2);
+});
+
 test("手机上开关与标签横向并排, 长标签保持单行", async t => {
   const page = await phone(t, 320, 844);
   async function checkSwitches(scope: string) {

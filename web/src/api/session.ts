@@ -137,6 +137,7 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     424: "路由器尚未安装 nlbwmon",
     502: "nlbwmon 服务未运行",
     503: "设备流量加载失败, 请稍后重试",
+    507: "流量重置待确认, 请稍后重试",
   },
   trafficSetup: {
     0: "流量统计设置状态异常, 请稍后重试",
@@ -151,6 +152,7 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     500: "保存重置记录失败, 请检查系统日志后重试",
     502: "请先启动 nlbwmon 服务",
     503: "系统忙或暂时无法读取当天流量, 请稍后重试",
+    507: "暂时无法确认 nlbwmon 已保存该设备的流量计数. 原统计已保留, 请稍后重试",
   },
   config: configErrors,
   importConfig: {

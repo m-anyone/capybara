@@ -62,6 +62,7 @@ test("重置错误保留请求编号, 一次确认仅发出一次重置请求", 
   for (const [status, description] of [
     [400, "MAC"], [403, "校验失败"], [409, "按天统计"], [424, "安装并启用"],
     [500, "保存重置记录失败"], [502, "启动 nlbwmon"], [503, "读取当天流量"],
+    [507, "原统计已保留, 请稍后重试"],
   ] as const) {
     api.mock.mockImplementation(() => new Response("private", { status, headers: { "X-Request-ID": id } }));
     await assert.rejects(resetTraffic(mac), error => error instanceof SessionError && error.status === status

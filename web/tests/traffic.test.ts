@@ -107,7 +107,7 @@ test("实时查询临时失败按退避间隔自动重试, 服务修复交给用
   for (const status of [0, 408, 429, 500, 503, 504]) {
     assert.deepEqual([0, 1, 2, 3, 4, 9].map(i => trafficRetryDelay(status, i)), [2000, 4000, 8000, 16000, 30000, 30000]);
   }
-  for (const status of [400, 401, 403, 409, 424, 502]) assert.equal(trafficRetryDelay(status, 0), null);
+  for (const status of [400, 401, 403, 409, 424, 502, 507]) assert.equal(trafficRetryDelay(status, 0), null);
 });
 
 test("过期会话返回空值, 统计周期和服务错误使用本地提示", async t => {
@@ -118,6 +118,7 @@ test("过期会话返回空值, 统计周期和服务错误使用本地提示", 
     [424, "路由器尚未安装 nlbwmon"],
     [502, "nlbwmon 服务未运行"],
     [503, "设备流量加载失败, 请稍后重试"],
+    [507, "流量重置待确认, 请稍后重试"],
   ] as const) {
     api.mock.mockImplementation(() => new Response("internal", { status }));
     await assert.rejects(loadTraffic(mac), err => err instanceof SessionError

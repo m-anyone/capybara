@@ -36,7 +36,8 @@ export function DeviceTrafficPanel({ device, onChange }: { device: Device; onCha
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-danger">{failure.text}</span>
         <Button size="sm" variant="secondary" onPress={retry}>重新加载</Button>
-        {reset}
+        {/* 重置请求已受理时, 通过重新读取统计确认计数是否已保存. */}
+        {failure.status !== 507 && reset}
       </div>
     );
   }
