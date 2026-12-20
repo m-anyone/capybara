@@ -52,9 +52,13 @@ func (c *Client) trafficManaged(ctx context.Context) (bool, error) {
 
 // OpenWrt 的 /tmp 和默认 /var 使用 tmpfs. 只有持久化数据库才能接管历史流量.
 func persistentTrafficTarget(path string) bool {
-	const tmpfs = 0x01021994
+	return validTrafficPath(path) && persistentTrafficFS(path)
+}
+
+func persistentTrafficFS(path string) bool {
+	const tmpfs, ramfs = 0x01021994, 0x858458f6
 	var fs syscall.Statfs_t
-	return validTrafficPath(path) && syscall.Statfs(path, &fs) == nil && fs.Type != tmpfs
+	return syscall.Statfs(path, &fs) == nil && uint32(fs.Type) != tmpfs && uint32(fs.Type) != ramfs
 }
 
 // 手工执行和 cron 使用相同的目标库. 过期命令或临时数据库保留原始文件.

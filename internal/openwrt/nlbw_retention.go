@@ -9,11 +9,9 @@ import (
 	"time"
 )
 
-// nlbw -t 读取运行中的进程所用目录. 清理前同时核对盘上配置和 procd 参数,
-// 防止在配置切换期间将一个目录的结果用于另一个目录.
-const nlbwRetentionCode = nlbwCursor + `
-let dir = cfg.get("nlbwmon", id, "database_directory");
-if (cfg.get("nlbwmon", id, "database_generations") !== "0") exit(1);
+// 读取和归档都要核对正式配置与 procd 参数, 防止在配置切换期间混用不同的数据库.
+const nlbwInstanceCode = nlbwCursor + `
+let dir = cfg.get("nlbwmon", id, "database_directory") || "/var/lib/nlbwmon";
 let bus = require("ubus").connect(null, 1);
 if (!bus) exit(1);
 let services = bus.call("service", "list", { name: "nlbwmon" });
@@ -22,10 +20,18 @@ let all = services.nlbwmon.instances;
 if (length(all) !== 1) exit(1);
 let instance = all[keys(all)[0]], cmd = instance.command;
 if (!instance.running || cmd[0] !== "/usr/sbin/nlbwmon") exit(1);
-for (let flag, value in { "-o": dir, "-I": interval, "-G": "0" }) {
+function checkOption(flag, value) {
     let i = index(cmd, flag);
     if (i < 1 || rindex(cmd, flag) !== i || cmd[i+1] !== value) exit(1);
 }
+checkOption("-o", dir);
+checkOption("-I", interval);
+`
+
+// 自动清理仅适用于由卡皮巴拉管理保留周期的目录.
+const nlbwRetentionCode = nlbwInstanceCode + `
+if (cfg.get("nlbwmon", id, "database_generations") !== "0") exit(1);
+checkOption("-G", "0");
 printf("%J", { dir, interval });
 `
 
@@ -111,63 +117,106 @@ func trafficOwner(info os.FileInfo) bool {
 	return info.Sys().(*syscall.Stat_t).Uid == uint32(os.Geteuid()) && info.Mode().Perm()&0022 == 0
 }
 
-// 只处理受信目录内的固定日期文件. removeIf 为空时仅读取指纹.
-func inspectTrafficFile(ctx context.Context, dir, day, removeIf string, rows map[string]Traffic) (string, error) {
+// 验证、同步和清理均持有原文件及目录的描述符. 结束前通过路径复核身份, 识别并发替换.
+type trafficSnapshot struct {
+	root                *os.Root
+	file                *os.File
+	parent, dir, before os.FileInfo
+	name, date          string
+}
+
+func trustedTrafficDirectory(path string) (os.FileInfo, os.FileInfo, error) {
+	parent, err := os.Lstat(filepath.Dir(path))
+	if err != nil || !parent.IsDir() || !trafficOwner(parent) {
+		return nil, nil, os.ErrPermission
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.IsDir() || !trafficOwner(info) {
+		return nil, nil, os.ErrPermission
+	}
+	return parent, info, nil
+}
+
+func openTrafficSnapshot(dir, day string) (*trafficSnapshot, error) {
 	t, err := time.Parse(time.DateOnly, day)
 	if err != nil || t.Year() < 2000 || t.Year() > 3000 {
-		return "", errResponse
+		return nil, errResponse
 	}
-	parent, err := os.Lstat(filepath.Dir(dir))
-	if err != nil || !parent.IsDir() || !trafficOwner(parent) {
-		return "", os.ErrPermission
-	}
-	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() || !trafficOwner(info) {
-		return "", os.ErrPermission
+	parent, info, err := trustedTrafficDirectory(dir)
+	if err != nil {
+		return nil, err
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	defer root.Close()
 	if opened, err := root.Stat("."); err != nil || !os.SameFile(info, opened) {
-		return "", os.ErrPermission
+		root.Close()
+		return nil, os.ErrPermission
 	}
 	date := t.Format("20060102")
 	name, before, err := trafficFile(root, date)
 	if err != nil {
-		return "", err
+		root.Close()
+		return nil, err
 	}
-	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return "", err
+		root.Close()
+		return nil, err
 	}
-	defer f.Close()
 	if opened, err := f.Stat(); err != nil || !os.SameFile(opened, before) {
-		return "", errResponse
+		f.Close()
+		root.Close()
+		return nil, errResponse
 	}
-	fingerprint, err := hashTrafficFile(f, date, rows)
+	return &trafficSnapshot{root: root, file: f, parent: parent, dir: info, before: before, name: name, date: date}, nil
+}
+
+func (s *trafficSnapshot) close() {
+	s.file.Close()
+	s.root.Close()
+}
+
+func (s *trafficSnapshot) unchanged(ctx context.Context) error {
+	parent, info, err := trustedTrafficDirectory(s.root.Name())
+	if err != nil || !os.SameFile(s.parent, parent) || !os.SameFile(s.dir, info) {
+		return os.ErrPermission
+	}
+	current, after, err := trafficFile(s.root, s.date)
+	if err != nil || s.name != current || !os.SameFile(s.before, after) || s.before.Size() != after.Size() ||
+		!s.before.ModTime().Equal(after.ModTime()) {
+		return errResponse
+	}
+	return ctx.Err()
+}
+
+// 只处理受信目录内的固定日期文件. removeIf 为空时仅读取指纹.
+func inspectTrafficFile(ctx context.Context, dir, day, removeIf string, rows map[string]Traffic) (string, error) {
+	s, err := openTrafficSnapshot(dir, day)
 	if err != nil {
 		return "", err
 	}
-	// 持有原文件和目录的描述符, 删除前再确认唯一文件仍是读取过的那个.
-	current, after, err := trafficFile(root, date)
-	if err != nil || name != current || !os.SameFile(before, after) || before.Size() != after.Size() ||
-		!before.ModTime().Equal(after.ModTime()) || removeIf != "" && removeIf != fingerprint {
-		return "", errResponse
+	defer s.close()
+	fingerprint, err := hashTrafficFile(s.file, s.date, rows)
+	if err != nil {
+		return "", err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := s.unchanged(ctx); err != nil {
 		return "", err
 	}
 	if removeIf == "" {
 		return fingerprint, nil
 	}
-	handle, err := root.Open(".")
+	if removeIf != fingerprint {
+		return "", errResponse
+	}
+	handle, err := s.root.Open(".")
 	if err != nil {
 		return "", err
 	}
 	defer handle.Close()
-	if err := root.Remove(name); err != nil {
+	if err := s.root.Remove(s.name); err != nil {
 		return "", err
 	}
 	return fingerprint, handle.Sync()
