@@ -49,6 +49,36 @@ func scanTrafficTotal(row interface{ Scan(...any) error }) (string, TrafficCount
 	return mac, TrafficCounts{binary.BigEndian.Uint64(up), binary.BigEndian.Uint64(down)}, nil
 }
 
+// cron 按待清理文件的日期查主键. 空串表示尚未提交, 归档时在写事务内再次核对.
+func (s *Store) TrafficArchiveFingerprint(ctx context.Context, day string) (string, error) {
+	if _, err := time.Parse(time.DateOnly, day); err != nil {
+		return "", errTrafficArchive
+	}
+	return archiveFingerprint(ctx, s.db, day)
+}
+
+func archiveFingerprint(ctx context.Context, q queryer, day string) (string, error) {
+	var saved string
+	err := q.QueryRowContext(ctx, "SELECT fingerprint FROM traffic_archive_days WHERE day=?", day).Scan(&saved)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if saved == "" {
+		return "", errTrafficArchive
+	}
+	return saved, nil
+}
+
+// 已归档日期只追加. 历史统计结束时只需核对扫描期间新增的提交.
+func (s *Store) TrafficArchiveCount(ctx context.Context) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM traffic_archive_days").Scan(&count)
+	return count, err
+}
+
 // TrafficArchive 在同一快照中读取日期和累计, 供统计任务排除已计入 SQLite 的原始文件.
 func (s *Store) TrafficArchive(ctx context.Context) (TrafficArchive, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})

@@ -103,9 +103,9 @@ func (h *History) scan(ctx context.Context, src Source, a *archives, start time.
 		// 发布累计值前核对进度, 有新提交时用下一次轮询重新建立一致的快照.
 		var checkErr error
 		if h.Resets != nil && day.age >= retainedDays && len(a.queue) == 1 {
-			var latest store.TrafficArchive
-			latest, checkErr = h.Resets.TrafficArchive(ctx)
-			if checkErr == nil && len(latest.Days) != a.archiveCount {
+			var latest int
+			latest, checkErr = h.Resets.TrafficArchiveCount(ctx)
+			if checkErr == nil && latest != a.archiveCount {
 				h.mu.Lock()
 				if h.cache == a {
 					h.cache = nil

@@ -27,6 +27,7 @@ type Source interface {
 
 type ResetStore interface {
 	TrafficArchive(context.Context) (store.TrafficArchive, error)
+	TrafficArchiveCount(context.Context) (int, error)
 	CompareAndSwapTrafficReset(context.Context, string, store.TrafficReset, store.TrafficReset) (bool, error)
 	TrafficReset(context.Context, string) (store.TrafficReset, error)
 	TrafficResets(context.Context) (map[string]store.TrafficReset, error)

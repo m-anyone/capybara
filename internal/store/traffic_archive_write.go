@@ -22,16 +22,15 @@ func (s *Store) ArchiveTrafficDay(ctx context.Context, day, fingerprint string, 
 		return err
 	}
 	defer tx.Rollback()
-	var saved string
-	err = tx.QueryRowContext(ctx, "SELECT fingerprint FROM traffic_archive_days WHERE day=?", day).Scan(&saved)
-	if err == nil {
+	saved, err := archiveFingerprint(ctx, tx, day)
+	if err != nil {
+		return err
+	}
+	if saved != "" {
 		if saved != fingerprint {
 			return ErrTrafficArchiveConflict
 		}
 		return tx.Commit()
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO traffic_archive_days(day,fingerprint) VALUES(?,?)", day, fingerprint); err != nil {
 		return err

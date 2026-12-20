@@ -24,7 +24,7 @@ type archiveSource interface {
 }
 
 type archiveStore interface {
-	TrafficArchive(context.Context) (store.TrafficArchive, error)
+	TrafficArchiveFingerprint(context.Context, string) (string, error)
 	ArchiveTrafficDay(context.Context, string, string, time.Time, map[string]store.TrafficCounts) error
 }
 
@@ -51,10 +51,6 @@ func Compact(ctx context.Context, src archiveSource, db archiveStore, syncDB fun
 	if len(queue) == 0 || queue[len(queue)-1].age < retainedDays {
 		return 0, nil
 	}
-	saved, err := db.TrafficArchive(ctx)
-	if err != nil {
-		return 0, ErrArchiveWrite
-	}
 	var first error
 	var count int
 	for _, day := range slices.Backward(queue) {
@@ -64,8 +60,12 @@ func Compact(ctx context.Context, src archiveSource, db archiveStore, syncDB fun
 		if err := ctx.Err(); err != nil {
 			return count, err
 		}
+		saved, err := db.TrafficArchiveFingerprint(ctx, day.name)
+		if err != nil {
+			return count, ErrArchiveWrite
+		}
 		at := start.UTC().AddDate(0, 0, -day.age)
-		err := compactDay(ctx, src, db, syncDB, day.name, at, saved.Days[day.name])
+		err = compactDay(ctx, src, db, syncDB, day.name, at, saved)
 		if err == nil {
 			count++
 		} else if errors.Is(err, ErrArchiveWrite) {

@@ -72,6 +72,36 @@ func openArchive(t *testing.T, path string) *store.Store {
 
 func synced() error { return nil }
 
+type compactLookup struct {
+	*store.Store
+	read []string
+	fail string
+}
+
+func (db *compactLookup) TrafficArchiveFingerprint(ctx context.Context, day string) (string, error) {
+	db.read = append(db.read, day)
+	if db.fail == day {
+		return "", os.ErrPermission
+	}
+	return db.Store.TrafficArchiveFingerprint(ctx, day)
+}
+
+func TestCompactReadsOnlyExpiredFingerprints(t *testing.T) {
+	db := &compactLookup{Store: openArchive(t, filepath.Join(t.TempDir(), "data", "stats.db"))}
+	s := retentionFixture(32, 31, 30, 30, 29, 1)
+	first, second, third := s.days[0], s.days[1], s.days[2]
+	db.fail = second
+	if n, err := Compact(t.Context(), s, db, synced); n != 1 || err != ErrArchiveWrite ||
+		!slices.Equal(db.read, []string{first, second}) || !slices.Equal(s.removed, []string{first}) {
+		t.Fatal(n, err, db.read, s.removed)
+	}
+	db.fail, db.read = "", nil
+	if n, err := Compact(t.Context(), s, db, synced); n != 2 || err != nil ||
+		!slices.Equal(db.read, []string{second, third}) || !slices.Equal(s.removed, []string{first, second, third}) {
+		t.Fatal(n, err, db.read, s.removed)
+	}
+}
+
 func TestCompactPreservesReports(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "data", "stats.db")
