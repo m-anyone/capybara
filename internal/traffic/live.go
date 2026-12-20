@@ -9,6 +9,7 @@ import (
 )
 
 type deviceReader interface {
+	Source
 	TrafficDevice(context.Context, string) (openwrt.Traffic, bool, error)
 }
 
@@ -34,14 +35,22 @@ func (h *History) live(ctx context.Context, src Source, mac string, fresh bool) 
 	if !ok {
 		rows, err := src.TrafficDay(ctx, "")
 		row, present := rows[mac]
-		return sample{at: now, row: row, present: present}, err
+		s := sample{at: now, row: row, present: present}
+		return s, s.verifyCycle(ctx, src, err)
 	}
 	if fresh {
 		// 重置基准必须来自本次操作, 直接采样再交给落盘校验.
-		row, present, err := reader.TrafficDevice(ctx, mac)
-		return sample{at: now, row: row, present: present}, err
+		s := sample{at: now}
+		err := s.readDevice(ctx, reader, mac)
+		return s, err
 	}
 	return h.deviceSample(ctx, reader, now, mac)
+}
+
+func (s *sample) readDevice(ctx context.Context, reader deviceReader, mac string) error {
+	var err error
+	s.row, s.present, err = reader.TrafficDevice(ctx, mac)
+	return s.verifyCycle(ctx, reader, err)
 }
 
 // 先核对运行配置和路由器时间, 再按设备合并同一采样周期 (2 秒) 内的读取.
@@ -57,7 +66,7 @@ func (h *History) deviceSample(ctx context.Context, reader deviceReader, now tim
 			return sample{}, context.Canceled
 		}
 		shared := h.current[mac]
-		if shared != nil && shared.at.Unix()/2 == now.Unix()/2 {
+		if shared != nil && shared.at.Unix()/2 == now.Unix()/2 && sameCycle(shared.at, now) {
 			h.mu.Unlock()
 			select {
 			case <-ctx.Done():
@@ -78,7 +87,8 @@ func (h *History) deviceSample(ctx context.Context, reader deviceReader, now tim
 		h.current[mac] = current
 		h.mu.Unlock()
 
-		current.row, current.present, current.err = reader.TrafficDevice(ctx, mac)
+		// 在唤醒等待者前确认周期, 跨日读数与其他失败样本一起淘汰.
+		current.err = current.readDevice(ctx, reader, mac)
 		h.mu.Lock()
 		if current.err != nil && h.current[mac] == current {
 			delete(h.current, mac)

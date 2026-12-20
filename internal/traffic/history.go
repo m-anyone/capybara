@@ -83,7 +83,7 @@ func (h *History) Reset(ctx context.Context, src Source, mac string) (pending bo
 	if h.Resets == nil {
 		return false, ErrResetStorage
 	}
-	s, err := h.sample(ctx, src, mac, true)
+	s, err := h.sample(ctx, src, mac, true, 0)
 	pending = errors.Is(err, openwrt.ErrInvalidTrafficSample) && !s.at.IsZero()
 	if err != nil && !pending {
 		return false, err
@@ -146,7 +146,7 @@ func (h *History) Report(ctx context.Context, src Source, mac string) (Report, e
 			defer finish()
 		}
 	}
-	s, err := h.sample(ctx, src, mac, reset.Pending)
+	s, err := h.sample(ctx, src, mac, reset.Pending, reset.At)
 	if err != nil {
 		return Report{}, err
 	}
