@@ -51,7 +51,7 @@ test("启动设置发送一次空 POST 并确认 202 接收", async t => {
 test("各安装失败原因使用本地提示, 省略服务端附带的详细日志", async t => {
   const api = t.mock.method(globalThis, "fetch");
   for (const [reason, expected] of [
-    ["install", /安装/], ["config", /配置/], ["start", /启动/], ["timeout", /超时/], ["unknown", /失败/],
+    ["install", /安装/], ["config", /保存流量统计.*配置/], ["start", /启动/], ["timeout", /超时/], ["unknown", /失败/],
   ] as const) {
     const status = { state: "failed", reason };
     api.mock.mockImplementation(() => Response.json({ ...status, detail: "internal" }));

@@ -60,7 +60,7 @@ test("重置错误保留请求编号, 一次确认仅发出一次重置请求", 
   const api = t.mock.method(globalThis, "fetch", async () => new Response(null));
   let sent = 0;
   for (const [status, description] of [
-    [400, "MAC"], [403, "校验失败"], [409, "按天统计"], [424, "安装并启用"],
+    [400, "MAC"], [403, "校验失败"], [409, "按天统计"], [412, "修复后请重新确认重置"], [424, "安装并启用"],
     [500, "保存重置记录失败"], [502, "启动 nlbwmon"], [503, "读取当天流量"],
     [507, "原统计已保留, 请稍后重试"],
   ] as const) {

@@ -10,17 +10,18 @@ import { periods, trafficCaption } from "./trafficPeriods";
 import type { SessionExpired } from "./useDeviceList";
 import { useTraffic } from "./useTraffic";
 
-const actions: Record<number, string> = { 424: "安装并启用", 502: "启动服务", 409: "切换为按天统计" };
+const actions: Record<number, string> = { 409: "切换为按天统计", 412: "修复配置", 424: "安装并启用", 502: "启动服务" };
 
 export function DeviceTrafficPanel({ device, onChange }: { device: Device; onChange: SessionExpired }) {
   const [confirming, setConfirming] = useState(false);
-  const { rate, data, failure, retry } = useTraffic(device.mac, onChange, confirming);
+  const { rate, data, failure, retry, reportFailure } = useTraffic(device.mac, onChange, confirming);
   const [period, setPeriod] = useState(0);
   const reset = (
     <>
       <Button size="sm" variant="ghost" aria-label="重置流量统计" className="traffic-reset text-danger"
         onPress={() => setConfirming(true)}>重置统计</Button>
       {confirming && <TrafficResetDialog device={device} onChange={onChange} onClose={() => setConfirming(false)}
+        onMismatch={error => { setConfirming(false); reportFailure(error); }}
         onRefresh={() => { setConfirming(false); retry(); }} />}
     </>
   );

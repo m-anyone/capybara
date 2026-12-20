@@ -9,10 +9,11 @@ interface Props {
   device: Device;
   onClose: () => void;
   onRefresh: () => void;
+  onMismatch: (error: SessionError) => void;
   onChange: SessionExpired;
 }
 
-export function TrafficResetDialog({ device, onClose, onRefresh, onChange }: Props) {
+export function TrafficResetDialog({ device, onClose, onRefresh, onMismatch, onChange }: Props) {
   const sending = useRef(false);
   const [phase, setPhase] = useState<"confirm" | "saving" | "pending" | "unknown">("confirm");
   const [error, setError] = useState("");
@@ -32,6 +33,8 @@ export function TrafficResetDialog({ device, onClose, onRefresh, onChange }: Pro
     } catch (cause) {
       // 网络中断时服务端可能已经写入, 先重新查询结果再决定是否重新发起.
       const failure = cause instanceof SessionError ? cause : new SessionError(0, "trafficReset");
+      // 交给设备详情修复服务, 再次重置由用户确认.
+      if (failure.status === 412) return onMismatch(failure);
       setPhase(failure.status === 0 ? "unknown" : "confirm");
       setError(message(failure));
       sending.current = false;
@@ -46,7 +49,7 @@ export function TrafficResetDialog({ device, onClose, onRefresh, onChange }: Pro
           <Modal.Header><Modal.Heading>重置流量统计</Modal.Heading></Modal.Header>
           <Modal.Body className="flex flex-col gap-3">
             <p className="wrap-anywhere font-medium">{device.hostname && device.hostname + " · "}{device.mac.toUpperCase()}</p>
-            {phase === "pending" && <p>已清空这台设备的历史统计. 当天数据损坏, 将从下一次有效采样开始计数.</p>}
+            {phase === "pending" && <p>已收到重置请求. 当天数据损坏, 将在下一次有效采样保存成功后重新计数.</p>}
             {!finished && (
               <>
                 <p>卡皮巴拉将按此 MAC 地址重新统计所有周期的流量. 重置后无法撤销.</p>

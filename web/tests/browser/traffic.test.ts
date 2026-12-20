@@ -1,0 +1,83 @@
+import { strict as assert } from "node:assert";
+import { after, before, test, type TestContext } from "node:test";
+import { chromium, type Browser } from "playwright";
+import { openRouter } from "./router.ts";
+
+let browser: Browser;
+before(async () => { browser = await chromium.launch(); });
+after(async () => { await browser?.close(); });
+
+async function traffic(t: TestContext, width: number) {
+  const page = await browser.newPage({
+    viewport: { width, height: 800 }, hasTouch: true, isMobile: width < 980, reducedMotion: "reduce", locale: "zh-CN",
+  });
+  t.after(() => page.close());
+  page.setDefaultTimeout(5000);
+  await openRouter(page);
+  await page.evaluate(() => { location.hash = "devices"; });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const expand = () => page.getByRole("button", { name: /Living-Room/ }).tap();
+  return { page, button, expand };
+}
+
+test("运行配置不一致时单独暂停流量, 确认修复后可重试并自动重新采样", async t => {
+  const { page, button, expand } = await traffic(t, 320);
+  let reads = 0, starts = 0, polls = 0;
+  await page.route("**/api/session/device-traffic?*", route =>
+    ++reads === 1 ? route.fulfill({ status: 412 }) : route.fallback());
+  await page.route("**/api/session/traffic-setup", route => {
+    const running = { state: "running", reason: "" };
+    if (route.request().method() === "POST") {
+      starts++;
+      polls = 0;
+      return route.fulfill({ status: 202, json: running });
+    }
+    if (!starts) return route.fulfill({ json: { state: "idle", reason: "" } });
+    if (++polls === 1) return route.fulfill({ json: running });
+    return route.fulfill({ json: starts === 1
+      ? { state: "failed", reason: "config" } : { state: "success", reason: "" } });
+  });
+  await expand();
+  await page.getByText(/统计周期或存储目录.*保存当前统计并重启 nlbwmon/).waitFor();
+  assert.ok(await page.locator(".device-details").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  assert.equal(await page.locator(".traffic-values").count(), 0);
+  assert.equal(await button("切换为按天统计").count(), 0);
+  await button("修改限速").tap();
+  await page.getByRole("dialog").getByText("取消", { exact: true }).tap();
+  assert.equal(starts, 0);
+  await button("修复配置").tap();
+  await page.getByText(/正在设置服务/).waitFor();
+  await page.getByText(/保存流量统计.*配置失败/).waitFor();
+  assert.equal(reads, 1);
+  assert.equal(starts, 1);
+  await button("重试").tap();
+  await page.getByText("采样中").first().waitFor();
+  await page.getByText("0 B/s").first().waitFor();
+  assert.equal(starts, 2);
+  assert.ok(reads >= 3);
+});
+
+test("确认重置时发现运行配置不一致, 修复成功后由用户重新确认重置", async t => {
+  const { page, button, expand } = await traffic(t, 1280);
+  let resets = 0, starts = 0;
+  await page.route("**/api/session/traffic-reset", route => {
+    resets++;
+    return route.fulfill({ status: 412 });
+  });
+  await page.route("**/api/session/traffic-setup", route => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { state: "idle", reason: "" } });
+    starts++;
+    return route.fulfill({ status: 202, json: { state: "success", reason: "" } });
+  });
+  await expand();
+  await button("重置流量统计").tap();
+  await button("确认重置").tap();
+  await page.getByText(/修复后请重新确认重置/).waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.equal(await page.locator(".traffic-values").count(), 0);
+  assert.equal(starts, 0);
+  await button("修复配置").tap();
+  await button("重置流量统计").waitFor();
+  assert.equal(starts, 1);
+  assert.equal(resets, 1);
+});

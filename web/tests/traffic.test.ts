@@ -107,7 +107,7 @@ test("实时查询临时失败按退避间隔自动重试, 服务修复交给用
   for (const status of [0, 408, 429, 500, 503, 504]) {
     assert.deepEqual([0, 1, 2, 3, 4, 9].map(i => trafficRetryDelay(status, i)), [2000, 4000, 8000, 16000, 30000, 30000]);
   }
-  for (const status of [400, 401, 403, 409, 424, 502, 507]) assert.equal(trafficRetryDelay(status, 0), null);
+  for (const status of [400, 401, 403, 409, 412, 424, 502, 507]) assert.equal(trafficRetryDelay(status, 0), null);
 });
 
 test("过期会话返回空值, 统计周期和服务错误使用本地提示", async t => {
@@ -115,6 +115,7 @@ test("过期会话返回空值, 统计周期和服务错误使用本地提示", 
   assert.equal(await loadTraffic(mac), null);
   for (const [status, expected] of [
     [409, "请将 nlbwmon 设置为按天统计"],
+    [412, "nlbwmon 实际使用的统计周期或存储目录与已保存的配置不一致. 修复时将保存当前统计并重启 nlbwmon"],
     [424, "路由器尚未安装 nlbwmon"],
     [502, "nlbwmon 服务未运行"],
     [503, "设备流量加载失败, 请稍后重试"],

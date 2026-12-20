@@ -51,6 +51,7 @@ type WiFiBody = (Omit<WiFiInput, "radio" | "secondary"> & WiFiAccess & { radio: 
 
 // 操作相关提示优先于通用提示, 所有错误均使用本地文案.
 const hostErrors = { 400: "主机记录无效, 请检查域名和 IP 地址", 409: "域名与已有 DNS 记录冲突" };
+const trafficMismatch = "nlbwmon 实际使用的统计周期或存储目录与已保存的配置不一致. 修复时将保存当前统计并重启 nlbwmon";
 const configErrors = {
   0: "配置响应格式异常, 请稍后重试",
   400: "配置文件内容无效或版本不受支持",
@@ -134,6 +135,7 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     0: "设备流量数据格式异常, 请稍后重试",
     400: "MAC 地址无效",
     409: "请将 nlbwmon 设置为按天统计",
+    412: trafficMismatch,
     424: "路由器尚未安装 nlbwmon",
     502: "nlbwmon 服务未运行",
     503: "设备流量加载失败, 请稍后重试",
@@ -148,6 +150,7 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     400: "设备 MAC 地址或重置请求无效",
     403: "重置请求校验失败, 请刷新页面后重试",
     409: "请先将 nlbwmon 设置为按天统计",
+    412: trafficMismatch + ". 修复后请重新确认重置",
     424: "请先安装并启用 nlbwmon",
     500: "保存重置记录失败, 请检查系统日志后重试",
     502: "请先启动 nlbwmon 服务",

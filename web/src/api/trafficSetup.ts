@@ -4,7 +4,7 @@ const endpoint = "/api/session/traffic-setup";
 const reasons = {
   "": "",
   install: "安装 nlbwmon 失败, 请检查路由器网络和软件源后重试",
-  config: "配置 nlbwmon 失败, 请检查流量统计设置后重试",
+  config: "保存流量统计或应用 nlbwmon 配置失败, 请检查系统日志后重试",
   start: "启动 nlbwmon 失败, 请检查系统日志后重试",
   timeout: "设置流量统计超时, 请稍后重试",
   unknown: "设置流量统计失败, 请稍后重试",
