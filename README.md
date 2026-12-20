@@ -158,7 +158,9 @@ Go 服务使用 `log/slog` 输出单行 JSON, 通过 procd 接入 OpenWrt 的 lo
 
 ## 系统
 
-在 "系统" 页点击设备名右侧的 "编辑". 主机名使用 1-63 个英文字母, 数字或连字符 (-), 首尾使用英文字母或数字. 保存后立即更新 OpenWrt 运行时主机名和 `/etc/config/system` 的 hostname. 设备名在状态页只读展示.
+在 "系统" 页点击设备名右侧的 "编辑". 主机名使用 1-63 个英文字母, 数字或连字符 (-), 首尾使用英文字母或数字. 弹窗会读取当前运行名称和 `/etc/config/system` 中的已保存名称. 两者不一致时会同时展示, 可以直接保存当前运行名称来统一配置.
+
+保存时先写入并核对 OpenWrt 配置, 再更新运行名称. 命令超时后会重新读取两处名称. 如果确认运行名称更新失败, 卡皮巴拉会核对原值并尝试撤销本次配置变更. 如果结果待确认, 点击 "重试" 可用原输入继续完成保存. 如果设备名已被其他操作修改, 点击 "重新加载" 后可核对最新值, 弹窗会保留草稿.
 
 点击 "系统时区" 右侧的 "编辑", 搜索并选择路由器提供的时区. 保存时更新 OpenWrt 的 `zonename` 和 `timezone` 并重新加载 system 服务. 时间来自路由器, 计划会跟随新时区执行. 时区列表依赖 LuCI 的 `getTimezones` 接口.
 
@@ -289,7 +291,8 @@ capybara config -session-ttl 72h -max-sessions 64
 ## 运行机制
 
 - `web/src` 管理登录, 会话恢复, 共用布局, 状态, 连接设备, 系统, 设置, 重启计划和自定义 host 页面. `web/public` 存放本地 SVG 插图.
-- `internal/server` 处理 `/api/session`. 用 POST 登录, GET 查询状态, DELETE 登出. 通过 `PUT /api/session/hostname` 修改主机名, 通过 `GET` 和 `PUT` 访问 `/api/session/timezone`, `/api/session/hosts` 和 `/api/session/reboot-plan`. 通过 `GET /api/session/power-history` 查询开关机记录, 通过 `POST /api/session/reboot` 请求立即重启. 写请求需要 `X-Capybara-Request: 1`. Cookie 使用 HttpOnly 和 SameSite=Strict, 有效期与 SQLite 中的会话一致.
+- `internal/server` 处理 `/api/session`. 用 POST 登录, GET 查询状态, DELETE 登出. 通过 `GET` 和 `PUT` 访问 `/api/session/hostname`, `/api/session/timezone`, `/api/session/hosts` 和 `/api/session/reboot-plan`. 通过 `GET /api/session/power-history` 查询开关机记录, 通过 `POST /api/session/reboot` 请求立即重启. 写请求需要 `X-Capybara-Request: 1`. Cookie 使用 HttpOnly 和 SameSite=Strict, 有效期与 SQLite 中的会话一致.
+- `GET /api/session/hostname` 返回运行名称 `hostname` 和已保存名称 `configured`. PUT 提交新名称 `hostname`, 并将读取的原值分别填入 `expectedHostname` 和 `expectedConfigured`. 409 表示结果待确认, 412 表示设备名已变化, 423 表示 OpenWrt 有待应用的系统配置.
 - `internal/openwrt` 先确认本机 root 已设置密码, 再由 `http://127.0.0.1:80/ubus` 上的 rpcd 校验. 登录时仅借助 rpcd 校验密码. 后续请求通过卡皮巴拉的持久会话校验后, 用本机 ucode 和 ubus 查询设备状态.
 - `GET /api/session/devices` 读取设备并合并备注, `PUT` 按 MAC 保存备注. `GET /api/session/device-traffic?mac=...` 读取流量汇总, `states` 分别标记五档数据的状态, `resetAt` 表示设备重置时间. `POST /api/session/traffic-reset` 提交单个 MAC, 需要确认头 `X-Capybara-Confirm: reset-device-traffic`. 204 表示完成, 202 表示等待有效采样. `POST /api/session/traffic-setup` 启动可选安装或启用任务, `GET` 查询进度.
 - `/api/session/device-limits` 通过 GET 查询限速列表及生效状态, PUT 按 MAC 写入一条规则. 速率使用整数 Kbps.
