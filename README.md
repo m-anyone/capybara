@@ -204,13 +204,15 @@ Go 服务使用 `log/slog` 输出单行 JSON, 通过 procd 接入 OpenWrt 的 lo
 
 恢复会分别核对重启计划, 时区, 设备名和整组自定义 Host. 如果某项已通过 LuCI 或 SSH 改成其他值, 保留该项并在 "日志" 页的 "系统" 分类记录冲突. 遇到临时读写故障时保留恢复进度, 下次启动或再次确认导入时重试.
 
+手动保存以上任一设置时, 卡皮巴拉会先完成该项的待恢复步骤并清除相应记录, 再写入新值. 如果原来的运行设备名和持久化名称不同, 恢复设备名前还会先完成待处理的时区恢复, 因为重载时区会重新加载设备名. 恢复失败时页面保留草稿并提示稍后重试, 其他独立设置仍可保存. 如果恢复后页面上的原值已过期, 请核对最新配置后再保存.
+
 ## 重启计划
 
 进入左侧的 "重启计划", 设置重启时间和重复日期, 打开启用开关后点击 "保存". 支持每天或每周任选一天至七天, 使用 OpenWrt 本地时间, 精确到分钟. 页面显示路由器时间和已保存计划的下次执行时间. 关闭开关后点击 "保存" 可以暂停计划并保留时间和日期.
 
 保存前, 卡皮巴拉会在 cron 写锁内核对原计划的启用状态, 时间和重复日期. 如果另一端已经修改了计划, 页面会显示最新计划并保留草稿. 点击 "还原" 使用最新计划, 或核对草稿后点击 "确认保存". 两端提交的计划相同时直接确认成功, 重复日期按选中的星期比较.
 
-保存计划时, 服务端为写入和核验预留 45 秒, 页面最多等待 60 秒. 超时或连接中断后, 页面自动回读一次, 核对启用状态, 重启时间, 重复日期和 cron 状态. 读取失败时保留草稿, 点击 "重新核对" 只读取系统计划.
+保存计划时, 服务端为写入和核验预留 45 秒, 有待恢复项时额外预留 25 秒, 页面最多等待 90 秒. 超时或连接中断后, 页面自动回读一次, 核对启用状态, 重启时间, 重复日期和 cron 状态. 读取失败时保留草稿, 点击 "重新核对" 只读取系统计划.
 
 初始计划为每天 04:00, 默认关闭. 保存时只更新 `/etc/crontabs/root` 中由 `# BEGIN capybara-reboot-v2` 和 `# END capybara-reboot-v2` 标记的任务. 启用时启动 OpenWrt cron 并设置开机自启. 停用时将该任务注释, 保留日期, 时间和其它任务. 页面直接读取系统任务表, 在 cron 停止或自启关闭时提供修复操作. 服务启动时自动升级旧版 v1 任务, 保留原来的时间, 星期和启停状态.
 
@@ -296,6 +298,7 @@ capybara config -session-ttl 72h -max-sessions 64
 
 - `web/src` 管理登录, 会话恢复, 共用布局, 状态, 连接设备, 系统, 设置, 重启计划和自定义 host 页面. `web/public` 存放本地 SVG 插图.
 - `internal/server` 处理 `/api/session`. 用 POST 登录, GET 查询状态, DELETE 登出. 通过 `GET` 和 `PUT` 访问 `/api/session/hostname`, `/api/session/timezone`, `/api/session/hosts` 和 `/api/session/reboot-plan`. 通过 `GET /api/session/power-history` 查询开关机记录, 通过 `POST /api/session/reboot` 请求立即重启. 写请求需要 `X-Capybara-Request: 1`. Cookie 使用 HttpOnly 和 SameSite=Strict, 有效期与 SQLite 中的会话一致.
+- 保存设备名, 时区, 自定义 host 或重启计划时, HTTP 503 响应带有 `X-Capybara-Import-Pending: 1` 表示上次导入的恢复仍需重试. 页面保留草稿, 由用户稍后再次提交.
 - `PUT /api/session/reboot-plan` 提交目标计划的 `enabled`, `time` 和 `days`, 并在 `expected` 对象中提供读取时的这三个字段. 收到 HTTP 412 后重新读取计划, 核对后再提交. HTTP 409 表示 cron 任务表存在冲突.
 - `GET /api/session/hostname` 返回运行名称 `hostname` 和已保存名称 `configured`. PUT 提交新名称 `hostname`, 并将读取的原值分别填入 `expectedHostname` 和 `expectedConfigured`. 409 表示结果待确认, 412 表示设备名已变化, 423 表示 OpenWrt 有待应用的系统配置.
 - `internal/openwrt` 先确认本机 root 已设置密码, 再由 `http://127.0.0.1:80/ubus` 上的 rpcd 校验. 登录时仅借助 rpcd 校验密码. 后续请求通过卡皮巴拉的持久会话校验后, 用本机 ucode 和 ubus 查询设备状态.
