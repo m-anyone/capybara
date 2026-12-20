@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -20,7 +19,7 @@ type importStep struct {
 }
 
 // 步骤编号随恢复记录落盘. 恢复时交换快照, 复用同一组带条件的写入操作.
-func (a *api) importSteps(from, to backupConfig, rollback bool) [4]importStep {
+func (a *api) importSteps(from, to importSystem, rollback bool) [4]importStep {
 	return [4]importStep{
 		{"system.rollback_hosts", !slices.Equal(from.Hosts, to.Hosts), func(ctx context.Context) error {
 			return a.router.ReplaceImportHosts(ctx, from.Hosts, to.Hosts)
@@ -32,8 +31,8 @@ func (a *api) importSteps(from, to backupConfig, rollback bool) [4]importStep {
 			err := a.router.ReplaceImportTimezone(ctx, from.Timezone, to.Timezone, rollback)
 			return a.timezoneResult(ctx, err)
 		}},
-		{"system.rollback_plan", !from.App.RebootPlan.Equal(to.App.RebootPlan), func(ctx context.Context) error {
-			return a.router.ReplaceImportRebootPlan(ctx, from.App.RebootPlan, to.App.RebootPlan, rollback)
+		{"system.rollback_plan", !from.RebootPlan.Equal(to.RebootPlan), func(ctx context.Context) error {
+			return a.router.ReplaceImportRebootPlan(ctx, from.RebootPlan, to.RebootPlan, rollback)
 		}},
 	}
 }
@@ -59,17 +58,18 @@ func (a *api) restoreConfig(ctx context.Context, current, next backupConfig, w h
 		current.App.SessionTTLSeconds != next.App.SessionTTLSeconds || !slices.Equal(current.App.DeviceNotes, next.App.DeviceNotes) {
 		app = &next.App
 	}
-	steps := a.importSteps(current, next, false)
+	from, to := current.system(), next.system()
+	steps := a.importSteps(from, to, false)
 	if app == nil && !slices.ContainsFunc(steps[:], func(s importStep) bool { return s.changed }) {
 		return nil
 	}
 
 	// 端口切换也会写管理防火墙. 在第一次系统写入前确认两份快照均可恢复且已落盘.
-	before, err := importSnapshot(current)
+	before, err := from.snapshot()
 	if err != nil {
 		return err
 	}
-	target, err := importSnapshot(next)
+	target, err := to.snapshot()
 	if err != nil {
 		return err
 	}
@@ -104,13 +104,4 @@ func (a *api) restoreConfig(ctx context.Context, current, next backupConfig, w h
 		return errRollback
 	}
 	return err
-}
-
-func importSnapshot(cfg backupConfig) ([]byte, error) {
-	data, err := json.Marshal(cfg)
-	if err != nil {
-		return nil, err
-	}
-	_, err = decodeBackup(data)
-	return data, err
 }

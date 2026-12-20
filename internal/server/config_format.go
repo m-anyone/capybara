@@ -50,7 +50,7 @@ func parseBackup(data []byte) (backupConfig, error) {
 	return decodeBackup(data)
 }
 
-// 上传和恢复共用格式校验. 内部快照的大小由存储层限制, 兼容重新编码后增大的 JSON.
+// 上传与旧版完整恢复快照共用格式校验. 后者的大小由存储层限制, 兼容重新编码后增大的 JSON.
 func decodeBackup(data []byte) (backupConfig, error) {
 	if !utf8.Valid(data) {
 		return backupConfig{}, errInvalidBackup
@@ -58,25 +58,20 @@ func decodeBackup(data []byte) (backupConfig, error) {
 	var cfg backupConfig
 	var hosts hostRecords
 	var notes backupNotes
-	var enabled *bool // 显式 false 有效, null 属于格式错误.
-	var port *int     // 旧版 v1 文件省略端口, 显式提供时必须是浏览器可访问的端口.
-	plan := &cfg.App.RebootPlan
+	var port *int // 旧版 v1 文件省略端口, 显式提供时必须是浏览器可访问的端口.
 	fields := backupObject{
 		"format": &cfg.Format, "version": &cfg.Version, "hostname": &cfg.Hostname,
 		"timezone": &cfg.Timezone, "hosts": &hosts,
 		"app": &backupObject{
 			"sessionTTLSeconds": &cfg.App.SessionTTLSeconds, "maxSessions": &cfg.App.MaxSessions,
 			"port":        &optionalField{target: &port},
-			"deviceNotes": &notes, "rebootPlan": &backupObject{
-				"enabled": &enabled, "time": &plan.Time, "days": (*backupDays)(&plan.Days),
-			},
+			"deviceNotes": &notes, "rebootPlan": (*backupPlan)(&cfg.App.RebootPlan),
 		},
 	}
 	if json.Unmarshal(data, &fields) != nil || cfg.Format != backupFormat || cfg.Version != backupVersion ||
-		!openwrt.ValidHostname(cfg.Hostname) || len(cfg.Timezone) > 128 || !backupZone.MatchString(cfg.Timezone) || enabled == nil {
+		!validBackupSystem(cfg.Hostname, cfg.Timezone) {
 		return backupConfig{}, errInvalidBackup
 	}
-	plan.Enabled = *enabled
 	if port != nil {
 		if !store.ValidPort(*port) {
 			return backupConfig{}, errInvalidBackup
@@ -90,6 +85,23 @@ func decodeBackup(data []byte) (backupConfig, error) {
 	}
 	cfg.Hosts = normalized
 	return cfg, nil
+}
+
+func validBackupSystem(hostname, timezone string) bool {
+	return openwrt.ValidHostname(hostname) && len(timezone) <= 128 && backupZone.MatchString(timezone)
+}
+
+// 对备份和恢复记录使用相同的字段校验. 显式 false 有效, null 属于格式错误.
+type backupPlan store.RebootPlan
+
+func (p *backupPlan) UnmarshalJSON(data []byte) error {
+	var enabled *bool
+	fields := backupObject{"enabled": &enabled, "time": &p.Time, "days": (*backupDays)(&p.Days)}
+	if json.Unmarshal(data, &fields) != nil || enabled == nil {
+		return errInvalidBackup
+	}
+	p.Enabled = *enabled
+	return nil
 }
 
 // 导入文件允许包含大量设备备注, 重启日期仍最多七项, 逐项读取可限制无效数组的内存占用.

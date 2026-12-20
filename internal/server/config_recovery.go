@@ -32,11 +32,11 @@ func (a *api) recoverConfigImport(ctx context.Context) error {
 }
 
 func (a *api) rollbackImport(ctx context.Context, row *store.ConfigImport) error {
-	before, err := decodeBackup(row.Before)
+	before, err := decodeImportSnapshot(row.Before)
 	if err != nil {
 		return err
 	}
-	target, err := decodeBackup(row.Target)
+	target, err := decodeImportSnapshot(row.Target)
 	if err != nil {
 		return err
 	}
