@@ -5,14 +5,13 @@ import { Icon } from "./Icon";
 
 interface Props {
   onLogin: (session: Session) => void;
-  initialError: string;
 }
 
-export function Login({ onLogin, initialError }: Props) {
+export function Login({ onLogin }: Props) {
   const password = useRef<HTMLInputElement>(null);
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(initialError);
+  const [error, setError] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
