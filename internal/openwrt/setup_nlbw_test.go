@@ -2,6 +2,7 @@ package openwrt
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os/exec"
@@ -16,7 +17,9 @@ import (
 type fakeNLBW struct {
 	t                            *testing.T
 	files                        fstest.MapFS
-	interval                     string
+	interval, dir                string
+	active                       *nlbwInstance
+	disabled                     bool
 	fail                         string
 	calls                        []string
 	ignoredInstall, ignoredStart bool
@@ -24,6 +27,12 @@ type fakeNLBW struct {
 }
 
 func (f *fakeNLBW) client() *Client {
+	if f.dir == "" {
+		f.dir = "/var/lib/nlbwmon"
+	}
+	if f.active == nil && f.files["var/run/nlbwmon.sock"] != nil {
+		f.active = matchingNLBW(f.dir, f.interval).Active
+	}
 	return &Client{stat: nlbwStat(f.files), run: f.run}
 }
 
@@ -37,8 +46,8 @@ func (f *fakeNLBW) run(cmd *exec.Cmd) error {
 	f.t.Helper()
 	op := strings.Join(cmd.Args, " ")
 	switch op {
-	case "/usr/bin/ucode -e " + nlbwIntervalCode:
-		op = "interval"
+	case "/usr/bin/ucode -e " + nlbwRuntimeCode:
+		op = "status"
 	case "/usr/bin/ucode -e " + nlbwConfigureCode:
 		op = "configure"
 	}
@@ -47,7 +56,13 @@ func (f *fakeNLBW) run(cmd *exec.Cmd) error {
 		return errors.New("command failed")
 	}
 	switch op {
-	case "/usr/bin/apk update", "/bin/opkg update", nlbwService + " enable", "/usr/sbin/nlbw -c commit":
+	case "/usr/bin/apk update", "/bin/opkg update", "/usr/sbin/nlbw -c commit":
+	case nlbwService + " enabled":
+		if f.disabled {
+			return errors.New("disabled")
+		}
+	case nlbwService + " enable":
+		f.disabled = false
 	case "/usr/bin/apk add nlbwmon", "/bin/opkg install nlbwmon":
 		if f.missingIndex {
 			f.missingIndex = false
@@ -56,17 +71,26 @@ func (f *fakeNLBW) run(cmd *exec.Cmd) error {
 		if !f.ignoredInstall {
 			f.installed()
 		}
-	case "interval", "/sbin/uci -q get nlbwmon.@nlbwmon[0].database_interval":
-		_, err := io.WriteString(cmd.Stdout, f.interval)
-		return err
+	case "status":
+		return json.NewEncoder(cmd.Stdout).Encode(nlbwRuntime{Dir: f.dir, Interval: f.interval, Active: f.active, Stopped: f.active == nil})
 	case "configure":
-		in, err := io.ReadAll(cmd.Stdin)
-		if err != nil || string(in) != f.interval {
-			f.t.Fatalf("unexpected interval: %q, %v", in, err)
+		var in struct {
+			Interval, Dir string
+			KeepDaily     bool
 		}
-		f.interval = "2020-01-01/1"
+		if err := json.NewDecoder(cmd.Stdin).Decode(&in); err != nil || in.Interval != f.interval || in.Dir != f.dir {
+			f.t.Fatalf("unexpected config: %+v, %v", in, err)
+		}
+		if !in.KeepDaily {
+			f.interval = testInterval
+		}
+		f.dir = testDirectory
+		if in.Dir == testDirectory {
+			f.dir = "/etc/nlbwmon-daily"
+		}
 	case nlbwService + " start", nlbwService + " restart":
 		if !f.ignoredStart {
+			f.active = matchingNLBW(f.dir, f.interval).Active
 			f.files["var/run/nlbwmon.sock"] = nlbwFiles()["var/run/nlbwmon.sock"]
 		}
 	case "/usr/sbin/nlbw -c json -g mac -o mac":
@@ -93,13 +117,13 @@ func TestSetupNLBWInstall(t *testing.T) {
 		if err := c.SetupTraffic(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		want := append(tc.want, "interval", "configure", nlbwService+" enable", nlbwService+" restart",
-			"/sbin/uci -q get nlbwmon.@nlbwmon[0].database_interval", "/usr/sbin/nlbw -c json -g mac -o mac")
+		want := append(tc.want, "status", "configure", nlbwService+" enable", nlbwService+" restart",
+			"status", "/usr/sbin/nlbw -c json -g mac -o mac", "status")
 		if !slices.Equal(f.calls, want) {
 			t.Fatalf("got %v, want %v", f.calls, want)
 		}
 		f.calls = nil
-		if err := c.SetupTraffic(t.Context()); err != nil || !slices.Equal(f.calls, []string{"interval", want[len(want)-2], want[len(want)-1]}) {
+		if err := c.SetupTraffic(t.Context()); err != nil || !slices.Equal(f.calls, []string{"status", want[len(want)-2], "status", nlbwService + " enabled"}) {
 			t.Fatalf("repeat: %v, %v", f.calls, err)
 		}
 	}
@@ -115,6 +139,7 @@ func TestSetupNLBWExisting(t *testing.T) {
 	}
 	f.calls = nil
 	f.interval = "2025-08-18/1"
+	f.active = nil
 	delete(f.files, "var/run/nlbwmon.sock")
 	if err := c.SetupTraffic(t.Context()); err != nil || f.interval != "2025-08-18/1" ||
 		!slices.Contains(f.calls, nlbwService+" enable") || !slices.Contains(f.calls, nlbwService+" start") {
@@ -128,7 +153,7 @@ func TestSetupNLBWErrors(t *testing.T) {
 		want error
 	}{
 		{"/bin/opkg update", ErrPackageInstall}, {"/bin/opkg install nlbwmon", ErrPackageInstall},
-		{"interval", ErrTrafficConfig}, {"configure", ErrTrafficConfig},
+		{"status", ErrTrafficConfig}, {"configure", ErrTrafficConfig},
 		{nlbwService + " enable", ErrTrafficStart}, {nlbwService + " restart", ErrTrafficStart},
 	} {
 		f := fakeNLBW{t: t, files: fstest.MapFS{"bin/opkg": {Mode: 0755}}, interval: "1", fail: tc.op}

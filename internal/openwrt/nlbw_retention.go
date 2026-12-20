@@ -9,29 +9,10 @@ import (
 	"time"
 )
 
-// 读取和归档都要核对正式配置与 procd 参数, 防止在配置切换期间混用不同的数据库.
-const nlbwInstanceCode = nlbwCursor + `
-let dir = cfg.get("nlbwmon", id, "database_directory") || "/var/lib/nlbwmon";
-let bus = require("ubus").connect(null, 1);
-if (!bus) exit(1);
-let services = bus.call("service", "list", { name: "nlbwmon" });
-if (bus.error() || !services.nlbwmon) exit(1);
-let all = services.nlbwmon.instances;
-if (length(all) !== 1) exit(1);
-let instance = all[keys(all)[0]], cmd = instance.command;
-if (!instance.running || cmd[0] !== "/usr/sbin/nlbwmon") exit(1);
-function checkOption(flag, value) {
-    let i = index(cmd, flag);
-    if (i < 1 || rindex(cmd, flag) !== i || cmd[i+1] !== value) exit(1);
-}
-checkOption("-o", dir);
-checkOption("-I", interval);
-`
-
-// 自动清理仅适用于由卡皮巴拉管理保留周期的目录.
-const nlbwRetentionCode = nlbwInstanceCode + `
-if (cfg.get("nlbwmon", id, "database_generations") !== "0") exit(1);
-checkOption("-G", "0");
+// 清理前额外核对两端的保留策略, 仅操作卡皮巴拉管理的归档目录.
+const nlbwRetentionCode = nlbwServiceCode + `
+if (!active || active.dir !== dir || active.interval !== interval) exit(1);
+if (cfg.get("nlbwmon", id, "database_generations") !== "0" || option("-G") !== "0") exit(1);
 printf("%J", { dir, interval });
 `
 

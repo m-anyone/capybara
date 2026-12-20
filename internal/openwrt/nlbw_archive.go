@@ -4,34 +4,10 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 )
-
-// 先检查程序及计费周期. 切换到按日统计也会启动服务, 可以一次完成配置.
-func (c *Client) TrafficDaily(ctx context.Context) (bool, error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	err := c.nlbwExecutable(nlbwPath)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, ErrNLBWMissing
-	}
-	if err != nil {
-		return false, errUnavailable
-	}
-	// 单个数字是每月开始计费的日期. 固定起点加 /1 才表示每日归档.
-	out, err := c.readNLBW(ctx, "/sbin/uci", "-q", "get", "nlbwmon.@nlbwmon[0].database_interval")
-	if err != nil || !dailyInterval(string(out)) {
-		return false, err
-	}
-	if err := c.nlbwSocketStatus(); err != nil {
-		return false, err
-	}
-	return true, nil
-}
 
 func (c *Client) nlbwSocketStatus() error {
 	socket, err := c.stat(nlbwSocket)
@@ -54,19 +30,11 @@ func dailyInterval(raw string) bool {
 // nlbw -c list 遇到缺失日期会提前停止. 读取配置目录的文件名可保留间断的历史.
 // 归档内容仍由 nlbw 按日期解析, 日期从新到旧返回, 同一天只计一次.
 func (c *Client) TrafficDays(ctx context.Context) ([]string, error) {
-	out, err := c.readNLBW(ctx, "/sbin/uci", "-q", "get", "nlbwmon.@nlbwmon[0].database_directory")
+	active, err := c.activeNLBW(ctx)
 	if err != nil {
 		return nil, err
 	}
-	dir := strings.TrimSpace(string(out))
-	if dir == "" {
-		dir = "/var/lib/nlbwmon"
-	}
-	dir = strings.TrimRight(dir, "/")
-	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || strings.ContainsAny(dir, "\x00\r\n") {
-		return nil, errResponse
-	}
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(active.Dir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, errUnavailable
 	}

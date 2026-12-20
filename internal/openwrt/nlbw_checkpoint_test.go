@@ -33,9 +33,9 @@ func TestNLBWCommitTraffic(t *testing.T) {
 			writes, queries := 0, 0
 			c.run = func(cmd *exec.Cmd) error {
 				switch {
-				case slices.Equal(cmd.Args, []string{"/usr/bin/ucode", "-e", nlbwCheckpointCode}):
+				case slices.Equal(cmd.Args, []string{"/usr/bin/ucode", "-e", nlbwRuntimeCode}):
 					queries++
-					return json.NewEncoder(cmd.Stdout).Encode(status)
+					return json.NewEncoder(cmd.Stdout).Encode(nlbwRuntime{Dir: dir, Interval: "2020-01-01/1", Active: &status})
 				case slices.Equal(cmd.Args, []string{nlbwPath, "-c", "commit"}):
 					if queries != 1 {
 						t.Fatal("expected preflight")
@@ -87,10 +87,10 @@ func TestNLBWCheckpointRejectsTemporaryStorage(t *testing.T) {
 	}
 	c := testClient(t)
 	c.run = func(cmd *exec.Cmd) error {
-		if !slices.Equal(cmd.Args, []string{"/usr/bin/ucode", "-e", nlbwCheckpointCode}) {
+		if !slices.Equal(cmd.Args, []string{"/usr/bin/ucode", "-e", nlbwRuntimeCode}) {
 			t.Fatal("unexpected write")
 		}
-		return json.NewEncoder(cmd.Stdout).Encode(nlbwInstance{Dir: dir, Interval: "2020-01-01/1", PID: 77})
+		return json.NewEncoder(cmd.Stdout).Encode(matchingNLBW(dir, testInterval))
 	}
 	err := c.CommitTraffic(t.Context(), "2024-02-29", strings.ToLower(checkpointTestMAC), Traffic{})
 	if !errors.Is(err, ErrTrafficConfig) {

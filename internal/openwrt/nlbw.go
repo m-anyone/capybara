@@ -18,6 +18,7 @@ const (
 )
 
 var ErrNLBWMissing = errors.New("openwrt: nlbwmon is not installed")
+var ErrNLBWMismatch = errors.New("openwrt: running nlbwmon differs from saved accounting configuration")
 var ErrInvalidTrafficSample = errors.New("openwrt: invalid current traffic data")
 
 type Traffic struct {
@@ -35,11 +36,11 @@ func (c *Client) TrafficDay(ctx context.Context, day string) (map[string]Traffic
 		}
 		args = append(args, "-t", day)
 	}
-	out, err := c.readNLBW(ctx, nlbwPath, args...)
+	out, err := c.readNLBW(ctx, args...)
 	if day == "" && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
 		return nil, ErrNLBWStopped
 	}
-	// 服务异常退出后可能残留套接字. 仅在实时查询失败时向 procd 确认运行状态.
+	// 服务异常退出后可能残留套接字. 实时查询失败时再次确认服务状态.
 	if day == "" && errors.Is(err, errUnavailable) {
 		check, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
@@ -49,6 +50,10 @@ func (c *Client) TrafficDay(ctx context.Context, day string) (map[string]Traffic
 		}
 	}
 	if err != nil {
+		return nil, err
+	}
+	// 命令执行期间服务可能切换. 即便旧进程返回成功, 也要在发布读数前核对运行配置.
+	if _, err := c.activeNLBW(ctx); err != nil {
 		return nil, err
 	}
 	// 区分当前计数格式损坏和服务、权限、超时等异常, 供单设备重置选择基准.
@@ -97,11 +102,11 @@ func parseNLBW(out []byte) (map[string]Traffic, error) {
 }
 
 // 只通过固定程序和参数读取系统数据. 与其他状态查询共用输出大小限制.
-func (c *Client) readNLBW(ctx context.Context, path string, args ...string) ([]byte, error) {
+func (c *Client) readNLBW(ctx context.Context, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	var out statusBuffer
-	cmd := exec.CommandContext(ctx, path, args...)
+	cmd := exec.CommandContext(ctx, nlbwPath, args...)
 	cmd.Stdout = &out
 	if err := c.run(cmd); err != nil {
 		if ctx.Err() != nil {
@@ -113,13 +118,8 @@ func (c *Client) readNLBW(ctx context.Context, path string, args ...string) ([]b
 		if errors.Is(err, errResponse) {
 			return nil, errResponse
 		}
-		if path == nlbwPath && errors.Is(err, os.ErrNotExist) {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil, ErrNLBWMissing
-		}
-		// UCI 可选配置缺省时使用 OpenWrt 启动脚本的默认值.
-		var exit *exec.ExitError
-		if path == "/sbin/uci" && errors.As(err, &exit) && exit.ExitCode() == 1 {
-			return nil, nil
 		}
 		return nil, errUnavailable
 	}
