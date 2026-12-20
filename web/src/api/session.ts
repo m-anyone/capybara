@@ -222,8 +222,9 @@ export class SessionError extends Error {
   readonly status: number;
   readonly action: Action;
 
-  constructor(status: number, action: Action = "session", id?: string | null) {
-    const text = errors[action][status] ?? errors.session[status] ?? "连接失败, 请检查网络并重试";
+  constructor(status: number, action: Action = "session", id?: string | null, rebootPending = false) {
+    const text = rebootPending ? "路由器正在重启, 请稍后重试"
+      : errors[action][status] ?? errors.session[status] ?? "连接失败, 请检查网络并重试";
     super(withRequestId(text, id));
     this.status = status;
     this.action = action;
@@ -237,7 +238,10 @@ export function logRequestId(response?: Response) {
 }
 
 export function responseError(response: Response, action: Action = "session", status = response.status): SessionError {
-  return new SessionError(status, action, logRequestId(response));
+  // 仅替换重启期间被拒绝的操作提示, 保留业务分类和日志编号.
+  const rebootPending = status === 503 && response.status === 503 && action !== "recoverConfig" && action !== "rebootNow"
+    && response.headers.get("X-Capybara-Reboot-Pending") === "1";
+  return new SessionError(status, action, logRequestId(response), rebootPending);
 }
 
 // 仅访问同源管理接口. 浏览器负责管理会话 Cookie.
