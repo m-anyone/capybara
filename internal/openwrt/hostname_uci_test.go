@@ -3,18 +3,51 @@ package openwrt
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
 )
 
+// 在 OpenWrt 上运行正式脚本, 将 UCI 正式配置, 暂存区和内核设备名都指向临时目录.
+func isolatedHostnameUCI(t *testing.T) (*Client, string, string) {
+	t.Helper()
+	binary, err := exec.LookPath("ucode")
+	if err != nil {
+		t.Skip("requires OpenWrt ucode and uci")
+	}
+	dir := t.TempDir()
+	for _, name := range []string{"delta", "overlay"} {
+		if err := os.Mkdir(dir+"/"+name, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := hostnameFile(t, "original")
+	config := dir + "/system"
+	if err := os.WriteFile(config, []byte("config system 'device'\n option hostname 'original'\n option timezone 'GMT0'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cursor := fmt.Sprintf("cursor(%q,%q,%q)", dir, dir+"/delta", dir+"/overlay")
+	isolate := strings.NewReplacer("cursor()", cursor, "/etc/config/", dir+"/", "/proc/sys/kernel/hostname", path)
+	c := testClient(t)
+	c.run = func(cmd *exec.Cmd) error {
+		script := isolate.Replace(cmd.Args[2])
+		if strings.Contains(script, "cursor()") || strings.Contains(script, "/etc/") || strings.Contains(script, "/proc/") {
+			t.Fatal("expected isolated UCI")
+		}
+		cmd.Path, cmd.Args[2], cmd.Stderr = binary, script, os.Stderr
+		return cmd.Run()
+	}
+	return c, dir, path
+}
+
 // 用真实 ucode 写入临时 system 和内核文件, 在提交成功后模拟命令超时.
 func TestHostnameSaveUCI(t *testing.T) {
 	c, dir, path := isolatedHostnameUCI(t)
 	ctx := t.Context()
 	initial, err := c.Hostname(ctx)
-	if err != nil || initial != (HostnameState{"imported", "imported"}) {
+	if err != nil || initial != (HostnameState{"original", "original"}) {
 		t.Fatalf("initial: %+v %v", initial, err)
 	}
 	run := c.run
@@ -65,11 +98,17 @@ func TestHostnameConditionalWriteUCI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 运行名称只能应用已写入 UCI 的值.
+	liveOnly := HostnameState{"Office", initial.Configured}
+	if err := c.runUCIScript(ctx, hostnameWriteCode, [2]HostnameState{initial, liveOnly}, nil); !errors.Is(err, errUnavailable) {
+		t.Fatalf("uncommitted hostname: %v", err)
+	}
+	checkHostname(t, path, initial.Hostname)
 	// 两次回读之间由其它操作改名. 提交脚本本身也要比较两份原值.
 	if err := os.WriteFile(path, []byte("External\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.changeHostname(ctx, initial, HostnameState{"imported", "Office"}); !errors.Is(err, ErrHostnameChanged) {
+	if _, err := c.changeHostname(ctx, initial, HostnameState{"original", "Office"}); !errors.Is(err, ErrHostnameChanged) {
 		t.Fatalf("concurrent kernel edit: %v", err)
 	}
 	checkHostname(t, path, "External")

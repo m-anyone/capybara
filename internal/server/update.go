@@ -84,7 +84,7 @@ func (a *api) serviceUpdate(w http.ResponseWriter, r *http.Request) {
 		job.mu.Unlock()
 		// 候选程序启动时仍使用临时路径, 就绪并原子替换之后再核对安装位置.
 		status.Supported = a.runtime.Updater != nil && a.runtime.Updater.Supported()
-		preview(w, status)
+		writeJSON(w, status)
 		return
 	}
 	var action string

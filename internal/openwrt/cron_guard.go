@@ -11,12 +11,12 @@ const previousScheduledCommand = `/usr/bin/ucode -e '` +
 	`let fs=require("fs"), f=fs.open("` + rebootlock.Path + `","a",0600); ` +
 	`if (f && f.lock("xn")) exit(system("/sbin/reboot")); ` + previousSkipLog
 
+// 仅用于识别带有旧版持久标记检查的受管计划. 升级后统一使用运行锁.
+var previousTimedCommand = guardedCommand(`if(fs.stat("/etc/capybara-reboot.pending")) reason="busy"; else `)
+
 // cron 独立执行单行命令. 持锁后以运行秒数检查和写入标记, 重启失败时立即清空.
 // writefile 原地改写同一个 inode, 保留当前进程的独占锁.
-var previousTimedCommand = guardedCommand("")
-
-// 断电会清空运行锁. 再核对持久标记, 覆盖开机后 cron 先于卡皮巴拉启动的窗口.
-var scheduledCommand = guardedCommand(`if(fs.stat("` + importRebootMarker + `")) reason="busy"; else `)
+var scheduledCommand = guardedCommand("")
 
 func guardedCommand(check string) string {
 	return `/usr/bin/ucode -e '` +

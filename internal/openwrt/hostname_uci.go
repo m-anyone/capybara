@@ -41,7 +41,7 @@ if (next.configured !== configured) {
     } else if (!config.set("system", section, "hostname", next.configured)) exit(1);
     if (!config.commit("system")) exit(1);
 } else if (next.hostname !== hostname) {
-    // 导入回滚需要还原原有的运行名称, 它可以和已核对的持久化名称不同.
+    if (next.hostname !== configured) exit(1);
     if (!fs.writefile(path, next.hostname + "\n")) exit(1);
 }
 print('"ok"');

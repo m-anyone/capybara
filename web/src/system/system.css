@@ -24,17 +24,6 @@
 }
 
 .system-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
-.config-transfer { gap: 0; padding: 22px 26px 4px; }
-.transfer-row { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding-block: 20px; }
-.transfer-row p { font-size: 14px; line-height: 1.6; }
-.transfer-actions { display: flex; gap: 10px; }
-.transfer-summary { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 14px; font-size: 14px; }
-.transfer-summary dt { color: var(--muted); }
-.transfer-summary dd { text-align: right; overflow-wrap: anywhere; }
 @media (max-width: 680px) {
   .system-stack { gap: 14px; }
-  .config-transfer { padding: 18px 16px 2px; }
-  .transfer-row { flex-direction: column; align-items: stretch; gap: 14px; padding-block: 16px; }
-  .transfer-row p { font-size: 13px; }
-  .transfer-actions .button { flex: 1; }
 }

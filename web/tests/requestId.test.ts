@@ -1,6 +1,5 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { importConfig } from "../src/api/config.ts";
 import { setHostname } from "../src/api/hostname.ts";
 import { login, message, responseError, SessionError, validRequestId } from "../src/api/session.ts";
 import { runSpeedTest } from "../src/api/speed.ts";
@@ -24,9 +23,9 @@ test("重启期间被拒绝的配置修改, 服务安装和更新保留操作分
   }
 });
 
-test("其他错误和导入恢复使用各自的提示", () => {
+test("重启标记仅影响被拒绝的 503 请求", () => {
   for (const [status, action, flag] of [
-    [503, "settings", "0"], [503, "update", "1, 1"], [503, "recoverConfig", "1"], [429, "rebootNow", "1"], [412, "saveHosts", "1"],
+    [503, "settings", "0"], [503, "update", "1, 1"], [503, "rebootNow", "1"], [429, "rebootNow", "1"], [412, "saveHosts", "1"],
   ] as const) {
     const response = new Response(null, { status, headers: { ...headers, "X-Capybara-Reboot-Pending": flag } });
     assert.equal(message(responseError(response, action)), message(new SessionError(status, action, id)));
@@ -42,8 +41,6 @@ test("同一错误保留业务文案和状态, 从对应响应附加请求编号
     assert.equal(message(error), message(new SessionError(409, "wifiEdit")) + " (请求编号 " + id + ")");
     return true;
   });
-  mock.mock.mockImplementation(() => new Response("internal", { status: 500, headers }));
-  await assert.rejects(importConfig(new Blob(["{}"]), "b".repeat(32)), /部分配置回滚失败.*a7be812304cd5f69/);
   mock.mock.mockImplementation(() => new Response(null, { status: 401, headers }));
   await assert.rejects(login("secret"), /密码错误.*a7be812304cd5f69/);
   assert.equal(await loadWiFi(), null);

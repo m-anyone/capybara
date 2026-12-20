@@ -64,8 +64,7 @@ func (a *api) armRecoveryLocked(id recoveryKind, delay time.Duration) {
 	j.timer = timer
 }
 
-// 已到期的任务在同一队列中交接. 例如时区和导入同时到期, 先完成时区核对,
-// 交还锁后立即继续导入, 避免两者按相同的退避节奏反复争抢一把锁.
+// 共享任务可并行执行, 交还锁后立即调度已到期的独占任务.
 func (a *api) dispatchRecoveryLocked() {
 	q := &a.recovery
 	exclusive, active := false, false

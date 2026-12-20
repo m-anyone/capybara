@@ -54,9 +54,7 @@ func (a *api) hosts(w http.ResponseWriter, r *http.Request) {
 		target, err = openwrt.NormalizeHosts(input)
 		if err == nil {
 			// 为 UCI 超时后的回读, DNS 重载和必要的回滚预留响应时间.
-			if !a.prepareConfigWrite(w, ctx, importHostsStep, 30*time.Second, nil) {
-				return
-			}
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
 			err = a.router.SetHosts(ctx, revision, target)
 		}
 		if err != nil {

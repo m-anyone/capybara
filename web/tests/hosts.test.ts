@@ -75,13 +75,13 @@ test("同源读取支持取消, PUT 携带读取时的版本和规范化记录, 
   assert.deepEqual(await saveHosts({ hosts: [], revision: saved.revision }), initial);
 });
 
-test("保存 Host 为导入恢复和 DNS 重载预留时间, 读取沿用默认期限", async t => {
+test("保存 Host 为 DNS 重载预留时间, 读取沿用默认期限", async t => {
   const timeout = t.mock.method(AbortSignal, "timeout");
   const api = t.mock.method(globalThis, "fetch", async (_: string, _init: RequestInit) =>
     Response.json({ hosts: expected, revision }));
   await saveHosts({ hosts: expected, revision });
   await loadHosts();
-  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [65_000, 15_000]);
+  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [35_000, 15_000]);
   for (const [i, call] of api.mock.calls.entries()) {
     assert.equal(call.arguments[1].signal, timeout.mock.calls[i].result);
   }

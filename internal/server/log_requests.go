@@ -13,11 +13,10 @@ type auditResponse struct {
 	http.ResponseWriter
 	action    string
 	status    int
-	size      int64
 	onFailure func()
 }
 
-// 保留测速和配置迁移的 ResponseController 超时设置, 记录状态码和配置文件大小.
+// 让 ResponseController 可透过日志包装器设置测速和配置写入超时.
 func (w *auditResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 func (w *auditResponse) WriteHeader(code int) {
 	if w.status == 0 && code >= 200 {
@@ -35,12 +34,6 @@ func (w *auditResponse) Write(data []byte) (int, error) {
 	}
 	return w.ResponseWriter.Write(data)
 }
-func setConfigSize(w http.ResponseWriter, size int) {
-	if event, ok := w.(*auditResponse); ok {
-		event.size = int64(size)
-	}
-}
-
 func (a *api) observe(w http.ResponseWriter, r *http.Request, next http.Handler) {
 	start := time.Now()
 	ctx := diagnostics.NewRequest(a.logs.Context(r.Context()))
@@ -78,12 +71,8 @@ func (a *api) record(ctx context.Context, r *http.Request, event *auditResponse,
 	if ctx.Err() == context.Canceled && r.Method == http.MethodGet {
 		return
 	}
-	read := r.Method == http.MethodGet && action != "system.export"
-	poll := read || action == "speed.test"
+	poll := r.Method == http.MethodGet || action == "speed.test"
 	attrs := []slog.Attr{slog.Int("status", status), diagnostics.Elapsed(start)}
-	if event.size > 0 {
-		attrs = append(attrs, slog.Int64("sizeBytes", event.size))
-	}
 	if status >= 400 {
 		reason := failureReason(action, status)
 		if status == http.StatusServiceUnavailable && event.Header().Get("X-Capybara-Reboot-Pending") == "1" {

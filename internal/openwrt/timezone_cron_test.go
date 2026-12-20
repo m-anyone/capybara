@@ -126,8 +126,7 @@ func mockCronZone(t *testing.T, s *testCron, old, next zoneSetting, late bool) *
 			return nil
 		case slices.Equal(cmd.Args, []string{"/usr/bin/ucode", "-e", zoneReadCode}):
 			return json.NewEncoder(cmd.Stdout).Encode(state)
-		case slices.Equal(cmd.Args, []string{"/usr/bin/ucode", "-e", zoneWriteCode}),
-			slices.Equal(cmd.Args, []string{"/usr/bin/ucode", "-e", zoneImportWriteCode}):
+		case slices.Equal(cmd.Args, []string{"/usr/bin/ucode", "-e", zoneWriteCode}):
 			var update [2]zoneSetting
 			if err := json.NewDecoder(cmd.Stdin).Decode(&update); err != nil {
 				t.Fatal(err)

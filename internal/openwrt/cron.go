@@ -3,7 +3,6 @@ package openwrt
 import (
 	"context"
 	"errors"
-	"path/filepath"
 
 	"capybara/internal/store"
 )
@@ -28,15 +27,6 @@ func (c *Client) RebootPlan(ctx context.Context) (store.RebootPlan, error) {
 
 func (c *Client) SetRebootPlan(ctx context.Context, expected, next store.RebootPlan) error {
 	return (cronManager{c, RootCrontabPath}).edit(ctx, expected, next)
-}
-
-func (c *Client) ReplaceImportRebootPlan(ctx context.Context, expected, next store.RebootPlan, rollback bool) error {
-	opts := cronWriteOptions{importExpected: &expected, rollback: rollback}
-	if err := (cronManager{c, RootCrontabPath}).savePlan(ctx, next, opts); err != nil {
-		return err
-	}
-	// 临时文件已同步, 确认原子替换的目录项落盘后才能推进导入进度.
-	return syncConfigDir(filepath.Dir(RootCrontabPath))
 }
 
 // 改变系统时区后, 已运行的 crond 需要重新读取本地时间规则.
@@ -85,20 +75,7 @@ func (m cronManager) read(ctx context.Context) (store.RebootPlan, error) {
 }
 
 func (m cronManager) edit(ctx context.Context, expected, next store.RebootPlan) error {
-	if !expected.Valid() {
-		return ErrCronConflict
-	}
-	return m.savePlan(ctx, next, cronWriteOptions{editExpected: &expected})
-}
-
-type cronWriteOptions struct {
-	editExpected   *store.RebootPlan
-	importExpected *store.RebootPlan
-	rollback       bool
-}
-
-func (m cronManager) savePlan(ctx context.Context, p store.RebootPlan, opts cronWriteOptions) error {
-	if !p.Valid() {
+	if !expected.Valid() || !next.Valid() {
 		return ErrCronConflict
 	}
 	unlock, err := lockCron(ctx)
@@ -106,50 +83,25 @@ func (m cronManager) savePlan(ctx context.Context, p store.RebootPlan, opts cron
 		return err
 	}
 	defer unlock()
-	expected := opts.importExpected
 	old, section, err := m.load()
 	if err != nil {
-		if expected != nil && errors.Is(err, ErrCronConflict) {
-			// 受管段已被外部改写. 原子替换阶段发现的并发编辑则留待重新读取.
-			return ErrImportConflict
-		}
 		return err
 	}
-	if expected != nil {
-		if section.plan.Equal(p) {
-			// 进程可能在原子替换任务表之后, 通知运行中的 cron 之前退出.
-			if expected.Enabled || p.Enabled {
-				state, err := m.state(ctx)
-				if errors.Is(err, ErrCronMissing) {
-					return nil
-				}
-				if err != nil || !state.running {
-					return err
-				}
-				return m.start(ctx, "reload")
-			}
-			return nil
-		}
-		if !section.plan.Equal(*expected) {
-			return ErrImportConflict
-		}
-	}
 	// 在写锁内只比较受管计划. 已达到目标的重试保留原文件格式, 继续核对 cron 状态.
-	original := opts.editExpected
-	if original != nil && !section.plan.Equal(*original) && !section.plan.Equal(p) {
+	if !section.plan.Equal(expected) && !section.plan.Equal(next) {
 		return ErrRebootPlanChanged
 	}
-	err = m.writePlan(ctx, old, section, p, opts)
-	if original != nil && errors.Is(err, ErrCronConflict) {
+	err = m.writePlan(ctx, old, section, next)
+	if errors.Is(err, ErrCronConflict) {
 		// SSH 可能在读取和原子替换之间改写文件. 只把可解析的新计划识别为表单过期.
-		if _, current, checkErr := m.load(); checkErr == nil && !current.plan.Equal(*original) {
+		if _, current, checkErr := m.load(); checkErr == nil && !current.plan.Equal(expected) {
 			return ErrRebootPlanChanged
 		}
 	}
 	return err
 }
 
-func (m cronManager) writePlan(ctx context.Context, old cronFile, section cronSection, p store.RebootPlan, opts cronWriteOptions) error {
+func (m cronManager) writePlan(ctx context.Context, old cronFile, section cronSection, p store.RebootPlan) error {
 	next := old
 	if !section.plan.Equal(p) {
 		next = cronFile{exists: true, body: section.replace(old.body, p)}
@@ -162,15 +114,14 @@ func (m cronManager) writePlan(ctx context.Context, old cronFile, section cronSe
 		return replaceCronFile(m.path, old, next)
 	}
 	var dependencies []string
-	if p.Enabled && !opts.rollback {
+	if p.Enabled {
 		dependencies = rebootDependencies
 	}
 	state, err := m.state(ctx, dependencies...)
-	if err != nil && (!errors.Is(err, ErrCronMissing) || p.Enabled && !opts.rollback) {
+	if err != nil && (!errors.Is(err, ErrCronMissing) || p.Enabled) {
 		return err
 	}
-	// 还原计划时仅重载运行中的服务, 保留管理员设置的自启和停用状态.
-	return m.commit(ctx, old, next, state, p.Enabled && !opts.rollback)
+	return m.commit(ctx, old, next, state, p.Enabled)
 }
 
 // 受管任务共用同一把写锁. 从替换任务表到服务核验和回滚全程持锁.

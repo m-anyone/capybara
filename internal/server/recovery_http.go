@@ -37,7 +37,7 @@ func (a *api) systemRecovery(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		preview(w, a.recoveryStatus(r.Context()))
+		writeJSON(w, a.recoveryStatus())
 		return
 	}
 	var id, expected string
@@ -56,7 +56,7 @@ func (a *api) systemRecovery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 只允许提前执行已存在的恢复任务. 版本过期或自动恢复已经完成时, 请页面重新核对.
-	current := a.recoveryStatus(r.Context())
+	current := a.recoveryStatus()
 	idx := slices.IndexFunc(current.Tasks, func(task recoveryTask) bool { return task.ID == id })
 	q := &a.recovery
 	q.mu.Lock()

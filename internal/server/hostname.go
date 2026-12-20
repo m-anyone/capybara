@@ -45,9 +45,7 @@ func (a *api) hostname(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	if !a.prepareConfigWrite(w, ctx, importHostnameStep, 30*time.Second, nil) {
-		return
-	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
 	if err := a.router.SetHostname(ctx, expected, *name); err != nil {
 		hostnameFailure(w, err)
 		return

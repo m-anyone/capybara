@@ -66,7 +66,7 @@ for (const manual of [false, true]) {
   });
 }
 
-test("导入恢复失败后保留停用草稿, 用户再次保存后更新计划", async t => {
+test("计划保存失败后保留停用草稿, 用户再次保存后更新计划", async t => {
   const { page, button, saved } = await openPlan(t, 320);
   const writes: PlanUpdate[] = [];
   const paused = { ...initial, enabled: false };
@@ -75,13 +75,13 @@ test("导入恢复失败后保留停用草稿, 用户再次保存后更新计划
     assert.equal(req.method(), "PUT");
     writes.push(req.postDataJSON());
     if (writes.length === 1) return route.fulfill({
-      status: 503, headers: { "X-Capybara-Import-Pending": "1", "X-Request-ID": "0123456789abcdef" },
+      status: 503, headers: { "X-Request-ID": "0123456789abcdef" },
     });
     return route.fulfill({ json: { ...paused, routerTime } });
   });
   await page.locator(".plan-form .switch__control").tap();
   await button("保存").tap();
-  await page.getByText(/仍待恢复, 请稍后重试.*0123456789abcdef/).waitFor();
+  await page.getByText(/重启计划操作失败, 请稍后重试.*0123456789abcdef/).waitFor();
   assert.equal(await page.locator(".plan-form .switch input").isChecked(), false);
   assert.equal(await page.locator(".next-time").innerText(), initial.time);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

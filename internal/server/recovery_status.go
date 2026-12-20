@@ -1,15 +1,10 @@
 package server
 
-import (
-	"context"
-
-	"capybara/internal/openwrt"
-)
+import "capybara/internal/openwrt"
 
 type recoveryTask struct {
-	ID    string   `json:"id"`
-	State string   `json:"state"`
-	Steps []string `json:"steps,omitempty"`
+	ID    string `json:"id"`
+	State string `json:"state"`
 }
 
 type recoveryReport struct {
@@ -18,8 +13,8 @@ type recoveryReport struct {
 	version  uint64
 }
 
-// 只复制调度状态. SQLite 和归档任务的读取在锁外完成, 避免与写入完成时的唤醒互锁.
-func (a *api) recoveryStatus(ctx context.Context) recoveryReport {
+// 只复制调度状态. 归档任务的读取在锁外完成, 避免与写入完成时的唤醒互锁.
+func (a *api) recoveryStatus() recoveryReport {
 	q := &a.recovery
 	q.mu.Lock()
 	report := recoveryReport{version: q.version, Tasks: []recoveryTask{}}
@@ -33,9 +28,6 @@ func (a *api) recoveryStatus(ctx context.Context) recoveryReport {
 		}
 	}
 	q.mu.Unlock()
-	if a.importBlocked.Load() && states[recoverImport] != "running" {
-		states[recoverImport] = "blocked"
-	}
 	if a.updateBlocked.Load() && states[recoverUpdate] == "" {
 		states[recoverUpdate] = "blocked"
 	}
@@ -51,21 +43,7 @@ func (a *api) recoveryStatus(ctx context.Context) recoveryReport {
 		if state == "" {
 			continue
 		}
-		task := recoveryTask{ID: recoveryNames[id], State: state}
-		switch recoveryKind(id) {
-		case recoverImport:
-			mask, exists, err := a.db.ConfigImportStatus(ctx)
-			if err == nil && !exists && state == "waiting" {
-				continue
-			}
-			for step, name := range [importStepCount]string{
-				importHostsStep: "hosts", importHostnameStep: "hostname", importTimezoneStep: "timezone", importPlanStep: "reboot",
-			} {
-				if mask&(1<<step) != 0 {
-					task.Steps = append(task.Steps, name)
-				}
-			}
-		case recoverArchive:
+		if recoveryKind(id) == recoverArchive {
 			// 归档任务还可从设备详情完成修复, 以实时告警过滤已经失效的计时器.
 			a.setup.mu.Lock()
 			issue := a.setup.archive.issue
@@ -74,7 +52,7 @@ func (a *api) recoveryStatus(ctx context.Context) recoveryReport {
 				continue
 			}
 		}
-		report.Tasks = append(report.Tasks, task)
+		report.Tasks = append(report.Tasks, recoveryTask{ID: recoveryNames[id], State: state})
 	}
 	report.Revision = openwrt.Revision([]any{report.version, report.Tasks})
 	return report

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -85,49 +84,6 @@ func TestTimezoneRecoveryAfterServiceRestart(t *testing.T) {
 				t.Fatal(logs.String())
 			}
 		})
-	}
-}
-
-// 导入写入和反向回滚都以原配置为恢复目标, 包括服务被停下后首次恢复也失败的情况.
-func TestImportTimezoneCronRecovery(t *testing.T) {
-	for _, rollback := range []bool{false, true} {
-		for _, deferred := range []bool{false, true} {
-			s, state, next := testZoneCron(t)
-			old := state.zoneSetting
-			from, to := old, next
-			if rollback {
-				from, to = next, old
-				state.zoneSetting = next
-			}
-			run := s.client.run
-			s.client.run = func(cmd *exec.Cmd) error {
-				if slices.Equal(cmd.Args, []string{"/usr/bin/ucode", "-e", zoneWriteCode}) {
-					t.Fatal("missing import guard")
-				}
-				return run(cmd)
-			}
-			s.fail = func(action string) bool {
-				if action == "restart" || deferred {
-					s.running = false
-					return true
-				}
-				return false
-			}
-			var want error
-			if deferred {
-				want = ErrTimezonePending
-			} else if !rollback {
-				want = ErrCronStopped
-			}
-			err := s.client.changeTimezone(t.Context(), to.Name, timezoneWriteOptions{importZone: from.Name, rollback: rollback})
-			if !errors.Is(err, want) {
-				t.Fatalf("rollback=%v deferred=%v got=%v want=%v", rollback, deferred, err, want)
-			}
-			s.fail = nil
-			if err := s.client.RecoverTimezone(t.Context()); err != nil || !s.running || !s.enabled || state.zoneSetting != old || !state.Active {
-				t.Fatal(err, state, s.cronState)
-			}
-		}
 	}
 }
 

@@ -82,7 +82,7 @@ func TestTrafficMismatchClassification(t *testing.T) {
 	if got := trafficErrorStatus(errors.New(openwrt.ErrNLBWMismatch.Error())); got != http.StatusServiceUnavailable {
 		t.Fatal(got)
 	}
-	if got := failureReason("system.restore", http.StatusPreconditionFailed); got != "conflict" {
+	if got := failureReason("system.hostname", http.StatusPreconditionFailed); got != "conflict" {
 		t.Fatal(got)
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"os/exec"
 	"slices"
 	"time"
@@ -43,30 +42,10 @@ func (c *Client) readHosts(ctx context.Context, script string) ([]Host, error) {
 	return hosts, nil
 }
 
-type hostWriteOptions struct {
-	revision       string
-	importExpected *[]Host
-}
-
 func (c *Client) SetHosts(ctx context.Context, revision string, hosts []Host) error {
 	if !ValidRevision(revision) {
 		return ErrInvalidHosts
 	}
-	return c.setHosts(ctx, hosts, hostWriteOptions{revision: revision})
-}
-
-// 自定义 Host 整组替换. 在同一把写锁内核对导入快照, UCI 提交时再核对一次.
-func (c *Client) ReplaceImportHosts(ctx context.Context, expected, next []Host) error {
-	if err := c.setHosts(ctx, next, hostWriteOptions{importExpected: &expected}); err != nil {
-		if errors.Is(err, ErrHostsChanged) {
-			return ErrImportConflict
-		}
-		return err
-	}
-	return syncUCIConfig("/etc/config", "dhcp")
-}
-
-func (c *Client) setHosts(ctx context.Context, hosts []Host, opts hostWriteOptions) error {
 	next, err := NormalizeHosts(hosts)
 	if err != nil {
 		return err
@@ -87,19 +66,14 @@ func (c *Client) setHosts(ctx context.Context, hosts []Host, opts hostWriteOptio
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	expected := opts.importExpected
-	// 旧版本重试或导入恢复时, 上次请求可能只写入了 UCI. 只补做重载和核对.
+	// 旧版本重试时, 上次请求可能只写入了 UCI. 只补做重载和核对.
 	if slices.Equal(previous, next) {
-		if expected != nil || opts.revision != HostsRevision(previous) {
+		if revision != HostsRevision(previous) {
 			return c.reloadHosts(context.WithoutCancel(ctx), next)
 		}
 		return nil
 	}
-	if expected != nil {
-		if !slices.Equal(previous, *expected) {
-			return ErrImportConflict
-		}
-	} else if opts.revision != HostsRevision(previous) {
+	if revision != HostsRevision(previous) {
 		return ErrHostsChanged
 	}
 	// 提交后即使浏览器断开也完成重载, 各命令使用独立超时.

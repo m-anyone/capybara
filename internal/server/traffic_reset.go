@@ -34,7 +34,7 @@ func (a *api) trafficReset(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if version := a.resetRevision(w, r, mac); version != "" {
-			preview(w, map[string]string{"revision": version})
+			writeJSON(w, map[string]string{"revision": version})
 		}
 		return
 	}
@@ -69,7 +69,7 @@ func (a *api) trafficReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 从实时采样到持久化基准共用独占锁, 与并发重置、安装服务和系统配置迁移互斥.
+	// 从实时采样到持久化基准共用独占锁, 与并发重置、安装服务和服务升级互斥.
 	finish := a.beginActivity(w, exclusiveChange)
 	if finish == nil {
 		w.WriteHeader(http.StatusServiceUnavailable)

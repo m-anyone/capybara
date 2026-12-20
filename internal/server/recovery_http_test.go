@@ -45,6 +45,7 @@ func TestRecoveryAuthorization(t *testing.T) {
 		{"POST", body, c, func(header http.Header) { archiveHeaders(header); header.Set("Origin", "https://other.invalid") }, 403},
 		{"GET", "invalid", c, nil, 400},
 		{"POST", strings.Replace(body, "wifi", "all", 1), c, archiveHeaders, 400},
+		{"POST", strings.Replace(body, "wifi", "import", 1), c, archiveHeaders, 400},
 		{"POST", strings.Replace(body, report.Revision, "bad", 1), c, archiveHeaders, 400},
 		{"POST", strings.Replace(body, "}", `,"force":true}`, 1), c, archiveHeaders, 400},
 		{"POST", body, c, archiveHeaders, 412},
@@ -91,9 +92,9 @@ func TestRecoveryManualAndAutomaticShareWorker(t *testing.T) {
 				t.Fatal(w.Code, w.Body)
 			}
 		}
-		h.migration.Lock()
+		h.activity.Lock()
 		send(503)
-		h.migration.Unlock()
+		h.activity.Unlock()
 		send(202)
 		synctest.Wait()
 		send(503)
@@ -110,48 +111,5 @@ func TestRecoveryManualAndAutomaticShareWorker(t *testing.T) {
 			t.Fatal("unexpected manual or background count", calls.Load())
 		}
 		send(412)
-	})
-}
-
-func TestRecoveryInvalidSnapshotRequiresReview(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		h := newHandler(t, &fakeRouter{}).(*api)
-		defer h.WaitForSetup()
-		ctx := t.Context()
-		// 两份记录可由 SQLite 读取, 但内容缺少回滚所需的正式字段.
-		if err := h.db.BeginConfigImport(ctx, []byte("{}"), []byte("{}")); err != nil {
-			t.Fatal(err)
-		}
-		if err := h.db.SetConfigImportPending(ctx, 1<<importPlanStep); err != nil {
-			t.Fatal(err)
-		}
-		paused := false
-		h.runtime.PauseReboot = func(pause bool) error { paused = pause; return nil }
-		h.AdoptSystemConfig(ctx)
-		c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
-		status := readRecovery(t, h, c)
-		if !paused || len(status.Tasks) != 1 || status.Tasks[0].State != "blocked" {
-			t.Fatal(paused, status)
-		}
-		time.Sleep(time.Hour)
-		synctest.Wait()
-		if readRecovery(t, h, c).Revision != status.Revision || configRequest(h, c, "GET", "", nil).Code != 503 {
-			t.Fatal("invalid snapshot retried or exported")
-		}
-		// 管理员核对并修复数据库后, 重新检查既有任务, 核对完成才解除暂停.
-		if err := h.db.FinishConfigImport(ctx, nil); err != nil {
-			t.Fatal(err)
-		}
-		check := func(expected string) int {
-			body := `{"id":"import","expected":"` + expected + `"}`
-			return settingRequest(h, c, recoveryPath, "POST", body, archiveHeaders).Code
-		}
-		if check(status.Revision) != 412 || check(readRecovery(t, h, c).Revision) != 202 {
-			t.Fatal("missing recheck after external recovery")
-		}
-		synctest.Wait()
-		if paused || len(readRecovery(t, h, c).Tasks) != 0 {
-			t.Fatal("marker remained after recheck")
-		}
 	})
 }

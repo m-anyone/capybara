@@ -38,8 +38,8 @@ export interface Session {
 
 type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
   | "hosts" | "saveHosts" | "devices" | "saveDeviceNote" | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
-  | "config" | "importConfig" | "recoverConfig" | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered"
-  | "limits" | "logs" | "settings" | "update" | "recovery" | "pendingImport";
+  | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered"
+  | "limits" | "logs" | "settings" | "update" | "recovery";
 type SystemSettings = {
   "/api/session/hostname": HostnameUpdate;
   "/api/session/hosts": HostList;
@@ -50,7 +50,7 @@ type Endpoint = "/api/session" | keyof SystemSettings
   | "/api/session/reboot" | "/api/session/power-history"
   | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup" | "/api/session/traffic-archive"
   | "/api/session/traffic-reset" | `/api/session/traffic-reset?mac=${string}`
-  | "/api/session/config" | "/api/session/recovery" | "/api/session/wifi" | "/api/session/device-limits"
+  | "/api/session/recovery" | "/api/session/wifi" | "/api/session/device-limits"
   | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update";
 type WiFiUpdateBody = Omit<WiFiUpdate, "access"> & {
   access?: WiFiAccess & { expectedAccess: WiFiAccess & { gateway: string } };
@@ -65,15 +65,6 @@ type WiFiBody = (Omit<WiFiInput, "radio" | "secondary"> & WiFiAccess & { radio: 
 // 操作相关提示优先于通用提示, 所有错误均使用本地文案.
 const hostErrors = { 400: "主机记录无效, 请检查域名和 IP 地址", 409: "域名与已有 DNS 记录冲突" };
 const trafficMismatch = "nlbwmon 实际使用的统计周期或存储目录与已保存的配置不一致. 修复时将保存当前统计并重启 nlbwmon";
-const configErrors = {
-  0: "配置响应格式异常, 请稍后重试",
-  400: "配置文件内容无效或版本不受支持",
-  409: "路由器已有同名 DNS 记录, 请处理冲突后重试",
-  413: "配置文件过大, 最大支持 4 MiB",
-  422: "当前路由器不支持配置文件中的时区",
-  423: "备份中的运行端口已被占用或由启动参数固定, 请检查后重试",
-  503: "暂时无法执行配置迁移, 请稍后重试",
-};
 const errors: Record<Action, Partial<Record<number, string>>> = {
   recovery: {
     0: "恢复状态响应异常, 请重新加载",
@@ -212,14 +203,6 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     503: "系统忙或暂时无法读取当天流量, 请稍后重试",
     507: "暂时无法确认 nlbwmon 已保存该设备的流量计数. 原统计已保留, 请稍后重试",
   },
-  config: configErrors,
-  pendingImport: { 503: "上次配置导入仍待恢复, 恢复完成后可继续导入和导出" },
-  recoverConfig: { 503: "上次导入的这项配置仍待恢复, 请稍后重试" },
-  importConfig: {
-    ...configErrors,
-    412: "配置已变化, 请重新预览并确认导入",
-    500: "部分配置回滚失败, 请检查系统配置和日志后重试恢复",
-  },
 };
 
 // 只在本地错误文案后附加符合约定的编号. 响应头和异步任务共用这项校验.
@@ -252,7 +235,7 @@ export function logRequestId(response?: Response) {
 
 export function responseError(response: Response, action: Action = "session", status = response.status): SessionError {
   // 仅替换重启期间被拒绝的操作提示, 保留业务分类和日志编号.
-  const rebootPending = status === 503 && response.status === 503 && action !== "recoverConfig" && action !== "rebootNow"
+  const rebootPending = status === 503 && response.status === 503 && action !== "rebootNow"
     && response.headers.get("X-Capybara-Reboot-Pending") === "1";
   return new SessionError(status, action, logRequestId(response), rebootPending);
 }
@@ -264,33 +247,24 @@ export async function request(
   body?: { password: string } | SystemSettings[keyof SystemSettings]
     | { mac: string; revision: string } | { mac: string; note: string; expectedNote: string }
     | { expected: string } | RecoveryCommand
-    | DeviceLimitUpdate | Blob | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
+    | DeviceLimitUpdate | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
   signal?: AbortSignal,
-  previewRevision?: string,
 ) {
   const headers = new Headers();
-  if (path === "/api/session/config" && method === "PUT" && previewRevision) {
-    headers.set("X-Capybara-Preview", previewRevision);
-  }
   if (method !== "GET") headers.set("X-Capybara-Request", "1");
   if (method === "POST" && path === "/api/session/traffic-reset") headers.set("X-Capybara-Confirm", "reset-device-traffic");
   if (body) headers.set("Content-Type", "application/json");
   return fetch(path, {
     method, headers, mode: "same-origin", referrerPolicy: "same-origin", cache: "no-store", redirect: "error",
-    // 配置文件按原始字节发送, 保留重复键和编码信息供服务端校验.
-    body: body instanceof Blob ? body : JSON.stringify(body),
+    body: JSON.stringify(body),
     signal: signal ?? AbortSignal.timeout(15_000),
   });
 }
 
-// 保存前可能先恢复上次导入的对应项. 为恢复和传输额外预留 30 秒, 由用户决定何时重试.
-export async function saveSystemSetting<K extends keyof SystemSettings>(path: K, body: SystemSettings[K]) {
-  const timeout = path === "/api/session/hostname" || path === "/api/session/hosts" ? 65_000 : 90_000;
-  const response = await request(path, "PUT", body, AbortSignal.timeout(timeout));
-  if (response.status === 503 && response.headers.get("X-Capybara-Import-Pending") === "1") {
-    throw responseError(response, "recoverConfig");
-  }
-  return response;
+// 时区和重启计划保存时可能需要重载 cron, 为服务重载和结果核对预留时间.
+export function saveSystemSetting<K extends keyof SystemSettings>(path: K, body: SystemSettings[K]) {
+  const timeout = path === "/api/session/hostname" || path === "/api/session/hosts" ? 35_000 : 60_000;
+  return request(path, "PUT", body, AbortSignal.timeout(timeout));
 }
 
 // JSON 格式异常使用本地状态 0, 保留 HTTP 状态用于判断服务运行情况.

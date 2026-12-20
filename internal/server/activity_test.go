@@ -105,8 +105,12 @@ func TestWiFiWriteBlocksReboot(t *testing.T) {
 func TestActivitiesAndExternalLock(t *testing.T) {
 	calls := 0
 	h := newHandler(t, &fakeRouter{reboot: func(context.Context) error { calls++; return nil }}).(*api)
+	h.runtime.ChangePort = func(context.Context, int, func(context.Context) error) error {
+		t.Fatal("changed port during reboot")
+		return nil
+	}
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
-	// 模拟由其他进程持有共享锁或重启锁, 此时服务内的迁移锁仍然空闲.
+	// 模拟由其他进程持有共享锁或重启锁, 此时服务内的活动锁仍然空闲.
 	lock, err := rebootlock.Activity(activityPath)
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +125,7 @@ func TestActivitiesAndExternalLock(t *testing.T) {
 	if got := planRequest(h, c, "PUT", planBody, nil); got.Code != 503 {
 		t.Fatal(got.Code)
 	}
-	if got := configRequest(h, c, "PUT", backupV1, nil); got.Code != 503 {
+	if got := settingRequest(h, c, settingsPath, "PUT", `{"port":9090,"expectedPort":8080}`, nil); got.Code != 503 {
 		t.Fatal(got.Code)
 	}
 	if got := setupRequest(h, c, "POST", setupBody, nil); got.Code != 503 {

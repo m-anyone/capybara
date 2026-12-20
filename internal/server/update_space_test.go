@@ -68,10 +68,10 @@ func TestUpdateSpaceFailureAndRetry(t *testing.T) {
 					t.Fatal("missing", field, status.Body.String())
 				}
 			}
-			if !h.migration.TryLock() {
+			if !h.activity.TryLock() {
 				t.Fatal("settings locked after failure")
 			}
-			h.migration.Unlock()
+			h.activity.Unlock()
 			lock, err := rebootlock.Reboot(activityPath)
 			if err != nil {
 				t.Fatal("reboot locked after failure", err)

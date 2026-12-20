@@ -12,7 +12,6 @@ import (
 type timezoneChange struct {
 	Before zoneSetting `json:"before"`
 	After  zoneSetting `json:"after"`
-	Import bool        `json:"import"`
 }
 
 type timezoneRecord struct {

@@ -107,7 +107,6 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 	rt.RetryWiFi = func(ctx context.Context) bool { return device.RetryWiFi(ctx) == openwrt.WiFiRetry }
 	rt.WiFiRecoveryStatus = device.WiFiRecoveryStatus
 	rt.UpgradeRebootGuard = device.UpgradeRebootGuard
-	rt.PauseReboot = openwrt.PauseImportReboot
 	rt.FinishUpdate = func() error { return s.recovery.Finish(s.trial) }
 	rt.ScheduleTraffic = func(ctx context.Context, apply bool, expected string) (openwrt.ArchiveSchedule, error) {
 		return device.TrafficSchedule(ctx, s.path, apply, expected)

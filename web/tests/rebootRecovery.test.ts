@@ -10,7 +10,7 @@ const expected = { ...saved, time: "04:00" };
 test("保存超时后用独立的读取期限核对计划, 星期顺序变化仍可确认", async t => {
   const write = new AbortController();
   const read = new AbortController();
-  const timeout = t.mock.method(AbortSignal, "timeout", (ms: number) => ms === 90_000 ? write.signal : read.signal);
+  const timeout = t.mock.method(AbortSignal, "timeout", (ms: number) => ms === 60_000 ? write.signal : read.signal);
   const api = t.mock.method(globalThis, "fetch", async (_: string, init: RequestInit) => {
     if (init.method === "PUT") {
       write.abort(new DOMException("timeout", "TimeoutError"));
@@ -19,7 +19,7 @@ test("保存超时后用独立的读取期限核对计划, 星期顺序变化仍
     return Response.json(saved);
   });
   assert.deepEqual(await savePlan(plan, expected), saved);
-  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [90_000, 15_000]);
+  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [60_000, 15_000]);
   const requests = api.mock.calls.map(call => call.arguments[1]);
   assert.deepEqual(requests.map(req => req.method), ["PUT", "GET"]);
   assert.equal(requests[0].signal, write.signal);

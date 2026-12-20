@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { loadRecovery, retryRecovery, type RecoveryStatus, type RecoveryTask } from "../api/recovery";
-import { message, type SessionError } from "../api/session";
+import { message } from "../api/session";
 
 export function useRecovery(onChange: (session: null) => void) {
   const [status, setStatus] = useState<RecoveryStatus>();
@@ -8,19 +8,12 @@ export function useRecovery(onChange: (session: null) => void) {
   const [failure, setFailure] = useState<{ id: RecoveryTask["id"]; text: string }>();
   const [sending, setSending] = useState<RecoveryTask["id"]>();
   const [attempt, setAttempt] = useState(0);
-  const [hold, setHold] = useState("");
   const read = useRef<AbortController | null>(null);
   const write = useRef<AbortController | null>(null);
 
   function reload() {
     read.current?.abort();
     setAttempt(n => n + 1);
-  }
-
-  // 配置请求可能先于轮询发现未完成的导入. 一直保留保护, 直到新的查询确认已恢复.
-  function pending(cause: SessionError) {
-    setHold(message(cause));
-    reload();
   }
 
   useEffect(() => {
@@ -37,7 +30,6 @@ export function useRecovery(onChange: (session: null) => void) {
         if (!current) return onChange(null);
         setStatus(current);
         setLoadError("");
-        if (!current.tasks.some(task => task.id === "import")) setHold("");
         setFailure(prev => current.tasks.some(task => task.id === prev?.id && task.state !== "running") ? prev : undefined);
         if (!current.tasks.length) delay = 30_000;
         else if (current.tasks.some(task => task.state === "running")) delay = 1200;
@@ -85,7 +77,5 @@ export function useRecovery(onChange: (session: null) => void) {
     }
   }
 
-  const tasks = status?.tasks ?? [];
-  const importPending = hold || (tasks.some(task => task.id === "import") ? "配置恢复完成后可继续导入和导出." : "");
-  return { tasks, sending, retry, failure, loadError, reload, importPending, pending };
+  return { tasks: status?.tasks ?? [], sending, retry, failure, loadError, reload };
 }

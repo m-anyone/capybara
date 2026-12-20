@@ -133,13 +133,13 @@ func TestArchiveScheduleRespectsChanges(t *testing.T) {
 			return openwrt.ArchiveSchedule{Reason: "conflict", Revision: openwrt.Revision("edited")}, openwrt.ErrTrafficSetupChanged
 		}
 		h.AdoptSystemConfig(t.Context())
-		// 配置导入期间延后重试. 管理员已改写的归档任务交由用户核对.
-		h.migration.Lock()
+		// 独占操作期间延后重试. 管理员已改写的归档任务交由用户核对.
+		h.activity.Lock()
 		time.Sleep(6 * time.Second)
 		synctest.Wait()
-		h.migration.Unlock()
+		h.activity.Unlock()
 		if calls.Load() != 1 {
-			t.Fatal("overlapped config import")
+			t.Fatal("overlapped exclusive change")
 		}
 		time.Sleep(time.Hour)
 		synctest.Wait()

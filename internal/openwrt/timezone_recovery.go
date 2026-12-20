@@ -3,7 +3,6 @@ package openwrt
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"capybara/internal/diagnostics"
@@ -11,11 +10,11 @@ import (
 
 var (
 	ErrTimezonePending  = errors.New("openwrt: timezone or cron recovery pending")
-	ErrTimezoneConflict = fmt.Errorf("openwrt: timezone changed during recovery: %w", ErrImportConflict)
+	ErrTimezoneConflict = errors.New("openwrt: timezone changed during recovery")
 )
 
-// 修改前保存原时区和 cron 状态. 导入本身正在回滚时, 后续恢复的目标仍是导入前的时区.
-func (m cronManager) applyTimezone(ctx context.Context, change *timezoneChange, rollback bool) error {
+// 修改前保存原时区和 cron 状态.
+func (m cronManager) applyTimezone(ctx context.Context, change *timezoneChange) error {
 	state, err := m.timezoneState(ctx)
 	if err != nil {
 		return err
@@ -27,9 +26,6 @@ func (m cronManager) applyTimezone(ctx context.Context, change *timezoneChange, 
 		return err
 	}
 	record := timezoneRecord{Change: change, Running: state.running, Enabled: state.enabled}
-	if rollback && change != nil {
-		record.Change = &timezoneChange{Before: change.After, After: change.Before, Import: true}
-	}
 	c := m.client
 	if err := c.saveTimezoneRecord(record); err != nil {
 		return errUnavailable
@@ -38,7 +34,7 @@ func (m cronManager) applyTimezone(ctx context.Context, change *timezoneChange, 
 	// 浏览器断开后仍完成应用或恢复, 外部命令各有独立超时.
 	ctx = context.WithoutCancel(ctx)
 	if change != nil {
-		err = c.applyZone(ctx, change.Before, change.After, change.Import)
+		err = c.applyZone(ctx, change.Before, change.After)
 	}
 	restarted := err == nil && state.running
 	if restarted {
@@ -49,10 +45,6 @@ func (m cronManager) applyTimezone(ctx context.Context, change *timezoneChange, 
 	}
 	if recovery := m.restoreTimezone(ctx, record, restarted); recovery != nil {
 		return recovery
-	}
-	// 导入回滚本身的目标就是原配置. 确认恢复成功后可正常推进导入记录.
-	if rollback {
-		return nil
 	}
 	return err
 }
@@ -116,5 +108,5 @@ func (c *Client) restoreZone(ctx context.Context, change *timezoneChange) error 
 	if state.Pending {
 		return errUnavailable
 	}
-	return c.applyZone(ctx, state.zoneSetting, change.Before, change.Import)
+	return c.applyZone(ctx, state.zoneSetting, change.Before)
 }

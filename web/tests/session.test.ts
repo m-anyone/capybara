@@ -111,7 +111,7 @@ test("设备名限 1 至 63 个 ASCII 字母数字或内部连字符", async t =
   assert.equal(api.mock.callCount(), 0);
 });
 
-test("保存设备名携带原始运行名和持久名, 预留 65 秒用于恢复, 保存及回读", async t => {
+test("保存设备名携带原始运行名和持久名, 预留 35 秒用于保存及回读", async t => {
   const hostname = "My-Router";
   const saved = { ...session, system: { ...session.system, hostname } };
   const timeout = t.mock.method(AbortSignal, "timeout");
@@ -130,7 +130,7 @@ test("保存设备名携带原始运行名和持久名, 预留 65 秒用于恢�
     return Response.json(saved);
   });
   assert.deepEqual(await setHostname(hostname, expected), saved);
-  assert.deepEqual(timeout.mock.calls[0].arguments, [65_000]);
+  assert.deepEqual(timeout.mock.calls[0].arguments, [35_000]);
 });
 
 test("保存设备名时处理会话过期, 校验错误与服务异常", async t => {

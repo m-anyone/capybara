@@ -6,7 +6,6 @@ const icons = {
   exchange: <path d="M8 21V3L4 7M16 3v18l4-4"/>,
   download: <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>,
   upload: <path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>,
-  archive: <><rect x="3" y="4" width="18" height="4" rx="1.5"/><path d="M4.5 8v10a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8M10 12h4"/></>,
   edit: <path d="m15.5 5.5 3 3M4 20l4.5-1L20 7.5a2.12 2.12 0 0 0-3-3L5 16l-1 4Z"/>,
   devices: <><path d="M11 16H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v1M7 20h4m-2-4v4"/>
     <rect x="14" y="9" width="8" height="12" rx="1.7"/><path d="M17.5 18.5h1"/></>,

@@ -2,24 +2,18 @@ import { isRevision } from "./revision.ts";
 import { readJSON, request, responseError, SessionError } from "./session.ts";
 
 const endpoint = "/api/session/recovery";
-const ids = ["import", "wifi", "timezone", "limits", "reboot", "archive", "update"] as const;
-const steps = ["hosts", "hostname", "timezone", "reboot"] as const;
+const ids = ["wifi", "timezone", "limits", "reboot", "archive", "update"] as const;
 
 export interface RecoveryTask {
   id: typeof ids[number];
   state: "waiting" | "running" | "blocked";
-  steps?: (typeof steps[number])[];
 }
 
 export type RecoveryStatus = { revision: string; tasks: RecoveryTask[] };
 export type RecoveryCommand = { id: RecoveryTask["id"]; expected: string };
 
-// 只有完整的任务列表可以解除导入保护. 拒绝重复任务和来源不明的配置项.
 function validTask(task: RecoveryTask) {
-  if (!ids.includes(task?.id) || !["waiting", "running", "blocked"].includes(task.state)) return false;
-  return task.steps === undefined || (task.id === "import" && Array.isArray(task.steps)
-    && task.steps.length <= steps.length && task.steps.every(step => steps.includes(step))
-    && new Set(task.steps).size === task.steps.length);
+  return ids.includes(task?.id) && ["waiting", "running", "blocked"].includes(task.state);
 }
 
 async function readStatus(response: Response, expected: number) {

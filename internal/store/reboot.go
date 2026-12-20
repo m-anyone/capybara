@@ -33,7 +33,7 @@ func (p RebootPlan) Valid() bool {
 	return err == nil && len(p.Time) == 5 && p.dayMask() != 0
 }
 
-// cron 会将星期排序, 同一组生效日期可以来自不同顺序的备份.
+// cron 会将星期排序, 按生效日期集合比较计划.
 func (p RebootPlan) Equal(other RebootPlan) bool {
 	return p.Enabled == other.Enabled && p.Time == other.Time && p.dayMask() == other.dayMask()
 }

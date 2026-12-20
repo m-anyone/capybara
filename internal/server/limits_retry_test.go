@@ -69,13 +69,13 @@ func TestDeviceLimitRetryOnPending(t *testing.T) {
 			}
 		}
 		// 多次设置合并为一次恢复, 系统忙时保留待处理的工作.
-		h.migration.Lock()
+		h.activity.Lock()
 		time.Sleep(6 * time.Second)
 		synctest.Wait()
 		if r.limitMigrations != 0 {
-			t.Fatal("started during migration")
+			t.Fatal("started during exclusive change")
 		}
-		h.migration.Unlock()
+		h.activity.Unlock()
 		time.Sleep(time.Minute)
 		synctest.Wait()
 		if r.limitMigrations != 1 || r.writes != 3 {
@@ -204,10 +204,10 @@ func TestDeviceLimitRetryAlongsideWiFi(t *testing.T) {
 		// 两项工作都在等待, 退出应同时取消它们并收回系统锁.
 		stop := time.Now()
 		h.WaitForSetup()
-		if time.Since(stop) != 0 || !h.migration.TryLock() {
+		if time.Since(stop) != 0 || !h.activity.TryLock() {
 			t.Fatal("shutdown stalled")
 		}
-		h.migration.Unlock()
+		h.activity.Unlock()
 		schedule()
 		time.Sleep(time.Minute)
 		if r.limitMigrations != 1 || wifiCalls != 1 {

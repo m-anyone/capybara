@@ -8,6 +8,11 @@ import (
 	"net/http"
 )
 
+func writeJSON(w http.ResponseWriter, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(data)
+}
+
 // 写操作还要求客户端显式设置自定义请求头.
 func allowWrite(w http.ResponseWriter, r *http.Request) bool {
 	if r.Header.Get("X-Capybara-Request") != "1" {

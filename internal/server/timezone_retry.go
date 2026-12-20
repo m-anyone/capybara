@@ -8,7 +8,7 @@ import (
 	"capybara/internal/openwrt"
 )
 
-// 手动修改和配置导入共用恢复入口. 导入步骤仍由原有的导入记录独立跟踪.
+// 时区写入遇到临时故障时, 由后台继续核对系统配置和 cron 状态.
 func (a *api) timezoneResult(ctx context.Context, err error) error {
 	if errors.Is(err, openwrt.ErrTimezonePending) {
 		a.noteTimezonePending(ctx)

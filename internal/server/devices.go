@@ -86,7 +86,7 @@ func (a *api) setDeviceNote(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(store.DeviceNote{MAC: mac, Note: note})
 }
 
-// 设备编辑和配置导入共用校验. 先检查控制字符, 再去掉首尾空白.
+// 先检查控制字符, 再去掉首尾空白.
 func parseDeviceNote(raw json.RawMessage) (string, bool) {
 	var note string
 	if len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &note) != nil || !validNoteEncoding(raw) ||

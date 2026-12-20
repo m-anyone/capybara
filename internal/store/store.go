@@ -102,4 +102,4 @@ CREATE TABLE sessions (
   expires_at INTEGER GENERATED ALWAYS AS (last_access_at + idle_seconds) VIRTUAL
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX sessions_expiry ON sessions(expires_at);
-` + powerSchema + deviceNotesSchema + trafficResetSchema + trafficArchiveSchema + configImportSchema
+` + powerSchema + deviceNotesSchema + trafficResetSchema + trafficArchiveSchema

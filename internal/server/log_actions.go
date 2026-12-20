@@ -19,7 +19,6 @@ var operations = map[string]string{
 	"PUT /wifi-radio": "wifi.radio",
 	"GET /wifi":       "wifi.list", "POST /wifi": "wifi.add", "PUT /wifi": "wifi.access", "PATCH /wifi": "wifi.update", "DELETE /wifi": "wifi.delete",
 	"GET /speed": "speed.test", "POST /speed": "speed.test", "GET /traffic-setup": "traffic.status", "POST /traffic-setup": "traffic.setup",
-	"GET /config": "system.export", "POST /config": "system.preview", "PUT /config": "system.restore",
 	"GET /logs": "service.logs", "PUT /logs": "service.debug",
 	"GET /settings": "service.settings", "PUT /settings": "service.port",
 	"GET /recovery": "system.recovery_status", "POST /recovery": "system.recovery_retry",
@@ -97,7 +96,7 @@ func failureReason(action string, status int) string {
 		if traffic {
 			return "database"
 		}
-		if strings.HasPrefix(action, "wifi.") || action == "system.restore" || action == "reboot.save" {
+		if strings.HasPrefix(action, "wifi.") || action == "reboot.save" {
 			return "rollback"
 		}
 		return "unknown"

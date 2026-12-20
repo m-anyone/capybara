@@ -103,13 +103,13 @@ func TestWiFiAuthorization(t *testing.T) {
 		if got := wifiRequest(h, c, method, body, func(header http.Header) { header.Set("Content-Type", "text/plain") }); got.Code != 415 {
 			t.Errorf("%s media type: %d", method, got.Code)
 		}
-		// 正在导入或导出系统配置时, 写入请求统一返回服务忙.
+		// 独占操作期间, 写入请求统一返回服务忙.
 		api := h.(*api)
-		api.migration.Lock()
+		api.activity.Lock()
 		got := wifiRequest(h, c, method, body, nil)
-		api.migration.Unlock()
+		api.activity.Unlock()
 		if got.Code != 503 {
-			t.Errorf("%s migration: %d", method, got.Code)
+			t.Errorf("%s exclusive change: %d", method, got.Code)
 		}
 	}
 	if got := wifiRequest(h, c, "HEAD", "", nil); got.Code != 405 || got.Header().Get("Allow") != "GET, POST, PUT, PATCH, DELETE" {

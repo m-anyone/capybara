@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"time"
 
 	"capybara/internal/openwrt"
@@ -24,12 +23,7 @@ func (a *api) timezone(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		if !a.prepareConfigWrite(w, ctx, importTimezoneStep, 60*time.Second, func() (bool, error) {
-			zones, err := a.router.Timezones(ctx)
-			return slices.Contains(zones.Zones, zone), err
-		}) {
-			return
-		}
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(60 * time.Second))
 		if err := a.timezoneResult(ctx, a.router.SetTimezone(ctx, revision, zone)); err != nil {
 			switch {
 			case errors.Is(err, openwrt.ErrTimezonePending):

@@ -47,11 +47,11 @@ func (a *api) reboot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 先完成鉴权和重复请求判断. 抢不到锁时立即返回, 由用户决定何时再次确认.
-	if !a.migration.TryLock() {
+	if !a.activity.TryLock() {
 		w.WriteHeader(http.StatusLocked)
 		return
 	}
-	defer a.migration.Unlock()
+	defer a.activity.Unlock()
 	err := rebootlock.Request(activityPath, func() error {
 		diagnostics.Info(r.Context(), "reboot.manual", "started")
 		// 用户已确认, 浏览器断开时仍由 OpenWrt 客户端的命令超时判定结果.

@@ -15,7 +15,7 @@ test("同源读取时区可取消, 保存提交目标和原始版本, 读取最�
   const { signal } = new AbortController();
   const saveSignal = new AbortController().signal;
   t.mock.method(AbortSignal, "timeout", (ms: number) => {
-    assert.equal(ms, 90_000);
+    assert.equal(ms, 60_000);
     return saveSignal;
   });
   t.mock.method(globalThis, "fetch", async (path: string, init: RequestInit) => {

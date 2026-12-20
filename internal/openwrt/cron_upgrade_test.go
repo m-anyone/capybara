@@ -9,23 +9,27 @@ import (
 )
 
 func TestCronUpgradeGuard(t *testing.T) {
+	if strings.Contains(scheduledCommand, "/etc/capybara-reboot.pending") {
+		t.Fatal("unexpected legacy marker")
+	}
 	// 同一条命令可能也出现在其它计划内. 只修改唯一的受管段, 保留用户的原始格式.
 	before := "0 1 * * * " + previousScheduledCommand + "\n" + cronBegin + "\r\n"
 	after := " \r\n" + cronEnd + "\r\n# other task"
 	for _, tc := range []struct {
-		name, prefix string
-		running      bool
-		changes      []string
+		name, prefix, command string
+		running               bool
+		changes               []string
 	}{
-		{"running", "", true, []string{"reload"}},
-		{"stopped", "", false, nil},
-		{"paused", "# ", true, nil},
+		{"running", "", previousScheduledCommand, true, []string{"reload"}},
+		{"legacy marker", "", previousTimedCommand, true, []string{"reload"}},
+		{"stopped", "", previousScheduledCommand, false, nil},
+		{"paused", "# ", previousScheduledCommand, true, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newTestCron(t)
 			s.running = tc.running
 			body := before + tc.prefix + "09\t23 * * 0,3 "
-			if err := os.WriteFile(s.path, []byte(body+previousScheduledCommand+after), 0600); err != nil {
+			if err := os.WriteFile(s.path, []byte(body+tc.command+after), 0600); err != nil {
 				t.Fatal(err)
 			}
 			marker := s.path + ".pending"

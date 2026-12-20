@@ -28,7 +28,7 @@ func (m cronManager) reloadTimezone(ctx context.Context) error {
 	if err := m.resumeTimezone(ctx); err != nil {
 		return err
 	}
-	return m.applyTimezone(ctx, nil, false)
+	return m.applyTimezone(ctx, nil)
 }
 
 // 只在存在受管任务时刷新 crond. 守护进程是否运行和开机自启分别记录.

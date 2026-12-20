@@ -28,10 +28,10 @@ func TestWiFiEditRetryBackoff(t *testing.T) {
 		}
 		h.AdoptSystemConfig(t.Context())
 		synctest.Wait()
-		// 首次尝试与配置迁移重合, 延后重试. 等待时保留重启的机会.
-		h.migration.Lock()
+		// 首次尝试与独占操作重合, 延后重试. 等待时保留重启的机会.
+		h.activity.Lock()
 		time.Sleep(6 * time.Second)
-		h.migration.Unlock()
+		h.activity.Unlock()
 		if lock, err := rebootlock.Reboot(activityPath); err != nil {
 			t.Fatal(err)
 		} else {
@@ -111,7 +111,7 @@ func TestWiFiEditRetryOnPending(t *testing.T) {
 		}
 		time.Sleep(6 * time.Second)
 		synctest.Wait()
-		if calls != 1 || h.migration.TryLock() {
+		if calls != 1 || h.activity.TryLock() {
 			t.Fatalf("missing active recovery: %d", calls)
 		}
 		if lock, err := rebootlock.Reboot(activityPath); !errors.Is(err, rebootlock.ErrBusy) {
@@ -154,10 +154,10 @@ func TestWiFiEditRetryStop(t *testing.T) {
 		h.WaitForSetup()
 		h.scheduleWiFiRecovery()
 		time.Sleep(time.Minute)
-		if finished != 1 || !h.migration.TryLock() {
+		if finished != 1 || !h.activity.TryLock() {
 			t.Fatalf("retry still active after shutdown: %d", finished)
 		}
-		h.migration.Unlock()
+		h.activity.Unlock()
 	})
 }
 

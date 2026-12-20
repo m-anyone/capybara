@@ -91,9 +91,9 @@ func TestTimezoneRetryAfterSave(t *testing.T) {
 		for range 3 {
 			save(http.StatusConflict, "timezone_pending")
 		}
-		h.migration.Lock()
+		h.activity.Lock()
 		time.Sleep(6 * time.Second)
-		h.migration.Unlock()
+		h.activity.Unlock()
 		time.Sleep(time.Minute)
 		synctest.Wait()
 		if !slices.Equal(attempts, []int{25}) || r.zone != "UTC" {
@@ -116,9 +116,9 @@ func TestTimezoneRetryStop(t *testing.T) {
 		settingRequest(h, c, zonePath, "PUT", zoneBody, nil)
 		time.Sleep(6 * time.Second)
 		h.WaitForSetup()
-		if !stopped || !h.migration.TryLock() {
+		if !stopped || !h.activity.TryLock() {
 			t.Fatal("active recovery after shutdown")
 		}
-		h.migration.Unlock()
+		h.activity.Unlock()
 	})
 }

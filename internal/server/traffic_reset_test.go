@@ -194,9 +194,9 @@ func TestTrafficResetDamagedSample(t *testing.T) {
 		}
 	}
 	query(func(h http.Header) { h.Set("Sec-Fetch-Site", "cross-site") }, 403, 0)
-	h.migration.Lock()
+	h.activity.Lock()
 	query(nil, 507, 0)
-	h.migration.Unlock()
+	h.activity.Unlock()
 	// 采样通过后, 运行配置仍可能在落盘前发生变化. 保留待确认的重置.
 	r.commitErr = openwrt.ErrNLBWMismatch
 	query(nil, 412, 1)

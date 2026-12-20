@@ -17,10 +17,6 @@ import (
 
 type router interface {
 	traffic.Source
-	ReplaceImportHosts(context.Context, []openwrt.Host, []openwrt.Host) error
-	ReplaceImportHostname(context.Context, openwrt.HostnameState, openwrt.HostnameState, bool) error
-	ReplaceImportTimezone(context.Context, string, string, bool) error
-	ReplaceImportRebootPlan(context.Context, store.RebootPlan, store.RebootPlan, bool) error
 	SetupTraffic(context.Context, string) error
 	Authenticate(context.Context, string) ([32]byte, error)
 	AccountVersion() ([32]byte, error)
@@ -63,9 +59,7 @@ type api struct {
 	wifiFaults    wifiFaultLog
 	recovery      recoveryQueue
 	rebootPending atomic.Bool
-	rebootCleanup atomic.Bool
 	updateBlocked atomic.Bool
-	importBlocked atomic.Bool
 	zonePending   atomic.Uint64
 	limitPending  atomic.Uint64
 	setup         trafficTask
@@ -73,8 +67,7 @@ type api struct {
 	db            *store.Store
 	state         state
 	manual        rebootGuard
-	migration     sync.RWMutex
-	importGate    chan struct{}
+	activity      sync.RWMutex
 }
 
 type Handler interface {
@@ -89,10 +82,9 @@ func New(client router, web fs.FS, db *store.Store) Handler {
 
 func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handler {
 	a := &api{
-		importGate: make(chan struct{}, 1),
-		runtime:    rt,
-		traffic:    traffic.History{Resets: db},
-		router:     client, db: db, state: state{attempts: make(map[string][]time.Time)},
+		runtime: rt,
+		traffic: traffic.History{Resets: db},
+		router:  client, db: db, state: state{attempts: make(map[string][]time.Time)},
 		logs: diagnostics.Default, readLogs: diagnostics.Read, reading: make(chan struct{}, 2),
 	}
 	a.updates.init(rt)
@@ -119,7 +111,6 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/settings", origin.Handler(http.HandlerFunc(a.settings)))
 	mux.Handle(sessionPath+"/recovery", origin.Handler(http.HandlerFunc(a.systemRecovery)))
 	mux.Handle(sessionPath+"/update", origin.Handler(http.HandlerFunc(a.serviceUpdate)))
-	mux.Handle(sessionPath+"/config", origin.Handler(http.HandlerFunc(a.configTransfer)))
 	mux.HandleFunc("/api/", http.NotFound)
 	files := http.FileServerFS(web)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

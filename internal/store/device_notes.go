@@ -13,6 +13,11 @@ CREATE TABLE device_notes (
 ) STRICT, WITHOUT ROWID;
 `
 
+type DeviceNote struct {
+	MAC  string `json:"mac"`
+	Note string `json:"note"`
+}
+
 // DeviceNoteConflict 保留冲突时的备注, 供原设备已离线的页面核对.
 type DeviceNoteConflict struct {
 	Current string

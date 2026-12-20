@@ -14,7 +14,6 @@ type recoveryKind uint8
 const (
 	recoverReboot recoveryKind = iota
 	recoverZone
-	recoverImport
 	recoverWiFi
 	recoverLimits
 	recoverArchive
@@ -23,22 +22,16 @@ const (
 )
 
 var recoveryNames = [recoveryCount]string{
-	recoverImport: "import", recoverWiFi: "wifi", recoverZone: "timezone",
+	recoverWiFi: "wifi", recoverZone: "timezone",
 	recoverLimits: "limits", recoverReboot: "reboot", recoverArchive: "archive",
 	recoverUpdate: "update",
 }
 
 func (id recoveryKind) mode() activityMode {
-	if id == recoverImport || id == recoverReboot || id == recoverUpdate {
+	if id == recoverReboot || id == recoverUpdate {
 		return exclusiveChange
 	}
 	return sharedChange
-}
-
-func (a *api) scheduleImportRecovery() {
-	if !a.importBlocked.Load() {
-		a.scheduleRecovery(recoverImport)
-	}
 }
 
 func (a *api) scheduleWiFiRecovery() {
@@ -56,8 +49,6 @@ func (a *api) checkWiFiRecovery() {
 // 每次重试都重新读取所属系统的恢复记录, 由原有的校验与回滚操作决定如何收尾.
 func (a *api) retryRecovery(ctx context.Context, id recoveryKind) bool {
 	switch id {
-	case recoverImport:
-		return a.recoverConfigImport(quietImportRetry(ctx)) != nil && !a.importBlocked.Load()
 	case recoverWiFi:
 		return a.runtime.RetryWiFi != nil && a.runtime.RetryWiFi(ctx)
 	case recoverZone:
@@ -65,9 +56,7 @@ func (a *api) retryRecovery(ctx context.Context, id recoveryKind) bool {
 	case recoverLimits:
 		return a.refreshDeviceLimits(ctx)
 	case recoverReboot:
-		pending := a.rebootPending.Load() && a.upgradeRebootGuard(ctx)
-		a.syncImportReboot(ctx)
-		return pending || a.rebootCleanup.Load()
+		return a.upgradeRebootGuard(ctx)
 	case recoverArchive:
 		return a.retryArchive(ctx)
 	case recoverUpdate:

@@ -40,11 +40,11 @@ func TestDeviceLimitsAuthorization(t *testing.T) {
 		}
 	}
 	a := h.(*api)
-	a.migration.Lock()
+	a.activity.Lock()
 	got := settingRequest(h, c, limitsPath, "PUT", limitsBody, nil)
-	a.migration.Unlock()
+	a.activity.Unlock()
 	if got.Code != 503 || r.writes != 0 || r.reads != 0 {
-		t.Fatalf("migration: HTTP %d, %d reads, %d writes", got.Code, r.reads, r.writes)
+		t.Fatalf("exclusive change: HTTP %d, %d reads, %d writes", got.Code, r.reads, r.writes)
 	}
 }
 

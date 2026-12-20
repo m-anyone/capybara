@@ -16,6 +16,19 @@ func checkMigrationVersion(t *testing.T, q queryer, want int) {
 	}
 }
 
+func TestNewDatabaseTables(t *testing.T) {
+	db := openStore(t, filepath.Join(t.TempDir(), "data", "test.db"))
+	const want = "device_notes,power_cycles,sessions,settings,traffic_archive_days,traffic_resets,traffic_totals"
+	var tables string
+	if err := db.db.QueryRowContext(t.Context(), `SELECT group_concat(name ORDER BY name)
+		FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'`).Scan(&tables); err != nil {
+		t.Fatal(err)
+	}
+	if tables != want {
+		t.Fatalf("application tables: %s, want %s", tables, want)
+	}
+}
+
 func TestInitializationAbortAndRetry(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data", "test.db")
 	m, err := Prepare(path)

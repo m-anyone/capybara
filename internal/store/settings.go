@@ -28,19 +28,6 @@ func (s *Store) Settings(ctx context.Context) (Settings, error) {
 	return settings(ctx, s.db)
 }
 
-// 命令行单独修改会话时使用 0 保留当前端口.
-const updateSettings = "UPDATE settings SET session_ttl_seconds=?, port=coalesce(nullif(?,0),port) WHERE id=1"
-
-var errSessionTTL = errors.New("session-ttl must be whole seconds between 1m and 72h")
-
-// 对导入的秒数直接校验, 避免换算为纳秒时溢出.
-func validateSessionTTL(seconds int64) error {
-	if seconds < 60 || seconds > 72*60*60 {
-		return errSessionTTL
-	}
-	return nil
-}
-
 func (s *Store) SetSettings(ctx context.Context, cfg Settings) error {
 	return s.setSettings(ctx, cfg, 0)
 }
@@ -54,13 +41,12 @@ func (s *Store) SetSettingsAndPort(ctx context.Context, cfg Settings, port int) 
 }
 
 func (s *Store) setSettings(ctx context.Context, cfg Settings, port int) error {
-	if cfg.SessionTTL%time.Second != 0 {
-		return errSessionTTL
+	ttl := cfg.SessionTTL
+	if ttl < time.Minute || ttl > 72*time.Hour || ttl%time.Second != 0 {
+		return errors.New("session-ttl must be whole seconds between 1m and 72h")
 	}
-	seconds := int64(cfg.SessionTTL / time.Second)
-	if err := validateSessionTTL(seconds); err != nil {
-		return err
-	}
-	_, err := s.db.ExecContext(ctx, updateSettings, seconds, port)
+	// 命令行单独修改会话时使用 0 保留当前端口.
+	const update = "UPDATE settings SET session_ttl_seconds=?, port=coalesce(nullif(?,0),port) WHERE id=1"
+	_, err := s.db.ExecContext(ctx, update, int64(ttl/time.Second), port)
 	return err
 }

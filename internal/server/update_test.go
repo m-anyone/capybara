@@ -160,9 +160,9 @@ func TestUpdateLifecycle(t *testing.T) {
 		t.Fatal(got)
 	}
 	call(`{"action":"restart","version":"1.2.3"}`, 409)
-	h.migration.RLock()
+	h.activity.RLock()
 	call(restartBody, 503)
-	h.migration.RUnlock()
+	h.activity.RUnlock()
 	call(restartBody, 202)
 	waitUpdate(t, h)
 	if got := call("", 200); got.State != "restarting" || u.checks != 1 || u.downloads != 1 || u.restarts != 1 {
@@ -192,10 +192,10 @@ func TestUpdateRecovery(t *testing.T) {
 	run(checkBody, "available", "")
 	run(downloadBody, "ready", "")
 	run(restartBody, "failed", "install")
-	if !h.migration.TryLock() {
+	if !h.activity.TryLock() {
 		t.Fatal("restart failure blocked settings")
 	}
-	h.migration.Unlock()
+	h.activity.Unlock()
 	run(checkBody, "available", "")
 }
 

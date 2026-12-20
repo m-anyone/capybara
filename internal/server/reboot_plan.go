@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -21,23 +22,24 @@ func (a *api) rebootPlan(w http.ResponseWriter, r *http.Request) {
 	write := r.Method == http.MethodPut
 	var expected, target store.RebootPlan
 	if write {
-		// 原计划与目标都要求显式提供启用状态. 原计划沿用备份中单个计划的严格解码.
-		var enabled *bool
+		// 严格校验原计划和目标, 区分显式关闭和缺少启用状态.
+		var snapshot json.RawMessage
+		var enabled, oldEnabled *bool
 		if !readObject(w, r, 512, map[string]any{
 			"enabled": &enabled, "time": &target.Time, "days": &target.Days,
-			"expected": (*backupPlan)(&expected),
+			"expected": &snapshot,
 		}) {
 			return
 		}
-		if enabled == nil || !target.Valid() || !expected.Valid() {
+		if !decodeFields(json.NewDecoder(bytes.NewReader(snapshot)), map[string]any{
+			"enabled": &oldEnabled, "time": &expected.Time, "days": &expected.Days,
+		}) || enabled == nil || oldEnabled == nil || !target.Valid() || !expected.Valid() {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		target.Enabled = *enabled
+		expected.Enabled, target.Enabled = *oldEnabled, *enabled
 		// 首次启用计划需要启动 cron 并核对自启和运行状态, 为完整操作预留响应时间.
-		if !a.prepareConfigWrite(w, r.Context(), importPlanStep, 45*time.Second, nil) {
-			return
-		}
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(45 * time.Second))
 	}
 
 	// 写入前先取得设备本地时间, 浏览器根据路由器的时区展示计划.

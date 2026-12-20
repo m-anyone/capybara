@@ -12,9 +12,9 @@ import (
 // 启动时先恢复中断的配置变更, 再核对相关系统服务.
 func (a *api) AdoptSystemConfig(ctx context.Context) {
 	ctx = a.logs.Context(ctx)
-	// 时区恢复和导入回滚可能触发重试. 启动检查完成后再允许后台写入.
-	a.migration.Lock()
-	defer a.migration.Unlock()
+	// 启动检查完成后再允许后台写入.
+	a.activity.Lock()
+	defer a.activity.Unlock()
 	if a.cleanupUpdate(ctx, false) {
 		a.scheduleRecovery(recoverUpdate)
 	}
@@ -27,9 +27,6 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 		a.scheduleRecovery(recoverZone)
 	}
 	stopZone()
-	if a.recoverConfigImport(ctx) != nil {
-		a.scheduleImportRecovery()
-	}
 	// 限速和流量归档独立核对, 各自处理启动失败.
 	check, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
@@ -41,7 +38,7 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 	a.checkWiFiRecovery()
 }
 
-// 读取和导出使用同一份系统计划. 执行服务异常时仍可查看, 恢复或关闭已有计划.
+// cron 异常时仍可查看, 恢复或关闭已有计划.
 func (a *api) readRebootPlan(ctx context.Context) (store.RebootPlan, string, error) {
 	plan, err := a.router.RebootPlan(ctx)
 	switch {

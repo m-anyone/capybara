@@ -97,10 +97,6 @@ func TestSystemPlanIsSourceOfTruth(t *testing.T) {
 			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &plan) != nil || plan.CronIssue != tc.issue || plan.Time != r.plan.Time {
 				t.Fatal("unavailable cron", w.Code, plan)
 			}
-			export := configRequest(h, c, "GET", "", nil)
-			if export.Code != 200 || !strings.Contains(export.Body.String(), `"time":"03:00"`) {
-				t.Fatal("omitted stored plan")
-			}
 		} else if w.Code != tc.code {
 			t.Fatal("cron error", w.Code)
 		}

@@ -55,9 +55,9 @@ func TestWiFiRadioAuthorization(t *testing.T) {
 			t.Fatalf("HTTP %d, want %d", w.Code, tc.want)
 		}
 	}
-	h.migration.Lock()
+	h.activity.Lock()
 	busy := settingRequest(h, c, radioPath, "PUT", radioBody, nil)
-	h.migration.Unlock()
+	h.activity.Unlock()
 	r.version[0]++
 	stale := settingRequest(h, c, radioPath, "PUT", radioBody, nil)
 	if busy.Code != 503 || stale.Code != 401 || r.reads != 0 || r.writes != 0 {
