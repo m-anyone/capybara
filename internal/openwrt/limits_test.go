@@ -167,11 +167,13 @@ func TestLimitsLifecycle(t *testing.T) {
 	s := mockLimitSystem{net: limitNetwork{Devices: []string{"br-lan", "br-lan"}}}
 	c := s.client(t)
 	ctx := t.Context()
+	expected := DeviceLimit{MAC: limitedMAC}
 	update := func(row DeviceLimit) {
 		t.Helper()
-		if err := c.SetDeviceLimit(ctx, row); err != nil {
+		if err := c.SetDeviceLimit(ctx, expected, row); err != nil {
 			t.Fatal(err)
 		}
+		expected = row
 	}
 	check := func(active, offloading bool) {
 		t.Helper()
@@ -252,7 +254,7 @@ func TestLimitFailures(t *testing.T) {
 				s.net.Devices = nil
 			}
 			c := s.client(t)
-			err := c.SetDeviceLimit(t.Context(), DeviceLimit{MAC: limitedMAC, Upload: 800})
+			err := c.SetDeviceLimit(t.Context(), original, DeviceLimit{MAC: limitedMAC, Upload: 800})
 			if !errors.Is(err, tc.want) || s.writes != tc.writes || !slices.Equal(s.rows, []DeviceLimit{original}) {
 				t.Fatalf("err=%v writes=%d rows=%v", err, s.writes, s.rows)
 			}
@@ -268,16 +270,20 @@ func TestLimitFailures(t *testing.T) {
 
 func TestDeviceLimitBounds(t *testing.T) {
 	c := testClient(t)
+	clear := DeviceLimit{MAC: limitedMAC}
 	for _, row := range []DeviceLimit{{}, {MAC: "02:00:00:00:00:AA"}, {MAC: "01:00:00:00:00:01"}, {MAC: limitedMAC, Upload: -1}, {MAC: limitedMAC, Download: 10_000_001}} {
-		if ValidDeviceLimit(row) || c.SetDeviceLimit(t.Context(), row) != ErrInvalidLimit {
+		if ValidDeviceLimit(row) || c.SetDeviceLimit(t.Context(), clear, row) != ErrInvalidLimit || c.SetDeviceLimit(t.Context(), row, clear) != ErrInvalidLimit {
 			t.Fatalf("invalid accepted: %+v", row)
 		}
+	}
+	if err := c.SetDeviceLimit(t.Context(), clear, DeviceLimit{MAC: "02:ab:cd:ef:12:34", Download: 1}); err != ErrInvalidLimit {
+		t.Fatalf("mismatched device: %v", err)
 	}
 	s := mockLimitSystem{}
 	for i := range MaxDeviceLimits {
 		s.rows = append(s.rows, DeviceLimit{MAC: fmt.Sprintf("02:01:00:00:00:%02x", i), Upload: 1})
 	}
-	if err := s.client(t).SetDeviceLimit(t.Context(), DeviceLimit{MAC: limitedMAC, Download: 1}); err != ErrInvalidLimit {
+	if err := s.client(t).SetDeviceLimit(t.Context(), clear, DeviceLimit{MAC: limitedMAC, Download: 1}); err != ErrInvalidLimit {
 		t.Fatal(err)
 	}
 	limitWrites <- struct{}{}

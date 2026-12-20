@@ -18,7 +18,7 @@ func TestLimitNativeLockOrder(t *testing.T) {
 	defer func() { <-wifiWrites }()
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Millisecond)
 	defer cancel()
-	if err := c.SetDeviceLimit(ctx, DeviceLimit{MAC: limitedMAC, Upload: 100}); err != context.DeadlineExceeded {
+	if err := c.SetDeviceLimit(ctx, DeviceLimit{MAC: limitedMAC}, DeviceLimit{MAC: limitedMAC, Upload: 100}); err != context.DeadlineExceeded {
 		t.Fatal("wifi update bypass", err)
 	}
 	path := filepath.Join(c.limitRoot, limitLock)
@@ -41,11 +41,12 @@ func TestLimitNativeLifecycle(t *testing.T) {
 	if err := c.RefreshDeviceLimits(ctx); err != nil || s.include || c.hasLimitHooks() {
 		t.Fatal("fresh setup", err)
 	}
+	clear := DeviceLimit{MAC: limitedMAC}
 	row := DeviceLimit{MAC: limitedMAC, Upload: 800}
 	for _, fail := range []string{"include", "uci", "apply"} {
 		s.fail = fail
 		s.apply = 0
-		if c.SetDeviceLimit(ctx, row) == nil || c.hasLimitHooks() || s.include || len(s.rows) > 0 {
+		if c.SetDeviceLimit(ctx, clear, row) == nil || c.hasLimitHooks() || s.include || len(s.rows) > 0 {
 			t.Fatal("failed first edit", fail)
 		}
 	}
@@ -67,14 +68,14 @@ func TestLimitNativeLifecycle(t *testing.T) {
 			t.Fatal("asset", name, err)
 		}
 	}
-	if err := c.SetDeviceLimit(ctx, DeviceLimit{MAC: limitedMAC}); err != nil || c.hasLimitHooks() || s.include {
+	if err := c.SetDeviceLimit(ctx, row, clear); err != nil || c.hasLimitHooks() || s.include {
 		t.Fatal("last removal", err)
 	}
 	path := filepath.Join(c.limitRoot, LimitHookPath)
 	if err := os.WriteFile(path, []byte("custom"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.SetDeviceLimit(ctx, row); err != ErrLimitUnavailable || s.include || len(s.rows) > 0 {
+	if err := c.SetDeviceLimit(ctx, clear, row); err != ErrLimitUnavailable || s.include || len(s.rows) > 0 {
 		t.Fatal("foreign file", err)
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "custom" {
@@ -87,7 +88,7 @@ func TestLimitNativeLifecycle(t *testing.T) {
 	defer lock.Close()
 	canceled, cancel := context.WithTimeout(ctx, 40*time.Millisecond)
 	defer cancel()
-	if c.SetDeviceLimit(canceled, row) != context.DeadlineExceeded {
+	if c.SetDeviceLimit(canceled, clear, row) != context.DeadlineExceeded {
 		t.Fatal("event lock bypassed")
 	}
 }

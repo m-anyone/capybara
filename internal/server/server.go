@@ -38,7 +38,7 @@ type router interface {
 	Devices(context.Context) ([]openwrt.Device, error)
 	DeviceLimits(context.Context) (openwrt.LimitConfig, error)
 	RefreshDeviceLimits(context.Context) error
-	SetDeviceLimit(context.Context, openwrt.DeviceLimit) error
+	SetDeviceLimit(context.Context, openwrt.DeviceLimit, openwrt.DeviceLimit) error
 	WiFi(context.Context) (openwrt.WiFiConfig, error)
 	AddWiFi(context.Context, openwrt.WiFiInput) error
 	EditWiFi(context.Context, openwrt.WiFiRef, string, string) error

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,26 +25,31 @@ func (a *api) deviceLimits(w http.ResponseWriter, r *http.Request) {
 	var config openwrt.LimitConfig
 	var err error
 	if r.Method == http.MethodPut {
-		// 速率单位为 Kbps. 显式 0 解除该方向的限制, 两项都为 0 时清除规则.
+		// 原值和目标值共用一个 MAC. 两项均为 0 表示该设备无限速, 缺失或 null 属于格式错误.
 		var mac string
-		var upload, download *int
+		var snapshot json.RawMessage
+		var upload, download, oldUpload, oldDownload *int
 		if !readObject(w, r, 1024, map[string]any{
-			"mac": &mac, "upload": &upload, "download": &download,
+			"mac": &mac, "upload": &upload, "download": &download, "expected": &snapshot,
 		}) {
 			return
 		}
-		if upload == nil || download == nil {
+		if !decodeFields(json.NewDecoder(bytes.NewReader(snapshot)), map[string]any{
+			"upload": &oldUpload, "download": &oldDownload,
+		}) || upload == nil || download == nil || oldUpload == nil || oldDownload == nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		limit := openwrt.DeviceLimit{MAC: openwrt.DeviceMAC(mac), Upload: *upload, Download: *download}
-		if !openwrt.ValidDeviceLimit(limit) {
+		mac = openwrt.DeviceMAC(mac)
+		expected := openwrt.DeviceLimit{MAC: mac, Upload: *oldUpload, Download: *oldDownload}
+		next := openwrt.DeviceLimit{MAC: mac, Upload: *upload, Download: *download}
+		if !openwrt.ValidDeviceLimit(expected) || !openwrt.ValidDeviceLimit(next) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		// 为系统应用限速规则和失败时的回滚预留响应时间.
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(60 * time.Second))
-		err = a.router.SetDeviceLimit(ctx, limit)
+		err = a.router.SetDeviceLimit(ctx, expected, next)
 	}
 
 	// 保存成功后读回系统限速规则和生效状态.
@@ -56,6 +62,8 @@ func (a *api) deviceLimits(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		switch {
+		case r.Method == http.MethodPut && errors.Is(err, openwrt.ErrLimitChanged):
+			w.WriteHeader(http.StatusPreconditionFailed)
 		case r.Method == http.MethodPut && errors.Is(err, openwrt.ErrLimitPending):
 			a.recordLimitFailure(ctx, err)
 			a.scheduleRetry(&a.limitRetries, a.refreshDeviceLimits)

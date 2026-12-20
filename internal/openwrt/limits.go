@@ -10,6 +10,7 @@ import (
 
 var (
 	ErrInvalidLimit     = errors.New("openwrt: invalid device limit")
+	ErrLimitChanged     = errors.New("openwrt: device limit changed")
 	ErrLimitUnavailable = errors.New("openwrt: device limits unavailable")
 	ErrLimitPending     = errors.New("openwrt: device limits pending recovery")
 	limitWrites         = make(chan struct{}, 1)
@@ -72,11 +73,41 @@ func (c *Client) DeviceLimits(ctx context.Context) (LimitConfig, error) {
 	return result, nil
 }
 
-func (c *Client) SetDeviceLimit(ctx context.Context, limit DeviceLimit) error {
-	if !ValidDeviceLimit(limit) {
+type limitEdit struct {
+	expected DeviceLimit
+	target   DeviceLimit
+}
+
+func (c *Client) SetDeviceLimit(ctx context.Context, expected, target DeviceLimit) error {
+	if !ValidDeviceLimit(expected) || !ValidDeviceLimit(target) || expected.MAC != target.MAC {
 		return ErrInvalidLimit
 	}
-	return c.syncLimits(ctx, &limit)
+	return c.syncLimits(ctx, &limitEdit{expected: expected, target: target})
+}
+
+// 持锁读取 UCI 后只核对当前 MAC. 原规则为空时用该设备的双向零速率表示.
+// 其他设备保留最新规则. 目标设备的冲突在生成和应用规则之前返回.
+func (edit limitEdit) replace(rows []DeviceLimit) ([]DeviceLimit, error) {
+	current := DeviceLimit{MAC: edit.target.MAC}
+	next := make([]DeviceLimit, 0, len(rows)+1)
+	for _, row := range rows {
+		if row.MAC == current.MAC {
+			current = row
+		} else {
+			next = append(next, row)
+		}
+	}
+	if current != edit.expected {
+		return nil, ErrLimitChanged
+	}
+	if edit.target.Upload > 0 || edit.target.Download > 0 {
+		next = append(next, edit.target)
+	}
+	if len(next) > MaxDeviceLimits {
+		return nil, ErrInvalidLimit
+	}
+	slices.SortFunc(next, func(a, b DeviceLimit) int { return strings.Compare(a.MAC, b.MAC) })
+	return next, nil
 }
 
 func (c *Client) RefreshDeviceLimits(ctx context.Context) error {
@@ -84,7 +115,7 @@ func (c *Client) RefreshDeviceLimits(ctx context.Context) error {
 }
 
 // 启动时迁移已有规则, 日常恢复由 OpenWrt 的接口事件和 fw4 驱动.
-func (c *Client) syncLimits(ctx context.Context, edit *DeviceLimit) error {
+func (c *Client) syncLimits(ctx context.Context, edit *limitEdit) error {
 	if err := lockLimits(ctx); err != nil {
 		return err
 	}
@@ -117,19 +148,10 @@ func (c *Client) syncLimits(ctx context.Context, edit *DeviceLimit) error {
 	}
 	next := prev
 	if edit != nil {
-		next = make([]DeviceLimit, 0, len(prev)+1)
-		for _, row := range prev {
-			if row.MAC != edit.MAC {
-				next = append(next, row)
-			}
+		next, err = edit.replace(prev)
+		if err != nil {
+			return err
 		}
-		if edit.Upload > 0 || edit.Download > 0 {
-			next = append(next, *edit)
-		}
-		if len(next) > MaxDeviceLimits {
-			return ErrInvalidLimit
-		}
-		slices.SortFunc(next, func(a, b DeviceLimit) int { return strings.Compare(a.MAC, b.MAC) })
 	}
 	if edit == nil && len(prev) == 0 && c.limitsCleared {
 		return nil

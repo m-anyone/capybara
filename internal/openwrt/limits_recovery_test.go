@@ -21,12 +21,14 @@ func TestLimitLostReplies(t *testing.T) {
 			if _, err := exec.LookPath("ucode"); err == nil {
 				c, _ = powerLimitClient(t, "", "")
 			}
+			expected := DeviceLimit{MAC: limitedMAC}
 			target, script := first, limitsWriteCode
 			switch step {
 			case "modify", "clear", "unregister":
-				if err := c.SetDeviceLimit(t.Context(), first); err != nil {
+				if err := c.SetDeviceLimit(t.Context(), expected, first); err != nil {
 					t.Fatal(err)
 				}
+				expected = first
 				target = modify
 				if step != "modify" {
 					target = DeviceLimit{MAC: limitedMAC}
@@ -50,7 +52,7 @@ func TestLimitLostReplies(t *testing.T) {
 				}
 				return nil
 			}
-			if err := c.SetDeviceLimit(t.Context(), target); err != nil || !dropped {
+			if err := c.SetDeviceLimit(t.Context(), expected, target); err != nil || !dropped {
 				t.Fatalf("save: %v, dropped=%t", err, dropped)
 			}
 			status, err := c.DeviceLimits(t.Context())
@@ -111,7 +113,7 @@ func TestLimitUncertainWrite(t *testing.T) {
 				}
 				return nil
 			}
-			if err := c.SetDeviceLimit(t.Context(), target); !errors.Is(err, ErrLimitPending) || !s.include || !c.hasLimitHooks() {
+			if err := c.SetDeviceLimit(t.Context(), DeviceLimit{MAC: limitedMAC}, target); !errors.Is(err, ErrLimitPending) || !s.include || !c.hasLimitHooks() {
 				t.Fatalf("unconfirmed result: %v, include=%t, hooks=%t", err, s.include, c.hasLimitHooks())
 			}
 			c.run = run
@@ -147,7 +149,9 @@ func TestLimitSyncBeforeCleanup(t *testing.T) {
 			s := mockLimitSystem{net: limitNetwork{Devices: []string{"br-lan"}}}
 			c := s.client(t)
 			ctx := t.Context()
-			if err := c.SetDeviceLimit(ctx, DeviceLimit{MAC: limitedMAC, Upload: 200}); err != nil {
+			clear := DeviceLimit{MAC: limitedMAC}
+			initial := DeviceLimit{MAC: limitedMAC, Upload: 200}
+			if err := c.SetDeviceLimit(ctx, clear, initial); err != nil {
 				t.Fatal(err)
 			}
 			// 只让正式文件的同步失败. 即使 UCI 已经清空, 防火墙也已经注销, 仍须保留入口.
@@ -155,7 +159,7 @@ func TestLimitSyncBeforeCleanup(t *testing.T) {
 			if err := os.Chmod(path, 0666); err != nil {
 				t.Fatal(err)
 			}
-			err := c.SetDeviceLimit(ctx, DeviceLimit{MAC: limitedMAC})
+			err := c.SetDeviceLimit(ctx, initial, clear)
 			if !errors.Is(err, ErrLimitPending) || !c.hasLimitHooks() || s.include != (pkg == "capybara") {
 				t.Fatalf("uncertain removal: include=%t, err=%v", s.include, err)
 			}

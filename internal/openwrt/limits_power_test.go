@@ -27,11 +27,11 @@ func TestDeviceLimitPowerLoss(t *testing.T) {
 		c, _ := powerLimitClient(t, root, os.Getenv("CAPYBARA_TEST_LIMIT_CUT"))
 		switch os.Getenv("CAPYBARA_TEST_LIMIT_ACTION") {
 		case "first":
-			t.Fatal(c.SetDeviceLimit(t.Context(), first))
+			t.Fatal(c.SetDeviceLimit(t.Context(), clear, first))
 		case "modify":
-			t.Fatal(c.SetDeviceLimit(t.Context(), changed))
+			t.Fatal(c.SetDeviceLimit(t.Context(), first, changed))
 		case "clear":
-			t.Fatal(c.SetDeviceLimit(t.Context(), clear))
+			t.Fatal(c.SetDeviceLimit(t.Context(), first, clear))
 		case "recover":
 			t.Fatal(c.RefreshDeviceLimits(t.Context()))
 		}
@@ -49,7 +49,7 @@ func TestDeviceLimitPowerLoss(t *testing.T) {
 		t.Run(tc.action+"/"+tc.at, func(t *testing.T) {
 			c, _ := powerLimitClient(t, "", "")
 			if tc.action != "first" {
-				if err := c.SetDeviceLimit(t.Context(), first); err != nil {
+				if err := c.SetDeviceLimit(t.Context(), clear, first); err != nil {
 					t.Fatal(err)
 				}
 			}

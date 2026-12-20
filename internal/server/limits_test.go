@@ -15,14 +15,14 @@ import (
 )
 
 const limitsPath = "/api/session/device-limits"
-const limitsBody = `{"mac":"02:AB:CD:EF:12:34","upload":0,"download":10000000}`
+const limitsBody = `{"mac":"02:AB:CD:EF:12:34","upload":0,"download":10000000,"expected":{"upload":0,"download":0}}`
 
 func (r *fakeRouter) DeviceLimits(context.Context) (openwrt.LimitConfig, error) {
 	r.reads++
 	return openwrt.LimitConfig{}, r.failure
 }
 
-func (r *fakeRouter) SetDeviceLimit(context.Context, openwrt.DeviceLimit) error {
+func (r *fakeRouter) SetDeviceLimit(context.Context, openwrt.DeviceLimit, openwrt.DeviceLimit) error {
 	r.writes++
 	return r.writeErr
 }
@@ -59,7 +59,14 @@ func (r *limitRouter) DeviceLimits(context.Context) (openwrt.LimitConfig, error)
 	return r.config, nil
 }
 
-func (r *limitRouter) SetDeviceLimit(_ context.Context, limit openwrt.DeviceLimit) error {
+func (r *limitRouter) SetDeviceLimit(_ context.Context, expected, limit openwrt.DeviceLimit) error {
+	current := openwrt.DeviceLimit{MAC: limit.MAC}
+	if len(r.config.Limits) > 0 {
+		current = r.config.Limits[0]
+	}
+	if current != expected {
+		return openwrt.ErrLimitChanged
+	}
 	r.writes++
 	r.config.Limits = nil
 	if limit.Upload != 0 || limit.Download != 0 {
@@ -96,9 +103,9 @@ func TestDeviceLimitsLifecycle(t *testing.T) {
 	r.config.Active = true
 	check("PUT", limitsBody, 0, 10000000)
 	r.config.Offloading = false
-	check("PUT", `{"mac":"02:ab:cd:ef:12:34","upload":1,"download":0}`, 1, 0)
+	check("PUT", `{"mac":"02:ab:cd:ef:12:34","upload":1,"download":0,"expected":{"upload":0,"download":10000000}}`, 1, 0)
 	check("GET", "", 1, 0)
-	check("PUT", `{"mac":"02:ab:cd:ef:12:34","upload":0,"download":0}`, 0, 0)
+	check("PUT", `{"mac":"02:ab:cd:ef:12:34","upload":0,"download":0,"expected":{"upload":1,"download":0}}`, 0, 0)
 	if r.reads != 5 || r.writes != 3 {
 		t.Fatalf("reads %d writes %d", r.reads, r.writes)
 	}
@@ -110,22 +117,30 @@ func TestDeviceLimitInvalid(t *testing.T) {
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 	r.reads = 0
 	const mac = `"mac":"02:ab:cd:ef:12:34"`
-	for _, body := range []string{
-		`null`, `{}`, `[]`, `{"upload":0,"download":0}`,
-		`{` + mac + `,"upload":0}`, `{` + mac + `,"download":0}`,
-		`{` + mac + `,"upload":null,"download":0}`, `{` + mac + `,"upload":0,"download":null}`,
-		`{` + mac + `,"upload":1,"upload":0,"download":0}`,
-		`{` + mac + `,"upload":0,"download":0,"active":false}`,
-		strings.Replace(limitsBody, "upload", "Upload", 1),
+	const rates = `"upload":0,"download":0`
+	const expected = `"expected":{` + rates + `}`
+	bodies := []string{
+		`null`, `{}`, `[]`, `{` + rates + `,` + expected + `}`,
+		`{` + mac + `,` + rates + `}`,
+		`{` + mac + `,` + rates + `,` + expected + `,` + expected + `}`,
+		`{` + mac + `,` + rates + `,"expected":null}`,
+		`{` + mac + `,` + rates + `,"expected":[]}`,
+		`{` + mac + `,` + rates + `,"expected":{` + mac + `,` + rates + `}}`,
 		strings.Replace(limitsBody, "02:AB:CD:EF:12:34", "00:00:00:00:00:00", 1),
 		strings.Replace(limitsBody, "02:AB:CD:EF:12:34", "01:ab:cd:ef:12:34", 1),
 		strings.Replace(limitsBody, "02:AB:CD:EF:12:34", "02-ab-cd-ef-12-34", 1),
-		strings.Replace(limitsBody, "10000000", "10000001", 1),
-		strings.Replace(limitsBody, "10000000", "-1", 1),
-		strings.Replace(limitsBody, "10000000", "1.5", 1),
-		strings.Replace(limitsBody, "10000000", `"0"`, 1),
 		limitsBody + "{}", limitsBody + strings.Repeat(" ", 1024),
+	}
+	// 新旧速率采用相同的格式和范围, 分别验证两层对象.
+	for _, fields := range []string{
+		`"upload":0`, `"download":0`, `"upload":null,"download":0`, `"upload":0,"download":null`,
+		`"upload":1,` + rates, rates + `,"active":false`, `"Upload":0,"download":0`,
+		`"upload":-1,"download":0`, `"upload":0,"download":10000001`,
+		`"upload":1.5,"download":0`, `"upload":0,"download":"0"`,
 	} {
+		bodies = append(bodies, `{`+mac+`,`+fields+`,`+expected+`}`, `{`+mac+`,`+rates+`,"expected":{`+fields+`}}`)
+	}
+	for _, body := range bodies {
 		got := settingRequest(h, c, limitsPath, "PUT", body, nil)
 		if got.Code != 400 || r.writes != 0 || r.reads != 0 {
 			t.Fatalf("accepted %.96q: HTTP %d", body, got.Code)
@@ -145,6 +160,7 @@ func TestDeviceLimitFailures(t *testing.T) {
 		want   int
 	}{
 		{"PUT", &r.writeErr, openwrt.ErrInvalidLimit, 400},
+		{"PUT", &r.writeErr, openwrt.ErrLimitChanged, 412},
 		{"PUT", &r.writeErr, openwrt.ErrLimitUnavailable, 424},
 		{"GET", &r.failure, openwrt.ErrLimitUnavailable, 424},
 		{"PUT", &r.writeErr, errors.New("write failed"), 503},
