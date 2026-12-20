@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"capybara/internal/openwrt"
@@ -30,7 +31,7 @@ func (a *api) deviceBlocks(w http.ResponseWriter, r *http.Request) {
 	} else {
 		var device openwrt.DeviceBlock
 		var expected, blocked *bool
-		var note, before json.RawMessage
+		var note, before *wifiText
 		if !readObject(w, r, 1024, map[string]any{
 			"mac": &device.MAC, "expectedBlocked": &expected, "blocked": &blocked,
 			"note": &optionalField{&note}, "expectedNote": &optionalField{&before},
@@ -81,7 +82,7 @@ func (a *api) deviceBlocks(w http.ResponseWriter, r *http.Request) {
 }
 
 // 拉黑时提交新备注, 取消时核对弹窗中的原备注. 省略字段表示空备注.
-func deviceBlockNote(blocked bool, note, before json.RawMessage) (string, bool) {
+func deviceBlockNote(blocked bool, note, before *wifiText) (string, bool) {
 	if !blocked {
 		note, before = before, note
 	}
@@ -91,5 +92,9 @@ func deviceBlockNote(blocked bool, note, before json.RawMessage) (string, bool) 
 	if note == nil {
 		return "", true
 	}
-	return parseDeviceNote(note)
+	value := string(*note)
+	if !openwrt.ValidDeviceBlockNote(value) {
+		return "", false
+	}
+	return strings.TrimSpace(value), true
 }

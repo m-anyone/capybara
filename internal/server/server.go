@@ -111,7 +111,7 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/power-history", origin.Handler(http.HandlerFunc(a.powerHistory)))
 	mux.Handle(sessionPath+"/timezone", origin.Handler(a.setting(a.timezone)))
 	mux.Handle(sessionPath+"/hosts", origin.Handler(a.setting(a.hosts)))
-	mux.Handle(sessionPath+"/devices", origin.Handler(a.setting(a.devices)))
+	mux.Handle(sessionPath+"/devices", origin.Handler(http.HandlerFunc(a.devices)))
 	mux.Handle(sessionPath+"/device-blocks", origin.Handler(a.setting(a.deviceBlocks)))
 	mux.Handle(sessionPath+"/device-hostname", origin.Handler(a.setting(a.deviceHostname)))
 	mux.Handle(sessionPath+"/device-ip", origin.Handler(a.setting(a.deviceIP)))

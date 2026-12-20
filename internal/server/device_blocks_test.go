@@ -54,9 +54,6 @@ func TestDeviceBlocks(t *testing.T) {
 	r.reads = 0
 	phone := openwrt.DeviceBlock{MAC: "02:ab:cd:ef:12:34", Note: "陌生设备 🙂"}
 	laptop := openwrt.DeviceBlock{MAC: "02:ab:cd:ef:12:35"}
-	if err := a.db.SetDeviceNote(t.Context(), phone.MAC, "", "书房"); err != nil {
-		t.Fatal(err)
-	}
 	check := func(body string, status int, want ...openwrt.DeviceBlock) {
 		t.Helper()
 		var writer planDeadlineWriter
@@ -105,9 +102,6 @@ func TestDeviceBlocks(t *testing.T) {
 	if r.reads != 4 || r.writes != 12 {
 		t.Fatalf("reads=%d writes=%d", r.reads, r.writes)
 	}
-	if notes, err := a.db.DeviceNotes(t.Context(), []string{phone.MAC}); err != nil || notes[phone.MAC] != "书房" {
-		t.Fatalf("regular note changed: %v %v", notes, err)
-	}
 	log := strings.ToLower(logs.String())
 	if strings.Contains(log, phone.MAC) || strings.Contains(log, "陌生设备") || strings.Contains(log, updated.Note) ||
 		!strings.Contains(log, `"devices.blocks"`) || !strings.Contains(log, `"devices.block"`) || !strings.Contains(log, `"devices.unblock"`) {
@@ -126,7 +120,8 @@ func TestDeviceBlockNotes(t *testing.T) {
 		start := strings.TrimSuffix(tc.body, "}") + ","
 		key := fmt.Sprintf("%q:", tc.field)
 		for _, field := range []string{
-			key + "null", key + "1", key + `"\ud800"`, key + `"\n"`, key + `"` + "\xff" + `"`,
+			key + "null", key + "1", key + `"\n"`, key + `"\tname"`, key + `"\u009f"`,
+			key + `"\ud800"`, key + `"\udfff"`, key + `"\ud800\u0041"`, key + `"` + "\xff" + `"`,
 			key + `"` + strings.Repeat("🙂", 65) + `"`,
 			key + `"",` + key + `""`, fmt.Sprintf(`%q:""`, tc.other),
 			key + `"",` + fmt.Sprintf(`%q:""`, tc.other),
@@ -136,7 +131,7 @@ func TestDeviceBlockNotes(t *testing.T) {
 			}
 		}
 	}
-	for _, note := range []string{"", strings.Repeat(`\ud83d\ude42`, 64)} {
+	for _, note := range []string{"", `\\ud800`, `�\uFFFD`, strings.Repeat(`\ud83d\ude42`, 64)} {
 		block := strings.TrimSuffix(deviceBlockBody, "}") + `,"note":"` + note + `"}`
 		unblock := strings.TrimSuffix(deviceUnblockBody, "}") + `,"expectedNote":"` + note + `"}`
 		for _, body := range []string{block, unblock} {

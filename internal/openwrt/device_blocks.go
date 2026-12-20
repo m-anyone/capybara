@@ -15,13 +15,13 @@ var (
 	ErrDeviceBlockUnsupported = errors.New("openwrt: incompatible WiFi MAC filter")
 )
 
-// 拉黑备注与本次规则一起生效和清除, 独立于设备平时使用的备注.
+// 拉黑备注与本次规则一起生效和清除.
 type DeviceBlock struct {
 	MAC  string `json:"mac"`
 	Note string `json:"note"`
 }
 
-func ValidDeviceNote(note string) bool {
+func ValidDeviceBlockNote(note string) bool {
 	return utf8.ValidString(note) && strings.IndexFunc(note, unicode.IsControl) < 0 &&
 		utf8.RuneCountInString(strings.TrimSpace(note)) <= 64
 }
@@ -56,7 +56,7 @@ func validateDeviceBlocks(rows []DeviceBlock) error {
 	seen := make(map[string]bool, len(rows))
 	for _, row := range rows {
 		mac := row.MAC
-		if mac == "" || DeviceMAC(mac) != mac || seen[mac] || !ValidDeviceNote(row.Note) ||
+		if mac == "" || DeviceMAC(mac) != mac || seen[mac] || !ValidDeviceBlockNote(row.Note) ||
 			row.Note != strings.TrimSpace(row.Note) {
 			return errResponse
 		}
@@ -67,7 +67,7 @@ func validateDeviceBlocks(rows []DeviceBlock) error {
 
 func (c *Client) SetDeviceBlocked(ctx context.Context, device DeviceBlock, expected, blocked bool) ([]DeviceBlock, error) {
 	device.MAC = DeviceMAC(device.MAC)
-	if device.MAC == "" || expected == blocked || !ValidDeviceNote(device.Note) {
+	if device.MAC == "" || expected == blocked || !ValidDeviceBlockNote(device.Note) {
 		return nil, ErrInvalidWiFi
 	}
 	device.Note = strings.TrimSpace(device.Note)

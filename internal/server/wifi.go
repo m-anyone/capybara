@@ -10,16 +10,6 @@ import (
 	"capybara/internal/openwrt"
 )
 
-// 复用备注的编码检查. 保留 SSID 和密码中的空格, 阻止解码器替换损坏的字符.
-type wifiText string
-
-func (s *wifiText) UnmarshalJSON(data []byte) error {
-	if len(data) == 0 || data[0] != '"' || !validNoteEncoding(data) {
-		return openwrt.ErrInvalidWiFi
-	}
-	return json.Unmarshal(data, (*string)(s))
-}
-
 // 新增接口兼容原来的单个 ID, 数组按顺序映射为主频段和第二频段.
 type wifiRadios []string
 
@@ -177,7 +167,7 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 	return a.wifiWriteOK(w, err)
 }
 
-// 热点, 网卡和拉黑名单共用恢复流程. 成功写入或遇到冲突时也可能留下待清理的记录.
+// 热点, 网卡和黑名单共用恢复流程. 成功写入或遇到冲突时也可能留下待清理的记录.
 func (a *api) trackWiFiRecovery(err error) {
 	if errors.Is(err, openwrt.ErrWiFiEditPending) || errors.Is(err, openwrt.ErrWiFiRollback) {
 		a.scheduleWiFiRecovery()
