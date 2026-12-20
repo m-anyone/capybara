@@ -6,8 +6,8 @@ import { message, SessionError } from "../src/api/session.ts";
 const endpoint = "/api/session/config";
 const preview: ConfigPreview = {
   revision: "a".repeat(32),
-  hostname: "router-1", timezone: "Asia/Shanghai", hosts: 2, deviceNotes: 3,
-  sessionTTLSeconds: 259200, maxSessions: 8, rebootPlan: { enabled: true, days: [1, 7], time: "03:30" },
+  hostname: "router-1", timezone: "Asia/Shanghai", port: 8080, hosts: 2, deviceNotes: 3,
+  sessionTTLSeconds: 259200, rebootPlan: { enabled: true, days: [1, 7], time: "03:30" },
 };
 const json = '{\n  "format": "capybara", "version": 1\n}\n';
 const file = new File([json], "settings.json", { type: "text/plain" });
@@ -73,10 +73,10 @@ test("预检和导入提交同一个原始文件, 导入使用 120 秒超时, �
   await assert.rejects(importConfig(file, preview.revision), SessionError);
 });
 
-test("旧备份保留当前端口, 新备份预览端口并根据实际导入结果切换", async t => {
+test("配置预览要求有效端口, 导入后根据实际结果切换端口", async t => {
   const api = t.mock.method(globalThis, "fetch", async () => Response.json({ ...preview, port: 9090 }));
   assert.deepEqual(await previewConfig(file), { ...preview, port: 9090 });
-  for (const port of [0, "9090", null, 65536, 1.5]) {
+  for (const port of [undefined, 0, "9090", null, 65536, 1.5]) {
     api.mock.mockImplementation(() => Response.json({ ...preview, port }));
     await assert.rejects(previewConfig(file), SessionError);
   }
@@ -111,16 +111,16 @@ test("预检和导入接受 4 MiB, 超过上限在发送前拦截", async t => {
   assert.equal(api.mock.callCount(), 2);
 });
 
-test("预检摘要校验路由器名称, 时区, 记录数量, 会话配置和重启计划", async t => {
+test("预检摘要校验路由器名称, 时区, 记录数量, 会话闲置超时和重启计划", async t => {
   const api = t.mock.method(globalThis, "fetch", async () => new Response("invalid JSON"));
   await assert.rejects(previewConfig(file), SessionError);
-  const minimum = { ...preview, timezone: "UTC", hosts: 0, deviceNotes: 0, sessionTTLSeconds: 60, maxSessions: 1 };
+  const minimum = { ...preview, timezone: "UTC", hosts: 0, deviceNotes: 0, sessionTTLSeconds: 60 };
   api.mock.mockImplementation(() => Response.json(minimum));
   assert.deepEqual(await previewConfig(file), minimum);
   for (const fields of [
     { revision: undefined }, { revision: "invalid" }, { hostname: null }, { hostname: "bad name" }, { timezone: "" }, { timezone: "UTC\n" },
     { hosts: 257 }, { hosts: -1 }, { deviceNotes: 0.5 }, { deviceNotes: "2" },
-    { sessionTTLSeconds: 59 }, { sessionTTLSeconds: 259201 }, { maxSessions: 0 }, { maxSessions: 1025 },
+    { sessionTTLSeconds: undefined }, { sessionTTLSeconds: 59 }, { sessionTTLSeconds: 259201 }, { sessionTTLSeconds: 60.5 },
     { rebootPlan: null }, { rebootPlan: { ...preview.rebootPlan, days: [1, 1] } },
   ]) {
     api.mock.mockImplementation(() => Response.json({ ...preview, ...fields }));

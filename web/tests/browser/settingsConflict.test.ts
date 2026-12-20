@@ -53,13 +53,13 @@ test("手机保存运行端口时发现另一端已切换, 重新加载后按最
 test("导入时配置变化, 原文件重新预览失败后可重试, 再次确认使用新版本", async t => {
   const { page, button, visit, dialog } = await settings(t, 1280);
   const summary = {
-    hostname: "Office-Router", timezone: "Asia/Shanghai", hosts: 0, deviceNotes: 0,
-    sessionTTLSeconds: 259200, maxSessions: 64, rebootPlan: { enabled: false, time: "04:00", days: [1, 7] },
+    hostname: "Office-Router", timezone: "Asia/Shanghai", port: 8080, hosts: 0, deviceNotes: 0,
+    sessionTTLSeconds: 259200, rebootPlan: { enabled: false, time: "04:00", days: [1, 7] },
   };
-  const { hostname, timezone, sessionTTLSeconds, maxSessions, rebootPlan } = summary;
+  const { hostname, timezone, port, sessionTTLSeconds, rebootPlan } = summary;
   const file = Buffer.from(JSON.stringify({
     format: "capybara", version: 1, hostname, timezone, hosts: [],
-    app: { sessionTTLSeconds, maxSessions, rebootPlan, deviceNotes: [] },
+    app: { sessionTTLSeconds, port, rebootPlan, deviceNotes: [] },
   }));
   const original = "a".repeat(32), changed = "b".repeat(32);
   let revision = original;
@@ -67,6 +67,7 @@ test("导入时配置变化, 原文件重新预览失败后可重试, 再次确�
   const requests: unknown[] = [];
   await page.route("**/api/session/config", route => {
     const req = route.request();
+    assert.deepEqual(req.postDataBuffer(), file);
     const token = req.headers()["x-capybara-preview"];
     requests.push([req.method(), token]);
     if (req.method() === "POST") {
@@ -80,6 +81,9 @@ test("导入时配置变化, 原文件重新预览失败后可重试, 再次确�
     name: "backup.json", mimeType: "application/json", buffer: file,
   });
   await dialog.getByText(hostname, { exact: true }).waitFor();
+  await dialog.getByText(String(port), { exact: true }).waitFor();
+  await dialog.getByText("会话闲置超时", { exact: true }).waitFor();
+  await dialog.getByText("3 天", { exact: true }).waitFor();
   revision = changed;
   await button("确认导入").tap();
   await dialog.getByRole("alert").getByText(/配置已变化.*重新预览/).waitFor();
@@ -95,6 +99,7 @@ test("导入时配置变化, 原文件重新预览失败后可重试, 再次确�
   assert.deepEqual(requests, [["POST", undefined], ["PUT", original], ["POST", undefined], ["POST", undefined]]);
   await button("确认导入").tap();
   await dialog.getByText("配置已导入", { exact: true }).waitFor();
+  await dialog.getByText("卡皮巴拉配置已应用. 点击完成刷新页面.", { exact: true }).waitFor();
   assert.equal(requests.length, 5);
   assert.deepEqual(requests.at(-1), ["PUT", changed]);
 });

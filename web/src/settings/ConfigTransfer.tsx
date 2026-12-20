@@ -47,7 +47,7 @@ export function ConfigTransfer({ onChange }: { onChange: (session: null) => void
       <Card.Title><Icon name="archive" />卡皮巴拉配置</Card.Title>
       <div className="transfer-row">
         <div>
-          <p className="text-muted">运行端口, 设备名, 时区, 自定义 host, 设备备注, 重启计划和会话设置. 支持跨机型迁移.</p>
+          <p className="text-muted">运行端口, 设备名, 时区, 自定义 host, 设备备注, 重启计划和会话闲置超时. 支持跨机型迁移.</p>
           {error && <p className="text-danger">{error}</p>}
         </div>
         <div className="transfer-actions">

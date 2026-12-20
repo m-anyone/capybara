@@ -5,13 +5,12 @@ import { readJSON, request, responseError, SessionError, validHostname } from ".
 
 export interface ConfigPreview {
   revision: string;
-  port?: number;
+  port: number;
   hostname: string;
   timezone: string;
   hosts: number;
   deviceNotes: number;
   sessionTTLSeconds: number;
-  maxSessions: number;
   rebootPlan: RebootPlan;
 }
 
@@ -43,13 +42,12 @@ export async function exportConfig(): Promise<Blob | null> {
 
 function validPreview(data: ConfigPreview): boolean {
   return isRevision(data?.revision) && typeof data.hostname === "string" && validHostname(data.hostname)
-    && (data.port === undefined || validPort(data.port))
+    && validPort(data.port)
     && typeof data.timezone === "string" && data.timezone.length <= 128
     && /^[A-Za-z0-9_+-]+(?:[ /][A-Za-z0-9_+-]+)*$/.test(data.timezone)
     && Number.isSafeInteger(data.hosts) && data.hosts >= 0 && data.hosts <= 256
     && Number.isSafeInteger(data.deviceNotes) && data.deviceNotes >= 0
     && Number.isSafeInteger(data.sessionTTLSeconds) && data.sessionTTLSeconds >= 60 && data.sessionTTLSeconds <= 72 * 3600
-    && Number.isSafeInteger(data.maxSessions) && data.maxSessions >= 1 && data.maxSessions <= 1024
     && validPlan(data.rebootPlan);
 }
 

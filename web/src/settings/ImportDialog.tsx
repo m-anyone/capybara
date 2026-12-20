@@ -16,7 +16,7 @@ interface Props {
   onChange: (session: null) => void;
 }
 
-function lifetime(seconds: number) {
+function idleTimeout(seconds: number) {
   if (seconds % 86400 === 0) return `${seconds / 86400} 天`;
   if (seconds % 3600 === 0) return `${seconds / 3600} 小时`;
   if (seconds % 60 === 0) return `${seconds / 60} 分钟`;
@@ -28,13 +28,13 @@ function Summary({ summary }: Pick<Selection, "summary">) {
   const days = plan.days.length === 7 ? "每天" : plan.days.map(day => weekdays[day - 1]).join(", ");
   return (
     <dl className="transfer-summary">
-      <dt>运行端口</dt><dd>{summary.port ?? "保留当前端口"}</dd>
+      <dt>运行端口</dt><dd>{summary.port}</dd>
       <dt>设备名</dt><dd>{summary.hostname}</dd>
       <dt>系统时区</dt><dd>{summary.timezone}</dd>
       <dt>自定义 host</dt><dd>{summary.hosts} 条</dd>
       <dt>设备备注</dt><dd>{summary.deviceNotes} 条</dd>
       <dt>重启计划</dt><dd>{plan.enabled ? "启用" : "关闭"} · {days} {plan.time}</dd>
-      <dt>会话设置</dt><dd>{lifetime(summary.sessionTTLSeconds)} · 最多 {summary.maxSessions} 个</dd>
+      <dt>会话闲置超时</dt><dd>{idleTimeout(summary.sessionTTLSeconds)}</dd>
     </dl>
   );
 }
@@ -74,15 +74,14 @@ export function ImportDialog({ selection: { file, summary: initial }, onClose, o
       if (typeof ok === "number") setPort(ok);
       setPhase("done");
     } catch (cause) {
-      const known = cause instanceof SessionError && cause.status !== 0;
-      if (!known && summary.port) {
+      if (!(cause instanceof SessionError) || cause.status === 0) {
         setPort(summary.port);
         setPhase("check");
         return;
       }
-      setError(known ? message(cause) : "连接已中断, 请检查路由器的配置和管理地址.");
-      if (known && cause.status === 412) return setPhase("stale");
-      setPhase(known && cause.status !== 500 ? "ready" : "check");
+      setError(message(cause));
+      if (cause.status === 412) return setPhase("stale");
+      setPhase(cause.status === 500 ? "check" : "ready");
     }
   }
 
@@ -100,7 +99,7 @@ export function ImportDialog({ selection: { file, summary: initial }, onClose, o
                 <p className="text-muted text-sm wrap-anywhere">{file.name}</p>
                 <Summary summary={summary} />
                 <p className="text-sm">将替换以上设置, 包括所有自定义 host 和离线设备的备注. 当前登录会话保留在本机.
-                  {summary.port && " 运行端口变更后请使用新端口访问."}</p>
+                  运行端口变更后请使用新端口访问.</p>
               </>
             )}
             {error && <p role="alert" className="text-sm text-danger">{error}</p>}
