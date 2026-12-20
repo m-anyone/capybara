@@ -49,6 +49,7 @@ type WiFiNetwork struct {
 	LAN            bool              `json:"lan"`
 	Admin          bool              `json:"admin"`
 	AdminInherited bool              `json:"adminInherited,omitempty"`
+	Limit          WiFiLimit         `json:"limit,omitzero"`
 	Gateway        string            `json:"gateway,omitempty"`
 	CanToggle      bool              `json:"canToggle"`
 	CanChangeBands bool              `json:"canChangeBands"`
@@ -57,15 +58,16 @@ type WiFiNetwork struct {
 }
 
 type WiFiInput struct {
-	Disabled   bool   `json:"disabled"`
-	Radio      string `json:"radio"`
-	Secondary  string `json:"secondary,omitempty"`
-	SSID       string `json:"ssid"`
-	Encryption string `json:"encryption"`
-	Password   string `json:"password"`
-	Internet   bool   `json:"internet"`
-	LAN        bool   `json:"lan"`
-	Admin      bool   `json:"admin"`
+	Disabled   bool      `json:"disabled"`
+	Radio      string    `json:"radio"`
+	Secondary  string    `json:"secondary,omitempty"`
+	SSID       string    `json:"ssid"`
+	Encryption string    `json:"encryption"`
+	Password   string    `json:"password"`
+	Internet   bool      `json:"internet"`
+	LAN        bool      `json:"lan"`
+	Admin      bool      `json:"admin"`
+	Limit      WiFiLimit `json:"limit,omitzero"`
 }
 
 // WiFiAccessSnapshot 是打开权限弹窗时看到的网段和权限. 空网关表示仍在共享网段.
@@ -107,7 +109,7 @@ func validWiFiRadios(primary, secondary string) bool {
 }
 
 func ValidWiFiInput(input WiFiInput) bool {
-	if !validWiFiRadios(input.Radio, input.Secondary) || !validSSID(input.SSID) {
+	if !validWiFiRadios(input.Radio, input.Secondary) || !validSSID(input.SSID) || !ValidWiFiLimit(input.Limit) {
 		return false
 	}
 	// 新增时显式选择开放模式. 编辑时空密码仍表示沿用原凭据.

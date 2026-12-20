@@ -41,12 +41,15 @@ func (u *wifiUpdate) UnmarshalJSON(data []byte) error {
 // 权限变更同时提交完整目标和原始快照, 由路由器核对编辑期间的变化.
 func (a *wifiUpdateAccess) UnmarshalJSON(data []byte) error {
 	var internet, lan, admin *bool
+	var limit *wifiLimit
 	if !decodeFields(json.NewDecoder(bytes.NewReader(data)), map[string]any{
 		"internet": &internet, "lan": &lan, "admin": &admin,
+		"limit":          &optionalField{&limit},
 		"expectedAccess": (*wifiAccessSnapshot)(&a.ExpectedAccess),
 	}) || internet == nil || lan == nil || admin == nil {
 		return openwrt.ErrInvalidWiFi
 	}
 	a.Internet, a.LAN, a.Admin = *internet, *lan, *admin
+	a.Limit = (*openwrt.WiFiLimit)(limit)
 	return nil
 }

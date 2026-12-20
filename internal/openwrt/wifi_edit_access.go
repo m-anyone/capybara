@@ -33,6 +33,9 @@ func (c *Client) editManagedWiFi(ctx context.Context, change wifiChange, check w
 	if change.Admin != nil {
 		next.Admin = *change.Admin
 	}
+	if change.Limit != nil {
+		next.Limit = *change.Limit
+	}
 	if c.managementPorts != "" {
 		next.Ports = c.managementPorts
 	}
@@ -62,6 +65,7 @@ func (c *Client) editManagedWiFi(ctx context.Context, change wifiChange, check w
 	if j.Edit.Before != j.Edit.After {
 		change.Current, change.Target, change.Expect, change.GroupTag = name, name, check.Before, check.GroupTag
 		change.Internet, change.LAN, change.Admin = safe.Internet, &safe.LAN, &safe.Admin
+		change.Limit = &safe.Limit
 		if err := c.commitWiFi(ctx, change, c, &j); err != nil {
 			// 明确的失败可在内存回滚后恢复原权限. 结果不明时由下次核对决定恢复方向.
 			state, readErr := c.readWiFiEdit(ctx, j)

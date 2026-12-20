@@ -20,7 +20,7 @@ func (a accessChanges) read(name string) (string, error) {
 func (a accessChanges) readAsset(name string, mode managedRead) (string, error) {
 	path := filepath.Join(a.root, name)
 	buf, err := readManagedFile(path, mode, 128<<10, func(data []byte) bool {
-		return ValidAccessAsset(name, data) || name == accessHookPath && legacyAccessHook(data)
+		return ValidAccessAsset(name, data) || name == accessHookPath && legacyAccessDeny(data) != ""
 	})
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", ErrManagementAccess

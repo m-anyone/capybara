@@ -49,6 +49,7 @@ cfg.foreach("wireless", null, function(s) {
     retained = true;
 });
 let expected = sections(name, req.zone), changed = [];
+if (!req.zone.limit && cfg.get_all("firewall", name + "_limit")) done("conflict");
 for (let pkg, specs in expected) {
     cfg.foreach(pkg, null, function(s) {
         if (specs[s[".name"]]) return;

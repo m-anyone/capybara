@@ -22,11 +22,12 @@ func (c *Client) prepareWiFiAccess(ctx context.Context, change *wifiChange, mana
 		*change.expectedAccess != (WiFiAccessSnapshot{Internet: check.Internet}) {
 		return wifiProvision{}, ErrWiFiConflict
 	}
-	internet, lan, admin := change.Internet, change.LAN, change.Admin
+	internet, lan, admin, limit := change.Internet, change.LAN, change.Admin, change.Limit
 	if change.Add != nil {
 		internet, lan, admin = change.Add.Internet, &change.Add.LAN, &change.Add.Admin
+		limit = &change.Add.Limit
 	}
-	setup, err := manager.prepareWiFiNetwork(ctx, check.Current, internet, lan, admin, change.expectedAccess)
+	setup, err := manager.prepareWiFiNetwork(ctx, check.Current, internet, lan, admin, limit, change.expectedAccess)
 	if err != nil {
 		return wifiProvision{}, err
 	}

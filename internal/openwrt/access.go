@@ -114,7 +114,7 @@ func accessEntryMatches(input, ports string) bool {
 	return false
 }
 
-const accessDeny = `drop comment "cb-deny-v2"`
+const accessDeny = `drop comment "cb-deny-v3"`
 
 // 入口必须位于 established 之前. 核对端口集合, 有线入口和当前脚本版本.
 func (c *Client) managementRules(ctx context.Context, deny string) (string, error) {

@@ -12,7 +12,7 @@ var wifiWrites = make(chan struct{}, 1)
 var wifiManagedName = regexp.MustCompile(`^cbw[0-9a-f]{8}$`)
 
 type wifiNetworkManager interface {
-	prepareWiFiNetwork(context.Context, string, bool, *bool, *bool, *WiFiAccessSnapshot) (wifiProvision, error)
+	prepareWiFiNetwork(context.Context, string, bool, *bool, *bool, *WiFiLimit, *WiFiAccessSnapshot) (wifiProvision, error)
 	removeWiFiNetwork(context.Context, string, wifiZone) error
 }
 
@@ -33,6 +33,7 @@ type wifiChange struct {
 	Internet bool            `json:"internet"`
 	LAN      *bool           `json:"lan,omitempty"`
 	Admin    *bool           `json:"admin,omitempty"`
+	Limit    *WiFiLimit      `json:"limit,omitempty"`
 	Target   string          `json:"target,omitempty"`
 	GroupTag string          `json:"groupTag,omitempty"`
 	Expect   string          `json:"expect,omitempty"`

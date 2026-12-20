@@ -3,7 +3,7 @@ for (let pkg in ["network", "firewall"])
     if (!cfg.load("/etc/config/" + pkg)) exit(1);
 let lan = cfg.get("network", "lan", "device");
 if (!lan || !match(lan, /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,14}$/)) exit(1);
-let wan = {}, wired = [], wifi = [], bridge = false, lanZone = false, mixed = false;
+let wan = {}, wired = [], wifi = [], limits = {}, bridge = false, lanZone = false, mixed = false;
 function list(value) {
     return type(value) === "array" ? value : split(value || "", /[ \t]+/);
 }
@@ -46,6 +46,8 @@ cfg.foreach("network", "interface", function(s) {
     let name = s[".name"], dev = "br-" + name;
     if (!match(name, /^cbw[0-9a-f]{8}$/) || wan[dev]) return;
     let p = wifiPolicy(name);
+    // 限速覆盖独立网桥上的全部终端, 与能否登录管理页分开处理.
+    if (p?.limit && dev !== lan && index(wired, dev) < 0) limits[name] = p.limit;
     let rule = cfg.get_all("firewall", name + "_admin");
     if (p?.admin && rule[".type"] === "rule" && rule.proto === "tcp" && rule.family === "ipv4" &&
         index(["0","off","false","no"], lc(rule.enabled || "1")) < 0)
@@ -72,6 +74,18 @@ if (previous == null) {
     if (tables == null || index(tables, "table inet capybara_wire\n") >= 0) exit(1);
 } else if (index(previous, "chain cb_access_v1 ") < 0) exit(1);
 let mac = bridge ? trim(fs.readfile("/sys/class/net/" + lan + "/address") || "") : null;
-let batch = accessRules(lan, wired, wifi, management, mac, inheritLAN);
-let apply = fs.popen(checkOnly ? "/usr/sbin/nft -c -f -" : "/usr/sbin/nft -f -", "w");
-if (!apply || apply.write(batch) !== length(batch) || apply.close() !== 0) exit(1);
+function applyRules(rates) {
+    let batch = accessRules(lan, wired, wifi, management, mac, inheritLAN, rates);
+    let apply = fs.popen(checkOnly ? "/usr/sbin/nft -c -f -" : "/usr/sbin/nft -f -", "w");
+    if (!apply) return false;
+    let written = apply.write(batch);
+    return apply.close() === 0 && written === length(batch);
+}
+if (!applyRules(limits)) {
+    // fw4 刚重载时仅有默认拒绝规则. 若内核暂时无法加载限速, 优先恢复管理入口并报告故障.
+    if (!checkOnly && length(limits)) {
+        let current = query("/usr/sbin/nft -n list chain inet fw4 capybara_access 2>/dev/null");
+        if (!current || index(current, 'drop comment "cb-deny-v3"') < 0) applyRules({});
+    }
+    exit(1);
+}

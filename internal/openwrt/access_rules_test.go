@@ -35,7 +35,7 @@ func accessRuleBatch(t *testing.T, args string, valid bool) string {
 	body := string(out)
 	if !strings.HasPrefix(body, "destroy table inet capybara_wire\ntable inet capybara_wire {\n chain cb_access_v1 { }\n") ||
 		strings.Count(body, "flush ") != 1 || !strings.Contains(body, "flush chain inet fw4 capybara_access\n") ||
-		!strings.HasSuffix(body, "add rule inet fw4 capybara_access drop comment \"cb-deny-v2\"\n") {
+		!strings.HasSuffix(body, "add rule inet fw4 capybara_access "+accessDeny+"\n") {
 		t.Fatalf("unexpected batch: %s", body)
 	}
 	return body
@@ -66,7 +66,7 @@ func TestAccessRulesInheritLAN(t *testing.T) {
 	// 首先匹配有线, 同桥无线返回 OpenWrt 原规则, 独立热点需要显式授权.
 	positions := []string{
 		`accept comment "cb-wired"`, `iifname "br-lan" return comment "cb-lan-inherit"`,
-		`iifname "br-cbw12345678" meta nfproto ipv4 accept`, `drop comment "cb-deny-v2"`,
+		`iifname "br-cbw12345678" meta nfproto ipv4 accept`, accessDeny,
 	}
 	if strings.Count(body, " return ") != 1 || strings.Contains(body, `iifname "br-lan" accept`) {
 		t.Fatal(body)
@@ -127,5 +127,30 @@ func TestAccessRulesValidation(t *testing.T) {
 		`"br-lan", ["lan1"], [], [80], "02:12:34:56:78:\";"`,
 	} {
 		accessRuleBatch(t, args, false)
+	}
+}
+
+func TestAccessRulesWiFiLimits(t *testing.T) {
+	const args = `"br-lan", [], [], [80], null, false, `
+	batch := accessRuleBatch(t, args+`{cbw12345678:{upload:1,download:10000000},cbw12345679:{upload:0,download:200}}`, true)
+	for _, want := range []string{
+		"chain wifi_upload {\n  type filter hook prerouting priority -310",
+		"chain wifi_download {\n  type filter hook postrouting priority 110",
+		`iifname "br-cbw12345678" limit rate over 125 bytes/second burst 65536 bytes counter drop comment "cb-limit-upload-cbw12345678-1"`,
+		`oifname "br-cbw12345678" limit rate over 1250000000 bytes/second burst 65536 bytes counter drop comment "cb-limit-download-cbw12345678-10000000"`,
+		`oifname "br-cbw12345679" limit rate over 25000 bytes/second`,
+	} {
+		if !strings.Contains(batch, want) {
+			t.Errorf("missing %q in %s", want, batch)
+		}
+	}
+	if strings.Count(batch, "limit rate over") != 3 || strings.Contains(batch, "capybara_limits") {
+		t.Fatal(batch)
+	}
+	for _, invalid := range []string{
+		`{lan:{upload:1,download:0}}`, `{cbw12345678:{upload:-1,download:1}}`,
+		`{cbw12345678:{upload:1,download:10000001}}`, `{cbw12345678:{upload:"2",download:1}}`,
+	} {
+		accessRuleBatch(t, args+invalid, false)
 	}
 }

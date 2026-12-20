@@ -108,8 +108,7 @@ func TestWiFiRetryFirewallBeforeRadio(t *testing.T) {
 			_, err := io.WriteString(cmd.Stdout, accessInput(c.managementPorts))
 			return err
 		case "/usr/sbin/nft -n list chain inet fw4 capybara_access":
-			rules := `accept comment "cb-wired"
-drop comment "cb-deny-v2"`
+			rules := `accept comment "cb-wired"` + "\n" + accessDeny
 			if stale {
 				rules += `accept comment "cb-wifi-br-cbw1234abcd"`
 			}

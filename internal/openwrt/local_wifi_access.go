@@ -16,11 +16,12 @@ type wifiProvision struct {
 }
 
 type wifiZone struct {
-	Gateway  string `json:"gateway"`
-	Ports    string `json:"ports,omitempty"`
-	Internet bool   `json:"internet"`
-	LAN      bool   `json:"lan"`
-	Admin    bool   `json:"admin"`
+	Gateway  string    `json:"gateway"`
+	Ports    string    `json:"ports,omitempty"`
+	Internet bool      `json:"internet"`
+	LAN      bool      `json:"lan"`
+	Admin    bool      `json:"admin"`
+	Limit    WiFiLimit `json:"limit,omitzero"`
 }
 
 type zoneChange struct {
@@ -60,7 +61,7 @@ func (c *Client) zoneScript(ctx context.Context, change zoneChange) (zoneResult,
 	}
 }
 
-func (c *Client) prepareWiFiNetwork(ctx context.Context, current string, internet bool, lan, admin *bool, expected *WiFiAccessSnapshot) (wifiProvision, error) {
+func (c *Client) prepareWiFiNetwork(ctx context.Context, current string, internet bool, lan, admin *bool, limit *WiFiLimit, expected *WiFiAccessSnapshot) (wifiProvision, error) {
 	name := current
 	if name == "" {
 		var id [4]byte
@@ -94,12 +95,16 @@ func (c *Client) prepareWiFiNetwork(ctx context.Context, current string, interne
 		}
 	} else {
 		next.Gateway, next.LAN, next.Admin = snapshot.Existing.Gateway, snapshot.Existing.LAN, snapshot.Existing.Admin
+		next.Limit = snapshot.Existing.Limit
 	}
 	if lan != nil {
 		next.LAN = *lan
 	}
 	if admin != nil {
 		next.Admin = *admin
+	}
+	if limit != nil {
+		next.Limit = *limit
 	}
 	change := zoneChange{Name: name, Before: snapshot.Existing, After: &next}
 	if snapshot.Existing != nil {
@@ -159,6 +164,9 @@ func (c *Client) commitZone(ctx context.Context, change zoneChange) error {
 		if err := c.checkManagement(ctx, change.Name, change.After != nil && change.After.Admin); err != nil {
 			return err
 		}
+	}
+	if err := c.checkWiFiLimit(ctx, change.Name, change.Before, change.After); err != nil {
+		return err
 	}
 	if change.After != nil {
 		return c.checkZone(ctx, change.Name, *change.After)

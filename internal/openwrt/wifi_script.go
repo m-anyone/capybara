@@ -98,6 +98,7 @@ for (let s in interfaces) {
     }
     if (owner) {
         entry.gateway = owner.gateway;
+        if (owner.limit) entry.limit = owner.limit;
         if (referenced(cfg, network(s), groups[id])) {
             entry.canToggle = false;
             entry.canChangeBands = false;
@@ -122,7 +123,11 @@ printf("%J", config);
 const wifiWritePrelude = wifiCursor + `
 let req = json(fs.stdin.read("all"));
 function done(state) { printf("%J", {state}); exit(0); }
-function pending() { return length(uci.cursor().changes("wireless")) > 0; }
+function pending() {
+    let staged = uci.cursor();
+    return length(staged.changes("wireless")) > 0 ||
+        ((req.add || req.toggle || req.delete) && length(staged.changes("firewall")) > 0);
+}
 function set(id, key, value) {
     if (!cfg.set("wireless", id, key, value)) exit(1);
 }
@@ -175,6 +180,8 @@ if (!req.expect && item.revision && apRevision(filter(networks, n => n.id === it
     done("conflict");
 let owner = ap ? policy(network(ap)) : null;
 let current = owner ? network(ap) : "", target = req.target;
+if (current && (req.toggle || req.delete) && cfg.get_all("firewall", current + "_limit") && !owner.limit)
+    done("conflict");
 if ((req.toggle || req.bands) && current && referenced(cfg, current, group)) done("conflict");
 // 网段配置分两步执行. 在写入无线前核实原配置、目标权限和网络归属.
 function verifyTarget() {
@@ -196,6 +203,9 @@ function verifyTarget() {
         (current && current !== target)) done("conflict");
     let p = policy(target), access = req.add || req;
     if (!p || referenced(cfg, target, group) ||
+        (cfg.get_all("firewall", target + "_limit") && !p.limit) ||
+        (p.limit?.upload || 0) !== (access.limit?.upload || 0) ||
+        (p.limit?.download || 0) !== (access.limit?.download || 0) ||
         p.internet !== access.internet || p.lan !== access.lan || p.admin !== access.admin) done("conflict");
 }
 if (req.delete) {

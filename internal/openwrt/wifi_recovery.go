@@ -107,15 +107,18 @@ func (c *Client) recoverWiFiNetworks(ctx context.Context, pending []wifiJournal)
 		diagnostics.Warn(ctx, "wifi.recover", "retry", diagnostics.Reason("command"))
 		return WiFiRetry
 	}
-	// 服务运行期间先核对实际防火墙, 再重载无线. 启动阶段由 EnsureManagementAccess 接管.
-	if c.accessReady {
-		for _, item := range ready {
-			j := item.journal
-			if c.checkManagement(ctx, j.Name, item.retained && j.Zone.Admin) != nil ||
-				item.retained && c.checkZone(ctx, j.Name, j.Zone) != nil {
-				diagnostics.Warn(ctx, "wifi.recover", "retry", diagnostics.Reason("management"))
-				return WiFiRetry
-			}
+	// 重载无线前核对限速和已安装的管理规则, 已删除的网段也要确认限速已清除.
+	for _, item := range ready {
+		j := item.journal
+		var after *wifiZone
+		if item.retained {
+			after = &j.Zone
+		}
+		if c.checkWiFiLimit(ctx, j.Name, &j.Zone, after) != nil ||
+			c.accessReady && (c.checkManagement(ctx, j.Name, item.retained && j.Zone.Admin) != nil ||
+				item.retained && c.checkZone(ctx, j.Name, j.Zone) != nil) {
+			diagnostics.Warn(ctx, "wifi.recover", "retry", diagnostics.Reason("management"))
+			return WiFiRetry
 		}
 	}
 	if c.reloadWiFi(ctx) != nil {

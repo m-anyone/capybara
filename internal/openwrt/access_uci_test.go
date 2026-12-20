@@ -71,7 +71,7 @@ config zone
 		t.Fatal("missing query boundary")
 	}
 	script = `let fs = require("fs"), cfg = require("uci").cursor();` + wifiPolicyCode + accessRuleCode + script + `
-    print(accessRules(lan,wired,wifi,management,null,inheritLAN));
+    print(accessRules(lan,wired,wifi,management,null,inheritLAN,limits));
 `
 	cursor := fmt.Sprintf("cursor(%q,%q,%q)", dir, dir+"/delta", dir+"/overlay")
 	isolate := strings.NewReplacer("cursor()", cursor, "/sys/class/net/", dir+"/net/", "/etc/config/", dir+"/", "/etc/", dir+"/")

@@ -16,6 +16,9 @@ import (
 //go:embed testdata/access-v1.sh
 var accessHookV1 string
 
+//go:embed testdata/access-v2.sh
+var accessHookV2 string
+
 type accessUpgradeFixture struct {
 	*Client
 	root, hook        string
@@ -24,12 +27,15 @@ type accessUpgradeFixture struct {
 	failure           string
 }
 
-func newAccessUpgrade(t *testing.T) *accessUpgradeFixture {
+func newAccessUpgrade(t *testing.T, hook string) *accessUpgradeFixture {
 	t.Helper()
 	f := &accessUpgradeFixture{Client: NewForListener(":8080"), root: t.TempDir(), rules: `drop comment "cb-deny"`}
+	if hook == accessHookV2 {
+		f.rules = `drop comment "cb-deny-v2"`
+	}
 	f.hook = filepath.Join(f.root, accessHookPath)
 	files := accessFiles(f.managementPorts)
-	files[accessHookPath] = accessHookV1
+	files[accessHookPath] = hook
 	for name, content := range files {
 		if err := installManagedFile(filepath.Join(f.root, name), content); err != nil {
 			t.Fatal(err)
@@ -95,8 +101,19 @@ func (f *accessUpgradeFixture) expectHook(t *testing.T, expected string) {
 	}
 }
 
+func testLegacyHooks(t *testing.T, check func(*testing.T, string)) {
+	t.Helper()
+	for version, hook := range map[string]string{"v1": accessHookV1, "v2": accessHookV2} {
+		t.Run(version, func(t *testing.T) { check(t, hook) })
+	}
+}
+
 func TestAccessHookUpgrade(t *testing.T) {
-	f := newAccessUpgrade(t)
+	testLegacyHooks(t, testAccessHookUpgrade)
+}
+
+func testAccessHookUpgrade(t *testing.T, hook string) {
+	f := newAccessUpgrade(t, hook)
 	// 在激活前反复中断, 旧版仍能读取原脚本和运行中的规则.
 	for _, fail := range []string{"registration", "preview", "", ""} {
 		f.failure = fail
@@ -104,7 +121,7 @@ func TestAccessHookUpgrade(t *testing.T) {
 		if (err == nil) != (fail == "") || f.reloads != 0 || f.rules == accessDeny {
 			t.Fatalf("failed trial %q: %v", fail, err)
 		}
-		f.expectHook(t, accessHookV1)
+		f.expectHook(t, hook)
 	}
 	if f.previews != 3 {
 		t.Fatal("missing preflight")
@@ -121,14 +138,18 @@ func TestAccessHookUpgrade(t *testing.T) {
 }
 
 func TestAccessHookUpgradeRollback(t *testing.T) {
+	testLegacyHooks(t, testAccessHookUpgradeRollback)
+}
+
+func testAccessHookUpgradeRollback(t *testing.T, hook string) {
 	for _, failure := range []string{"registration", "check", "reload", "stale"} {
 		t.Run(failure, func(t *testing.T) {
-			f := newAccessUpgrade(t)
+			f := newAccessUpgrade(t, hook)
 			f.failure = failure
 			if !errors.Is(f.ensureManagementAccess(t.Context(), f.root), ErrManagementAccess) || f.rules == accessDeny {
 				t.Fatal("expected rollback")
 			}
-			f.expectHook(t, accessHookV1)
+			f.expectHook(t, hook)
 			f.failure = ""
 			if err := f.ensureManagementAccess(t.Context(), f.root); err != nil || f.rules != accessDeny {
 				t.Fatal("failed retry", err)
@@ -138,7 +159,11 @@ func TestAccessHookUpgradeRollback(t *testing.T) {
 }
 
 func TestAccessHookUpgradeInterruption(t *testing.T) {
-	f := newAccessUpgrade(t)
+	testLegacyHooks(t, testAccessHookUpgradeInterruption)
+}
+
+func testAccessHookUpgradeInterruption(t *testing.T, hook string) {
+	f := newAccessUpgrade(t, hook)
 	change := accessChanges{root: f.root, files: accessFiles(f.managementPorts)}
 	if err := change.install(); err != nil {
 		t.Fatal(err)
@@ -148,7 +173,7 @@ func TestAccessHookUpgradeInterruption(t *testing.T) {
 	if err := f.ensureManagementAccess(t.Context(), f.root); err != nil || f.reloads != 1 || f.rules != accessDeny {
 		t.Fatal("stale active hook", err)
 	}
-	custom := accessHookV1 + "# local edit\n"
+	custom := hook + "# local edit\n"
 	if err := os.WriteFile(f.hook, []byte(custom), 0600); err != nil {
 		t.Fatal(err)
 	}

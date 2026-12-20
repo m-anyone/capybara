@@ -141,6 +141,7 @@ func (r *wifiRouter) AddWiFi(_ context.Context, in openwrt.WiFiInput) error {
 	r.config.Networks = []openwrt.WiFiNetwork{{
 		ID: "default_radio0", Radio: in.Radio, SSID: in.SSID, Encryption: in.Encryption, Disabled: in.Disabled,
 		Internet: in.Internet, LAN: in.LAN, Admin: in.Admin, CanToggle: true, Secondary: in.Secondary, CanChangeBands: true,
+		Limit: in.Limit,
 	}}
 	return nil
 }

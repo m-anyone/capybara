@@ -36,13 +36,13 @@ if (!lock || !lock.lock("x")) exit(1);
 ` + wifiPolicyCode + accessRuleCode + accessApplyCode
 
 var accessHook = `#!/bin/sh
-# capybara-access-v2
+# capybara-access-v3
 (
     /usr/bin/ucode - <<'CAPYBARA_ACCESS'
 let checkOnly = false;
 ` + accessProgram + `
 CAPYBARA_ACCESS
-) || logger -t capybara-access 'Failed to apply management access'
+) || logger -t capybara-access 'Failed to apply management access or WiFi limits'
 `
 
 // 试运行通过 nft -c 校验同一份脚本, 真正完成预检后才输出成功值.
@@ -59,11 +59,16 @@ func accessFiles(ports string) map[string]string {
 	}
 }
 
-// 旧版脚本曾与 input 入口共用 v1 标记. 迁移仅接受发布过的完整脚本字节.
-func legacyAccessHook(content []byte) bool {
-	const v1 = "a3b09d9a7a53b7224480732e8952c5671c6e0d19d601b194969f8497c624b80b"
+// 迁移仅接受发布过的完整脚本字节. 试运行按对应版本核对内核中的规则.
+func legacyAccessDeny(content []byte) string {
 	sum := sha256.Sum256(content)
-	return hex.EncodeToString(sum[:]) == v1
+	switch hex.EncodeToString(sum[:]) {
+	case "a3b09d9a7a53b7224480732e8952c5671c6e0d19d601b194969f8497c624b80b":
+		return `drop comment "cb-deny"`
+	case "7afd96a8221b9f6c585a47c1e011b66a89a35cc2c00de627536a83bd2f74c1eb":
+		return `drop comment "cb-deny-v2"`
+	}
+	return ""
 }
 
 // 安装和更新时核对内置访问规则及管理端口, 保护管理员自行修改的文件.

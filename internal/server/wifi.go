@@ -101,6 +101,7 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 		if !readObject(w, r, 2048, map[string]any{
 			"radio": &radios, "ssid": (*wifiText)(&input.SSID),
 			"encryption": &input.Encryption, "password": &optionalField{(*wifiText)(&input.Password)},
+			"limit":    &optionalField{(*wifiLimit)(&input.Limit)},
 			"enabled":  &optionalField{&enabled},
 			"internet": &internet, "lan": &optionalField{&input.LAN}, "admin": &optionalField{&input.Admin},
 		}) {

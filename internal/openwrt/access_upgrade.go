@@ -21,9 +21,14 @@ func (c *Client) checkManagementUpgrade(ctx context.Context, root string) error 
 		if err != nil {
 			return ErrManagementAccess
 		}
-		if name == accessHookPath && legacyAccessHook([]byte(current)) {
-			deny = `drop comment "cb-deny"`
-		} else if current != assets.files[name] {
+		if current == assets.files[name] {
+			continue
+		}
+		if name != accessHookPath {
+			return ErrManagementAccess
+		}
+		deny = legacyAccessDeny([]byte(current))
+		if deny == "" {
 			return ErrManagementAccess
 		}
 	}
