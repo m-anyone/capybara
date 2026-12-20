@@ -35,6 +35,8 @@ export interface WiFiNetwork extends WiFiRef {
   internet: boolean;
   lan?: boolean;
   admin?: boolean;
+  // 原有共享网络沿用 OpenWrt 的防火墙规则, 实际权限取决于这些规则.
+  adminInherited?: boolean;
   gateway?: string;
   canToggle: boolean;
   canChangeBands: boolean;
@@ -90,6 +92,7 @@ async function readWiFi(response: Response, action: "wifi" | "wifiRadio" = "wifi
       || (row.connected != null && (!Number.isSafeInteger(row.connected) || row.connected < 0))
       || (row.lan !== undefined && typeof row.lan !== "boolean")
       || (row.admin !== undefined && typeof row.admin !== "boolean")
+      || (row.adminInherited !== undefined && typeof row.adminInherited !== "boolean")
       || (row.gateway !== undefined && !validGateway(row.gateway))
       || typeof row.internet !== "boolean" || typeof row.canToggle !== "boolean") {
       throw responseError(response, action, 0);
@@ -102,6 +105,7 @@ async function readWiFi(response: Response, action: "wifi" | "wifiRadio" = "wifi
     if (row.runtime !== undefined) network.runtime = readRuntime(row.runtime, radio, row.secondary);
     if (row.lan !== undefined) network.lan = row.lan;
     if (row.admin !== undefined) network.admin = row.admin;
+    if (row.adminInherited !== undefined) network.adminInherited = row.adminInherited;
     if (row.gateway !== undefined) network.gateway = row.gateway;
     return network;
   });

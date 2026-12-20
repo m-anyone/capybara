@@ -27,6 +27,9 @@ function AccessSummary({ network }: { network: WiFiNetwork }) {
           {label}<span className="sr-only">{network[key] ? "已开启" : "已关闭"}</span>
         </Chip>
       ))}
+      {!network.gateway && network.adminInherited && (
+        <Chip size="sm" variant="soft">管理页沿用系统规则</Chip>
+      )}
     </div>
   );
 }

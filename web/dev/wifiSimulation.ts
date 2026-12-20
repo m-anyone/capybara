@@ -6,7 +6,7 @@ import {
 import { bandIDs } from "../src/wifi/bands.ts";
 import { editRadio, mt6000Radios, radioSnapshot, type FiveGHzState } from "./radioSimulation.ts";
 
-// 每个逻辑 WiFi 独占一个 /24 网段, 同名双频共用网关. 删除后可重新分配空闲网段.
+// 每个独立 WiFi 占用一个 /24 网段, 同名双频共用网关. 删除后可重新分配空闲网段.
 function nextGateway(config: WiFiConfig, action: "wifi" | "wifiEdit"): string {
   for (let subnet = 240; subnet <= 254; subnet++) {
     const prefix = `192.168.${subnet}.`;
@@ -33,6 +33,16 @@ function mt6000(): WiFiConfig {
   };
 }
 
+// 本地调试同时展示独立网段和安装前已桥接 LAN 的热点.
+export function mt6000WithSharedWiFi(): WiFiConfig {
+  const config = mt6000();
+  config.networks.push({
+    ...defaults, id: "default_radio1", ssid: "书房", radio: "radio1",
+    encryption: "psk2", internet: true, adminInherited: true, connected: 1,
+  });
+  return config;
+}
+
 // 每个页面独享模拟配置, 测试可传入旧版网络以验证迁移.
 export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & { set5GHzState(state: FiveGHzState): void } {
   const config: WiFiConfig = typeof hardware === "object" ? structuredClone(hardware)
@@ -52,7 +62,7 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
     return item;
   }
   function checkAccess(ref: WiFiNetwork, item: WiFiNetwork) {
-    if (!item.canToggle || ref.gateway !== item.gateway || ref.internet !== item.internet ||
+    if (!item.canToggle || (ref.gateway ?? "") !== (item.gateway ?? "") || ref.internet !== item.internet ||
       !!ref.lan !== !!item.lan || !!ref.admin !== !!item.admin) throw new SessionError(409, "wifiEdit");
   }
   // 先校验所有目标频段, 再一次性启用无线设备, 保护同一设备上的其他热点.
@@ -73,6 +83,7 @@ export function simulateWiFi(hardware: boolean | WiFiConfig = true): WiFiAPI & {
     const next = { ...item };
     if (fields.access) {
       next.gateway ??= nextGateway(config, "wifiEdit");
+      delete next.adminInherited;
       Object.assign(next, fields.access);
     }
     if (fields.radios) {

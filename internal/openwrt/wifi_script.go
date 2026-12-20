@@ -107,7 +107,11 @@ for (let s in interfaces) {
 `
 
 const wifiReadCode = wifiCursor + wifiRevisionCode + wifiClientsCode + wifiRadioDetailsCode + `
-for (let entry in networks) entry.revision = apRevision(entry);
+for (let entry in networks) {
+    entry.revision = apRevision(entry);
+    // 仅给读取接口标出共享 LAN, 独立网段的 admin 仍由受管规则定义.
+    if (network(groups[entry.id][0]) === "lan") entry.adminInherited = true;
+}
 let wireless = wirelessData();
 let config = {radios, networks, details:radioDetails(null, wireless)};
 addRuntime(config, wireless);

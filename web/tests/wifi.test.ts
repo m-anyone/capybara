@@ -57,6 +57,19 @@ test("兼容旧版频段字段, 连接数区分未知, 零和实际台数", asyn
   }
 });
 
+test("共享热点保留管理页权限来源, 修改名称仅提交名称和热点标识", async t => {
+  const shared = { ...network, adminInherited: true };
+  const sent: unknown[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    if (init.body) sent.push(JSON.parse(String(init.body)));
+    return Response.json({ ...config, networks: [shared] });
+  });
+  const current = (await loadWiFi())!.networks[0];
+  assert.deepEqual(current, shared);
+  await updateWiFi(current, { newSSID: "家里" });
+  assert.deepEqual(sent, [{ ...singleTarget, update: { newSSID: "家里" } }]);
+});
+
 test("新增保留 SSID 和密码首尾空格, 默认关闭有线 LAN 互访和管理页, 删除只提交必要字段", async t => {
   const signal = new AbortController().signal;
   const timeout = t.mock.method(AbortSignal, "timeout", () => signal);
@@ -376,7 +389,8 @@ test("加载和写入响应都校验无线设备及网络结构", async t => {
     ...[{ id: "bad.id" }, { revision: undefined }, { revision: "stale" }, { radio: "" }, { ssid: "" }, { encryption: null }, { disabled: null },
       { canToggle: undefined }, { internet: "false" }, { canChangeBands: 0 }, { secondary: "radio0" },
       { secondary: "radio.1" }, { connected: -1 }, { connected: "2" }, { connected: 1.5 }, { connected: 2 ** 53 },
-      { lan: "false" }, { admin: "true" }, { gateway: null }, { gateway: "192.168.256.1" }, { gateway: "10.0.0.1/24" },
+      { lan: "false" }, { admin: "true" }, { adminInherited: "true" },
+      { gateway: null }, { gateway: "192.168.256.1" }, { gateway: "10.0.0.1/24" },
       { gateway: "192.168.1" }, { gateway: "192.168.01.1" }, { gateway: "::1" },
     ].map(patch => ({ ...config, networks: [{ ...network, ...patch }] })),
   ]) {

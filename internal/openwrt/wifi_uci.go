@@ -4,6 +4,7 @@ import (
 	"context"
 	"os/exec"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -64,6 +65,20 @@ func (c *Client) WiFi(ctx context.Context) (WiFiConfig, error) {
 	}
 	if cfg.Radios == nil || cfg.Networks == nil {
 		return WiFiConfig{}, errResponse
+	}
+	// 以正在运行的 fw4 为准. 同一轮只查询一次, 规则暂不可读时仍可管理 WiFi.
+	checked, inherited := false, false
+	for i := range cfg.Networks {
+		n := &cfg.Networks[i]
+		if !n.AdminInherited {
+			continue
+		}
+		if !checked {
+			rules, err := c.localCommand(ctx, "/usr/sbin/nft", "-n", "list", "chain", "inet", "fw4", "capybara_access")
+			inherited = err == nil && strings.Contains(rules, `return comment "cb-lan-inherit"`)
+			checked = true
+		}
+		n.AdminInherited = n.Gateway == "" && inherited
 	}
 	// 所有热点共用一次控制口查询的时间预算, 避免接口重载时逐个累加超时.
 	probe, cancel := context.WithTimeout(ctx, 250*time.Millisecond)

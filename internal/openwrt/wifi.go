@@ -48,6 +48,7 @@ type WiFiNetwork struct {
 	Internet       bool              `json:"internet"`
 	LAN            bool              `json:"lan"`
 	Admin          bool              `json:"admin"`
+	AdminInherited bool              `json:"adminInherited,omitempty"`
 	Gateway        string            `json:"gateway,omitempty"`
 	CanToggle      bool              `json:"canToggle"`
 	CanChangeBands bool              `json:"canChangeBands"`

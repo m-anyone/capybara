@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { after, before, test, type TestContext } from "node:test";
 import { chromium, type Browser } from "playwright";
-import { simulateWiFi } from "../../dev/wifiSimulation.ts";
+import { mt6000WithSharedWiFi, simulateWiFi } from "../../dev/wifiSimulation.ts";
 import { SessionError } from "../../src/api/session.ts";
 import { validRadios } from "../../src/api/wifiValidation.ts";
 import { openRouter } from "./router.ts";
@@ -104,6 +104,34 @@ test("WiFi 仅显示信息和编辑入口, 编辑多项设置只需一次保存"
   assert.equal(await rows.first().locator(".wifi-band").count(), 1);
   await rows.first().getByText("已停用").first().waitFor();
 });
+
+for (const width of [320, 1280]) {
+  test(`${width}px 共享热点显示原管理规则, 启用独立网段后由用户选择管理权限`, async t => {
+    const api = simulateWiFi(mt6000WithSharedWiFi());
+    const { rows, dialog, button, writes } = await wifi(t, width, api);
+    const shared = rows.filter({ hasText: "书房" });
+    await shared.getByText("管理页沿用系统规则").waitFor();
+    assert.doesNotMatch(await shared.textContent() ?? "", /管理页已(开启|关闭)/);
+    assert.ok(await shared.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await button("书房 编辑 WiFi").tap();
+    await dialog.getByText(/管理页访问沿用 OpenWrt 防火墙规则/).waitFor();
+    assert.ok(await button("保存").isDisabled());
+    await dialog.getByText("启用独立网段", { exact: true }).tap();
+    await dialog.getByText(/设备需重新获取 IP 地址/).waitFor();
+    await dialog.getByText(/如需继续通过此 WiFi/).waitFor();
+    await dialog.getByText("管理页访问将受影响").waitFor();
+    const admin = dialog.getByRole("switch", { name: "允许访问管理页" });
+    assert.equal(await admin.isChecked(), false);
+    const enable = width === 1280;
+    if (enable) await dialog.getByText("允许访问管理页", { exact: true }).tap();
+    assert.deepEqual(writes, []);
+    await button("保存").tap();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal((await api.loadWiFi())!.networks.at(-1)?.adminInherited, undefined);
+    assert.match(await shared.textContent() ?? "", enable ? /管理页已开启/ : /管理页已关闭/);
+    assert.equal(writes.length, 1);
+  });
+}
 
 test("桌面编辑支持选择加密方式, 取消删除保留草稿, 确认删除使用原名称和频段", async t => {
   const { rows, page, dialog, name, button, writes } = await wifi(t, 1280);
@@ -292,6 +320,7 @@ test("添加 WiFi 时普通冲突可以继续编辑, 遇到恢复需要重新打
   const save = button("保存并应用");
   for (const [status, message] of recoverySteps) {
     await button("添加 WiFi").tap();
+    assert.equal(await dialog.getByRole("switch", { name: "允许访问管理页" }).isChecked(), false);
     await name.fill("访客");
     await dialog.getByPlaceholder("8 到 63 个 ASCII 字符").fill("example-123");
     if (status === 424) {
