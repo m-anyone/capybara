@@ -48,8 +48,8 @@ export interface WiFiInput {
   radio: string;
   secondary?: string;
   ssid: string;
-  encryption: "psk2" | "sae-mixed" | "sae";
-  password: string;
+  encryption: "psk2" | "sae-mixed" | "sae" | "none";
+  password?: string;
   enabled?: boolean;
   internet: boolean;
   lan?: boolean;
@@ -61,7 +61,7 @@ export type WiFiAccess = { internet: boolean; lan: boolean; admin: boolean };
 export interface WiFiUpdate {
   newSSID?: string;
   password?: string;
-  encryption?: WiFiInput["encryption"];
+  encryption?: Exclude<WiFiInput["encryption"], "none">;
   enabled?: boolean;
   radios?: string[];
   access?: WiFiAccess;
@@ -121,7 +121,8 @@ export async function addWiFi(input: WiFiInput): Promise<WiFiConfig | null> {
   const { radio, secondary, ssid, encryption, password, enabled, internet, lan = false, admin = false } = input;
   // 单频沿用字符串字段, 双频按选择顺序发送两个无线设备 ID.
   const body = {
-    radio: secondary === undefined ? radio : [radio, secondary], ssid, encryption, password, enabled, internet, lan, admin,
+    radio: secondary === undefined ? radio : [radio, secondary], ssid, encryption,
+    password: encryption === "none" ? undefined : password, enabled, internet, lan, admin,
   };
   return readChange(await request(endpoint, "POST", body, AbortSignal.timeout(60_000)), "wifi");
 }

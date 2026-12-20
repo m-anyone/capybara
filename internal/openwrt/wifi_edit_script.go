@@ -7,6 +7,11 @@ const wifiEditCode = `
         let encryption = req.edit?.encryption || req.add?.encryption;
         if (!password && !encryption) return {};
         let old = ap?.encryption || "none", six = devices[item.radio].band === "6g";
+        // 新建开放热点时只写入认证方式. 6 GHz 仍要求 WPA3.
+        if (encryption === "none") {
+            if (!req.add || six || password) done("invalid");
+            return {encryption};
+        }
         if (old !== "none" && index(["psk","psk2","psk-mixed","sae","sae-mixed"], split(old, "+")[0]) < 0)
             done("invalid");
         if (old === "none") {

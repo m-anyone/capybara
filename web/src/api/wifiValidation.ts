@@ -149,10 +149,14 @@ export function wiFiError(input: WiFiInput, config?: WiFiConfig): string {
   const error = ssidError(input.ssid) || (config && wiFiBandError(radios, config, input.ssid));
   if (error) return error;
   const radio = config?.radios.find(row => row.id === input.radio);
-  if (!["psk2", "sae-mixed", "sae"].includes(input.encryption)) return "请选择加密方式";
   if (radio?.band === "6g" && input.encryption !== "sae") return "6 GHz 频段仅支持 WPA3";
-  const passwordIssue = passwordError(input.password);
-  if (passwordIssue) return passwordIssue;
+  if (input.encryption === "none") {
+    if (input.password !== undefined && input.password !== "") return "请清空开放 WiFi 的密码";
+  } else {
+    if (!["psk2", "sae-mixed", "sae"].includes(input.encryption)) return "请选择加密方式";
+    const passwordIssue = passwordError(input.password ?? "");
+    if (passwordIssue) return passwordIssue;
+  }
   if (input.enabled !== undefined && typeof input.enabled !== "boolean") return "请选择是否启用 WiFi";
   if (typeof input.internet !== "boolean") return "请选择是否允许访问公网";
   if (input.lan !== undefined && typeof input.lan !== "boolean") return "请选择是否允许与有线 LAN 互访";

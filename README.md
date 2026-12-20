@@ -104,7 +104,9 @@
 
 列表按网络展示名称, 网段, 连接设备数, 加密方式和访问权限. 独立网段的公网, 有线 LAN 和管理页权限用绿色对勾表示开启, 灰色叉表示关闭. 共享 LAN 的热点显示 "管理页沿用系统规则" 时, 访问权限由 OpenWrt 的 LAN 防火墙决定. 名称旁的标签表示保存的启用设置, 各频段旁的标签表示实际运行状态. 列表每 10 秒刷新, 打开弹窗期间暂停刷新.
 
-点击 "添加 WiFi" 可以选择一个频段或同时选择两个, 填写 1 到 32 个 UTF-8 字节的名称和 8 到 63 个可打印 ASCII 字符的密码. 新增 WiFi 默认启用. 关闭 "启用 WiFi" 可先保存设置. 双频合一共用名称, 密码和网段, 终端自行选择连接频段.
+点击 "添加 WiFi", 填写 1 到 32 个 UTF-8 字节的名称, 选择单频或双频合一. 新增 WiFi 默认启用, 关闭 "启用 WiFi" 可先保存设置. 双频合一共用名称, 加密方式和网段, 终端自行选择连接频段.
+
+2.4 GHz 和 5 GHz 默认使用 WPA2+3. 加密网络需要 8 到 63 个可打印 ASCII 字符的密码. 在 "加密方式" 中选择 "开放 (无密码)" 会清空并隐藏密码框, 启用后附近的设备可以直接连接. 6 GHz 使用 WPA3.
 
 点击 "编辑" 可以调整名称, 密码, 频段, 加密方式, 启用状态和访问权限. 新密码留空时沿用原密码. 开放网络设置密码时默认使用 WPA2, 6 GHz 使用 WPA3. 自定义认证由 LuCI 管理. 点击 "保存" 一次提交本次修改, 双频 WiFi 的设置同时应用于两个频段. 修改名称或密码后, 请使用新信息重新连接.
 
@@ -338,6 +340,7 @@ capybara config -session-ttl 72h
 - `POST /api/session/traffic-setup` 提交操作前看到的状态 `expected`, 取值为 `missing`, `stopped`, `monthly` 或 `mismatch`. GET 查询进度, 收到 `changed` 后刷新服务状态并等待用户重新确认.
 - `/api/session/device-limits` 通过 GET 查询限速列表及生效状态. PUT 提交 `mac`, `upload`, `download` 和 `expected` 对象. `expected` 包含读取时该设备的 `upload` 和 `download`, 原来无限速时两项均填 0. 速率使用整数 Kbps. HTTP 412 表示原值已变化, 请重新读取并确认. HTTP 409 表示限速生效状态待确认, 由系统自动重试.
 - `/api/session/wifi` 通过 GET 读取, POST 新增, PATCH 编辑, PUT 更新访问权限, DELETE 删除.
+  - 新增开放热点时指定 `"encryption":"none"`, `password` 可省略或传空字符串. WPA2, WPA2+3 和 WPA3 都需要密码.
   - PATCH, PUT 和 DELETE 均需在顶层提交原始 `id`, `radio`, `ssid`, `revision` 和 `expectedRadios`. 数组 `expectedRadios` 包含打开弹窗时的全部网卡 ID, 可以按任意顺序提供. 缺失或格式无效时返回 400, 与当前分组或热点版本冲突时返回 409.
   - 综合编辑用 `update` 携带变更字段, 其中 `access` 包含原权限快照. 例如从单频扩为双频时, `expectedRadios` 为 `["radio0"]`, `update.radios` 为 `["radio0","radio1"]`. 无线密码通过标准输入传给配置脚本.
 - `PUT /api/session/wifi-radio` 修改共享无线网卡. 热点和网卡写入返回 HTTP 424 时, 服务将自动重试待恢复的编辑. HTTP 409 带有 `X-Capybara-WiFi-Recovered: 1` 表示上次编辑已恢复, 本次操作需重新读取配置并确认后提交.

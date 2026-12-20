@@ -33,6 +33,11 @@ async function wifi(t: TestContext, width = 375, api = simulateWiFi()) {
       if (!radio || radio.settings?.revision !== body.revision) return route.fulfill({ status: 409 });
       return route.fulfill({ json: await api.setWiFiRadio(radio, body) });
     }
+    if (req.method() === "POST") {
+      const [radio, secondary] = Array.isArray(body.radio) ? body.radio : [body.radio];
+      const json = await api.addWiFi({ ...body, radio, secondary });
+      return route.fulfill({ json });
+    }
     // 以请求中的原始频段还原弹窗快照, 让模拟器与最新分组核对. 目标频段单独交给编辑操作.
     const { id, revision, radio, ssid, expectedRadios } = body;
     if (!validRadios(expectedRadios) || !expectedRadios.includes(radio)) return route.fulfill({ status: 400 });
@@ -106,6 +111,39 @@ test("WiFi 仅显示信息和编辑入口, 编辑多项设置只需一次保存"
 });
 
 for (const width of [320, 1280]) {
+  test(`${width}px 添加开放 WiFi 清空密码, 切回加密时需重新填写`, async t => {
+    const { page, rows, dialog, name, button, writes } = await wifi(t, width);
+    const password = dialog.getByPlaceholder("8 到 63 个 ASCII 字符");
+    const trigger = dialog.locator(".select__trigger");
+    const save = button("保存并应用");
+    async function selectMode(mode: string) {
+      await trigger.tap();
+      await page.getByRole("option", { name: mode, exact: true }).tap();
+    }
+    await button("添加 WiFi").tap();
+    await name.fill("访客");
+    await trigger.getByText("WPA2+3", { exact: true }).waitFor();
+    assert.ok(await save.isDisabled());
+    await password.fill("example-123");
+    await selectMode("开放 (无密码)");
+    await password.waitFor({ state: "hidden" });
+    await selectMode("WPA2");
+    assert.equal(await password.inputValue(), "");
+    assert.ok(await save.isDisabled());
+    await selectMode("开放 (无密码)");
+    await dialog.getByText("开放网络允许附近的设备直接连接.").waitFor();
+    if (width === 320) await dialog.getByText("5 GHz", { exact: true }).tap();
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await save.tap();
+    const guest = rows.filter({ hasText: "访客" });
+    await guest.getByText("开放", { exact: true }).waitFor();
+    assert.equal(await guest.locator(".wifi-band").count(), width === 320 ? 1 : 2);
+    assert.deepEqual(writes, [{ method: "POST", body: {
+      radio: width === 320 ? "radio0" : ["radio0", "radio1"], ssid: "访客", encryption: "none",
+      enabled: true, internet: true, lan: false, admin: false,
+    } }]);
+  });
+
   test(`${width}px 共享热点显示原管理规则, 启用独立网段后由用户选择管理权限`, async t => {
     const api = simulateWiFi(mt6000WithSharedWiFi());
     const { rows, dialog, button, writes } = await wifi(t, width, api);

@@ -29,7 +29,7 @@ export function WiFiDialog({ api, action, config, onClose, onSave }: Props) {
   const update = typeof changes === "string" ? {} : changes;
   const invalid = !network ? wiFiError(draft, config) : typeof changes === "string" ? changes : "";
   const unchanged = !!network && !Object.keys(update).length;
-  const showError = !!network || !!draft.password || !bandIDs(draft).length;
+  const showError = !!network || !!draft.password || draft.encryption === "none" || !bandIDs(draft).length;
   const risk = network ? connectionRisk(network, deleting ? "delete" : update) : null;
 
   function change(patch: Partial<WiFiDraft>) {

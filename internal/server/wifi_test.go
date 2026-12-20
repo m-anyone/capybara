@@ -133,7 +133,9 @@ type wifiRouter struct {
 func (r *wifiRouter) WiFi(context.Context) (openwrt.WiFiConfig, error) { return r.config, nil }
 
 func (r *wifiRouter) AddWiFi(_ context.Context, in openwrt.WiFiInput) error {
-	if in.Radio != "radio0" || in.SSID != " 书房 🙂 " || in.Encryption != "sae-mixed" || in.Password != " example-123 " {
+	open := in.Encryption == "none" && in.Password == ""
+	secured := in.Encryption == "sae-mixed" && in.Password == " example-123 "
+	if in.Radio != "radio0" || in.SSID != " 书房 🙂 " || !(open || secured) {
 		return openwrt.ErrInvalidWiFi
 	}
 	r.config.Networks = []openwrt.WiFiNetwork{{
@@ -141,6 +143,21 @@ func (r *wifiRouter) AddWiFi(_ context.Context, in openwrt.WiFiInput) error {
 		Internet: in.Internet, LAN: in.LAN, Admin: in.Admin, CanToggle: true, Secondary: in.Secondary, CanChangeBands: true,
 	}}
 	return nil
+}
+
+func TestWiFiAddOpen(t *testing.T) {
+	r := &wifiRouter{fakeRouter: &fakeRouter{}}
+	h := New(r, fstest.MapFS{}, openDatabase(t, filepath.Join(t.TempDir(), "data", "capybara.db")))
+	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+	for _, password := range []string{"", `,"password":""`} {
+		body := `{"radio":"radio0","ssid":" 书房 🙂 ","encryption":"none","internet":true` + password + `}`
+		w := wifiRequest(h, c, "POST", body, nil)
+		var cfg openwrt.WiFiConfig
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &cfg) != nil || len(cfg.Networks) != 1 ||
+			cfg.Networks[0].Encryption != "none" || strings.Contains(w.Body.String(), "password") {
+			t.Fatalf("unexpected open WiFi: HTTP %d, %+v", w.Code, cfg.Networks)
+		}
+	}
 }
 
 // 共享同一个模拟热点, 所有写入都按请求中原始网卡和名称核对目标.
@@ -385,10 +402,11 @@ func TestWiFiValidation(t *testing.T) {
 	check("PUT", wifiBands)
 	check("DELETE", wifiToggle)
 	check("PUT", wifiRemove)
-	for _, password := range []string{"1234567", strings.Repeat("a", 64), "1234567密", `\udc00abcdefg`, `abcde\nfg`, "\xffabcdefg"} {
+	for _, password := range []string{"", "1234567", strings.Repeat("a", 64), "1234567密", `\udc00abcdefg`, `abcde\nfg`, "\xffabcdefg"} {
 		check("POST", strings.Replace(wifiAdd, " example-123 ", password, 1))
 	}
 	check("POST", strings.Replace(wifiAdd, "sae-mixed", "none", 1))
+	check("POST", `{"radio":"radio0","ssid":"Guest","encryption":"none","password":null,"internet":true}`)
 	check("POST", strings.Replace(wifiAdd, `,"password":" example-123 "`, "", 1))
 	check("DELETE", strings.Replace(wifiRemove, `"id":"default_radio0",`, "", 1))
 	check("DELETE", strings.Replace(wifiRemove, "default_radio0", "@wifi-iface[0]", 1))

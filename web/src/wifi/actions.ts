@@ -25,6 +25,7 @@ export function editDraft(network: WiFiNetwork, config: WiFiConfig): WiFiDraft {
 
 export function editChanges(network: WiFiNetwork, draft: WiFiDraft, config: WiFiConfig) {
   // 空密码保留开放网络或原认证. 自定义认证沿用原配置.
+  if (draft.encryption === "none") return "请选择加密方式";
   const chooseMode = personalMode(network) || (network.encryption === "none" && draft.password);
   return prepareWiFiUpdate(network, {
     newSSID: draft.ssid, password: draft.password, enabled: draft.enabled,

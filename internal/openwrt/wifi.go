@@ -107,8 +107,14 @@ func validWiFiRadios(primary, secondary string) bool {
 }
 
 func ValidWiFiInput(input WiFiInput) bool {
-	return validWiFiRadios(input.Radio, input.Secondary) && validSSID(input.SSID) &&
-		validWiFiPassword(input.Password) && validWiFiEncryption(input.Encryption)
+	if !validWiFiRadios(input.Radio, input.Secondary) || !validSSID(input.SSID) {
+		return false
+	}
+	// 新增时显式选择开放模式. 编辑时空密码仍表示沿用原凭据.
+	if input.Encryption == "none" {
+		return input.Password == ""
+	}
+	return validWiFiEncryption(input.Encryption) && validWiFiPassword(input.Password)
 }
 
 func validWiFiEncryption(mode string) bool {

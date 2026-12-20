@@ -100,7 +100,7 @@ func (a *api) writeWiFi(w http.ResponseWriter, r *http.Request) bool {
 		enabled := true // 旧版请求省略此字段时沿用新增即启用的行为.
 		if !readObject(w, r, 2048, map[string]any{
 			"radio": &radios, "ssid": (*wifiText)(&input.SSID),
-			"encryption": &input.Encryption, "password": (*wifiText)(&input.Password),
+			"encryption": &input.Encryption, "password": &optionalField{(*wifiText)(&input.Password)},
 			"enabled":  &optionalField{&enabled},
 			"internet": &internet, "lan": &optionalField{&input.LAN}, "admin": &optionalField{&input.Admin},
 		}) {

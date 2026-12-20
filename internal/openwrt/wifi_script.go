@@ -42,12 +42,13 @@ function dual(a, b) {
     let first = devices[a]?.band, second = devices[b]?.band;
     return (first === "2g" && second === "5g") || (first === "5g" && second === "2g");
 }
-// 只复制可直接复用密钥的普通 AP. 自定义隔离、认证、VLAN 等设置交给原配置管理.
+// 开放热点按卡皮巴拉写入的分组标记识别, 保留已有同名开放热点各自的管理范围.
 function simple(s) {
     let radio = devices[s.device];
-    if (!radio || !managed(s) ||
-        index(["2g", "5g"], radio.band) < 0 ||
-        index(["psk2", "sae-mixed", "sae"], s.encryption) < 0 ||
+    if (!radio || !managed(s) || index(["2g", "5g"], radio.band) < 0) return false;
+    if (s.encryption === "none") {
+        if (!s.capybara_group || s.key != null || s.ieee80211w != null) return false;
+    } else if (index(["psk2", "sae-mixed", "sae"], s.encryption) < 0 ||
         type(s.key) != "string" || !match(s.key, /^[ -~]{8,63}$/)) return false;
     let allowed = ["device","mode","network","ssid","encryption","key","ieee80211w","disabled","capybara_group"];
     for (let key, value in s)

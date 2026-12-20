@@ -22,9 +22,9 @@ const config: WiFiConfig = {
   ],
   networks: [network],
 };
-const input: WiFiInput = {
+const input = {
   radio: "radio0", ssid: " 客厅 📶 ", encryption: "sae-mixed", password: " abc~123 ", internet: false,
-};
+} satisfies WiFiInput;
 
 test("同源读取支持取消, 仅返回公开字段, 无无线设备时保留空列表", async t => {
   const { signal } = new AbortController();
@@ -96,6 +96,28 @@ test("新增保留 SSID 和密码首尾空格, 默认关闭有线 LAN 互访和�
     ["DELETE", singleTarget], ["DELETE", dualTarget],
   ]);
   assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), Array(4).fill(60_000));
+});
+
+test("新增开放 WiFi 需要显式选择, 提交时省略密码, 6 GHz 仍要求 WPA3", async t => {
+  const sent: unknown[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    sent.push(JSON.parse(String(init.body)));
+    return Response.json(config);
+  });
+  const open: WiFiInput = { radio: "radio0", ssid: "访客", encryption: "none", internet: true };
+  assert.equal(wiFiError(open, config), "");
+  assert.equal(wiFiError({ ...open, secondary: "radio1", password: "" }, config), "");
+  assert.match(wiFiError({ ...open, radio: "radio2" }, config), /WPA3/);
+  assert.match(wiFiError({ ...open, ssid: ref.ssid }, config), /同名/);
+  for (const password of [" ", "example-123", null]) {
+    await assert.rejects(addWiFi({ ...open, password } as WiFiInput), { status: 400 });
+  }
+  for (const encryption of ["psk2", "sae-mixed", "sae"] as const) {
+    await assert.rejects(addWiFi({ ...open, encryption }), { status: 400 });
+    await assert.rejects(addWiFi({ ...open, encryption, password: "" }), { status: 400 });
+  }
+  await addWiFi({ ...open, password: "" });
+  assert.deepEqual(sent, [{ ...open, lan: false, admin: false }]);
 });
 
 test("新增时可指定启用状态, 同源 PATCH 携带原始频段和目标状态", async t => {

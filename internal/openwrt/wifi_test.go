@@ -30,6 +30,8 @@ func TestWiFiValidation(t *testing.T) {
 		func(v *WiFiInput) { v.SSID = strings.Repeat("路", 11) },
 		func(v *WiFiInput) { v.SSID = "name\n" },
 		func(v *WiFiInput) { v.SSID = "name\xff" },
+		func(v *WiFiInput) { v.Password = "" },
+		func(v *WiFiInput) { v.Encryption, v.Password = "", "" },
 		func(v *WiFiInput) { v.Password = "1234567" },
 		func(v *WiFiInput) { v.Password = strings.Repeat("0", 64) },
 		func(v *WiFiInput) { v.Password = "1234567\x7f" },
@@ -42,6 +44,9 @@ func TestWiFiValidation(t *testing.T) {
 		if ValidWiFiInput(input) || c.AddWiFi(t.Context(), input) != ErrInvalidWiFi {
 			t.Fatal("accepted invalid WiFi input")
 		}
+	}
+	if !ValidWiFiInput(WiFiInput{Radio: "radio0", SSID: "Guest", Encryption: "none"}) {
+		t.Fatal("rejected open WiFi")
 	}
 	for _, kind := range []string{"psk2", "sae-mixed", "sae"} {
 		input := exampleWiFi()

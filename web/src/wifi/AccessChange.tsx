@@ -27,7 +27,7 @@ export function AccessChange({ draft, network, busy, change }: Props) {
   return (
     <div className="wifi-switches">
       {toggle("enabled", "启用 WiFi")}
-      {network?.encryption === "none" && !draft.password && draft.enabled && (
+      {(network?.encryption ?? draft.encryption) === "none" && !draft.password && draft.enabled && (
         <p className="text-sm text-danger">开放网络允许附近的设备直接连接.</p>
       )}
       {shared && toggle("isolate", "启用独立网段")}
