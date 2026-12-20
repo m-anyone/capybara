@@ -22,6 +22,7 @@ var operations = map[string]string{
 	"GET /config": "system.export", "POST /config": "system.preview", "PUT /config": "system.restore",
 	"GET /logs": "service.logs", "PUT /logs": "service.debug",
 	"GET /settings": "service.settings", "PUT /settings": "service.port",
+	"GET /recovery": "system.recovery_status", "POST /recovery": "system.recovery_retry",
 	"GET /update": "service.updates", "POST /update": "service.update",
 }
 
