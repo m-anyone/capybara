@@ -1,0 +1,7 @@
+/opt/capybara-proxy/
+/etc/init.d/capybara-proxy
+/etc/hotplug.d/iface/96-capybara-proxy
+/etc/hotplug.d/dhcp/96-capybara-proxy
+/etc/rc.d/S98capybara-proxy
+/etc/rc.d/K10capybara-proxy
+/lib/upgrade/keep.d/capybara-proxy

@@ -1,0 +1,99 @@
+// Package proxy 管理 OpenWrt 上独立运行的 Mihomo 和按设备保存的路由策略.
+package proxy
+
+const (
+	Root       = "/opt/capybara-proxy"
+	Home       = Root + "/data"
+	Controller = "127.0.0.1:19091"
+)
+
+// Config 只在路由器本地持久化. 订阅 URL 可能包含凭证, 对外仅返回脱敏后的 State.
+type Config struct {
+	Template      string         `json:"template,omitempty"`
+	Secret        string         `json:"secret"`
+	Enabled       bool           `json:"enabled"`
+	Version       string         `json:"version"`
+	Previous      string         `json:"previous,omitempty"`
+	Subscriptions []Subscription `json:"subscriptions"`
+	Groups        []Group        `json:"groups"`
+	Devices       []Device       `json:"devices"`
+	Rules         Rules          `json:"rules"`
+}
+
+type State struct {
+	Service       Service        `json:"service"`
+	Task          Task           `json:"task"`
+	Subscriptions []Subscription `json:"subscriptions"`
+	Groups        []Group        `json:"groups"`
+	Devices       []Device       `json:"devices"`
+	Rules         Rules          `json:"rules"`
+}
+
+type Service struct {
+	Revision    string `json:"revision"`
+	Installed   bool   `json:"installed"`
+	Enabled     bool   `json:"enabled"`
+	Running     bool   `json:"running"`
+	Version     string `json:"version"`
+	Recommended string `json:"recommended"`
+	DownloadURL string `json:"downloadUrl"`
+	Size        int64  `json:"size"`
+	Rollback    bool   `json:"rollback"`
+	Reason      string `json:"reason,omitempty"`
+	Upload      uint64 `json:"upload"`
+	Download    uint64 `json:"download"`
+}
+
+type Task struct {
+	State    string `json:"state"`
+	Action   string `json:"action,omitempty"`
+	Progress string `json:"progress,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+type Subscription struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	URL        string `json:"url,omitempty"`
+	Revision   string `json:"revision,omitempty"`
+	AutoUpdate bool   `json:"autoUpdate"`
+	Nodes      []Node `json:"nodes"`
+	Current    string `json:"current,omitempty"`
+	UpdatedAt  int64  `json:"updatedAt,omitempty"`
+	NextAt     int64  `json:"nextAt,omitempty"`
+	ExpiresAt  int64  `json:"expiresAt,omitempty"`
+	Used       uint64 `json:"used,omitempty"`
+	Total      uint64 `json:"total,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+type Node struct {
+	Name  string `json:"name"`
+	Alive bool   `json:"alive"`
+	Delay int    `json:"delay"`
+}
+type Member struct {
+	Subscription string `json:"subscription"`
+	Node         string `json:"node"`
+}
+type Group struct {
+	ID                  string   `json:"id"`
+	Name                string   `json:"name"`
+	Revision            string   `json:"revision,omitempty"`
+	Strategy            string   `json:"strategy"`
+	Members             []Member `json:"members"`
+	Current             string   `json:"current,omitempty"`
+	CurrentSubscription string   `json:"currentSubscription,omitempty"`
+}
+type Device struct {
+	MAC      string `json:"mac"`
+	Revision string `json:"revision,omitempty"`
+	Mode     string `json:"mode"`
+	Target   string `json:"target"`
+}
+type Rules struct {
+	Revision  string   `json:"revision,omitempty"`
+	Direct    []string `json:"direct"`
+	Proxy     []string `json:"proxy"`
+	UpdatedAt int64    `json:"updatedAt,omitempty"`
+	Error     string   `json:"error,omitempty"`
+}

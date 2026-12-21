@@ -31,7 +31,19 @@ func (c *Client) setManagementPort(ctx context.Context, port int, root string) e
 	if port <= 0 || port > 65535 {
 		return ErrManagementAccess
 	}
-	// 和独立 WiFi, 限速规则共用 firewall 写锁. 后续创建的网段沿用生效端口.
+	return WithFirewallWrite(ctx, func() error {
+		previous := c.managementPorts
+		c.managementPorts = managementPorts(port)
+		if err := c.ensureManagementAccess(ctx, root); err != nil {
+			c.managementPorts = previous
+			return err
+		}
+		return nil
+	})
+}
+
+// WithFirewallWrite 串行化 WiFi, 限速, 管理端口及独立服务对 firewall 的写入.
+func WithFirewallWrite(ctx context.Context, write func() error) error {
 	select {
 	case wifiWrites <- struct{}{}:
 		defer func() { <-wifiWrites }()
@@ -41,11 +53,5 @@ func (c *Client) setManagementPort(ctx context.Context, port int, root string) e
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	previous := c.managementPorts
-	c.managementPorts = managementPorts(port)
-	if err := c.ensureManagementAccess(ctx, root); err != nil {
-		c.managementPorts = previous
-		return err
-	}
-	return nil
+	return write()
 }

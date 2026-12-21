@@ -1,0 +1,161 @@
+package proxy
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+
+	"capybara/internal/atomicfile"
+)
+
+const (
+	configFile   = "config.json"
+	templateFile = "template.json"
+	journalFile  = "transaction.json"
+	maxConfig    = 4 << 20
+)
+
+var (
+	ErrStorage = errors.New("无法读写代理配置, 请检查文件权限和存储空间")
+	idPattern  = regexp.MustCompile("^[sg][0-9a-f]{16}$")
+	keyPattern = regexp.MustCompile("^[0-9a-f]{64}$")
+)
+
+func (m *Manager) path(name string) string { return filepath.Join(m.root, name) }
+func directory(path string) error {
+	if err := os.MkdirAll(path, 0700); err != nil {
+		return ErrStorage
+	}
+	st, err := os.Lstat(path)
+	if err != nil || !st.IsDir() || st.Mode().Perm()&0077 != 0 {
+		return ErrConflict
+	}
+	return nil
+}
+
+func readFile(path string) ([]byte, error) {
+	st, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, ErrStorage
+	}
+	if !st.Mode().IsRegular() || st.Size() > maxConfig*6 || st.Size() == 0 {
+		return nil, ErrConflict
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, ErrStorage
+	}
+	return data, nil
+}
+
+func syncDir(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Sync()
+}
+
+// 文件在同一目录内落盘后替换. 新建文件时防止覆盖另一个进程刚写入的同名文件.
+func atomicWrite(path string, data []byte, create bool) error {
+	dir := filepath.Dir(path)
+	f, err := os.CreateTemp(dir, ".proxy-")
+	if err != nil {
+		return ErrStorage
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return ErrStorage
+	}
+	if create {
+		err = atomicfile.RenameNew(f.Name(), path)
+	} else {
+		err = os.Rename(f.Name(), path)
+	}
+	if errors.Is(err, fs.ErrExist) {
+		return ErrConflict
+	}
+	if err != nil || syncDir(dir) != nil {
+		return ErrStorage
+	}
+	return nil
+}
+
+func discard(path string) error {
+	st, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !st.Mode().IsRegular() {
+		return ErrConflict
+	}
+	if os.Remove(path) != nil || syncDir(filepath.Dir(path)) != nil {
+		return ErrStorage
+	}
+	return nil
+}
+
+func decode(data []byte, out any) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if dec.Decode(out) != nil || dec.Decode(new(any)) != io.EOF {
+		return ErrConflict
+	}
+	return nil
+}
+
+func loadConfig(data []byte) (Config, error) {
+	var c Config
+	if data == nil {
+		return c, nil
+	}
+	if len(data) > maxConfig || decode(data, &c) != nil || !keyPattern.MatchString(c.Secret) || c.Enabled && c.Version == "" {
+		return c, ErrConflict
+	}
+	for _, v := range []string{c.Version, c.Previous} {
+		if v != "" && !knownVersion(v) {
+			return c, ErrConflict
+		}
+	}
+	for _, s := range c.Subscriptions {
+		if !idPattern.MatchString(s.ID) || !validURL(s.URL) {
+			return c, ErrConflict
+		}
+	}
+	for _, g := range c.Groups {
+		if !idPattern.MatchString(g.ID) {
+			return c, ErrConflict
+		}
+	}
+	for _, d := range c.Devices {
+		if !idPattern.MatchString(d.Target) {
+			return c, ErrConflict
+		}
+	}
+	return c, nil
+}
+
+func (m *Manager) load() (Config, []byte, error) {
+	data, err := readFile(m.path(configFile))
+	if err != nil {
+		return Config{}, nil, err
+	}
+	c, err := loadConfig(data)
+	return c, data, err
+}
