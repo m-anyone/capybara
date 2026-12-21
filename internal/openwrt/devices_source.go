@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// 一次读取设备本地已有的网络状态. 只提取展示用字段, 将名称和租约留到确认在线后合并.
-const devicesCode = `
+// 列表和状态页共用内网接口, 无线关联和邻居表, 由 Go 合并网桥转发表并按 MAC 去重.
+const deviceLinksCode = `
 let bus = require("ubus").connect(null, 1);
 if (!bus) exit(1);
 function call(obj, method, args) {
@@ -49,8 +49,16 @@ for (let name, link in links) {
         bridge:link.bridge, wireless:link.wireless, members:link.ports
     };
 }
-` + deviceStationsCode + deviceHostHelpers + `
+`
 
+const deviceNeighborsCode = `
+let neighbors = "";
+let f = fs.popen("/sbin/ip -4 neigh show; /sbin/ip -6 neigh show", "r");
+if (f) { neighbors = f.read("all"); f.close(); }
+`
+
+// 仅设备列表需要用主机名和租约补充在线设备的信息.
+const devicesCode = deviceLinksCode + deviceStationsCode + deviceHostHelpers + `
 let hints = {}, fixed = {}, leases = [];
 for (let mac, hint in call("luci-rpc", "getHostHints"))
     if (hint.name) hints[lc(mac)] = hint.name;
@@ -68,14 +76,14 @@ for (let list in [dhcp.dhcp_leases, dhcp.dhcp6_leases]) {
         push(leases, {mac:l.macaddr, name:l.hostname, ip:l.ipaddr || l.ip6addr, ips:l.ip6addrs});
     }
 }
-let neighbors = "";
-let f = fs.popen("/sbin/ip -4 neigh show; /sbin/ip -6 neigh show", "r");
-if (f) { neighbors = f.read("all"); f.close(); }
+` + deviceNeighborsCode + `
 printf("%J", {lan, wan, ports, stations, hints, fixed, leases, neighbors});
 `
 
 // 同名 WiFi 可能跨多个频段. 回退到 netifd 时用接口名关联, 并且每次快照最多查询一次.
-const deviceStationsCode = `
+const deviceStationsCode = `let stationDetails = true;` + deviceAssociationsCode
+
+const deviceAssociationsCode = `
 let wifi = {}, stations = [], bands;
 function configuredBand(dev) {
     if (!bands) {
@@ -92,28 +100,36 @@ for (let dev in call("iwinfo", "devices").devices || [])
     if (!wifi[dev]) wifi[dev] = false;
 for (let dev, hostapd in wifi) {
     let args = {device:dev};
-    let info = call("iwinfo", "info", args);
+    let info = stationDetails || !hostapd ? call("iwinfo", "info", args) : {};
     if (ports[dev]) ports[dev].wireless = true;
     if (!hostapd && info.mode != "Master" && info.mode != "AP") continue;
     let obj = "hostapd." + dev;
     let ap = hostapd ? call(obj, "get_clients") : {};
-    let status = hostapd && (!info.ssid || !(info.frequency || ap.freq)) ? call(obj, "get_status") : {};
+    let status = stationDetails && hostapd && (!info.ssid || !(info.frequency || ap.freq)) ? call(obj, "get_status") : {};
     let ssid = info.ssid || status.ssid;
     let frequency = info.frequency || ap.freq || status.freq || 0;
-    let band = frequency ? "" : configuredBand(dev);
+    let band = !stationDetails || frequency ? "" : configuredBand(dev);
+    let station = function(mac, s) {
+        if (!stationDetails) return {mac, dev};
+        return {mac, dev, ssid, frequency, band, signal:s.signal, seconds:s.connected_time};
+    };
     for (let mac, s in ap.clients || {}) {
         if (s.assoc === false || s.assoc === 0) continue;
-        push(stations, {mac, dev, ssid, frequency, band, signal:s.signal, seconds:s.connected_time});
+        push(stations, station(mac, s));
     }
     for (let s in call("iwinfo", "assoclist", args).results || [])
-        push(stations, {mac:s.mac, dev, ssid, frequency, band, signal:s.signal, seconds:s.connected_time});
+        push(stations, station(s.mac, s));
 }
 `
 
 func (c *Client) Devices(ctx context.Context) ([]Device, error) {
+	return c.readDevices(ctx, devicesCode)
+}
+
+func (c *Client) readDevices(ctx context.Context, code string) ([]Device, error) {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", devicesCode)
+	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", code)
 	var buf statusBuffer
 	cmd.Stdout = &buf
 	if err := c.run(cmd); err != nil {

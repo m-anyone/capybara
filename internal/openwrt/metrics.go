@@ -12,11 +12,12 @@ type DiskUsage struct {
 }
 
 type Interface struct {
-	Up       bool   `json:"up"`
-	Address  string `json:"address"`
-	Protocol string `json:"protocol"`
-	Device   string `json:"device"`
-	Uptime   uint64 `json:"uptime"`
+	Up       bool     `json:"up"`
+	Address  string   `json:"address"`
+	Protocol string   `json:"protocol"`
+	Device   string   `json:"device"`
+	Uptime   uint64   `json:"uptime"`
+	Rate     *WANRate `json:"rate,omitempty"`
 }
 
 // 独立解析可选字段, 某个值缺失或格式异常时仍展示其他有效指标.
