@@ -14,6 +14,7 @@ import (
 
 func TestStatus(t *testing.T) {
 	cpu := 25.0
+	wifi, devices := 2, 0
 	const board = `"board":{"hostname":"OpenWrt","model":"GL-MT6000","release":{"version":"25.12.6"}}`
 	for _, tc := range []struct {
 		name, output string
@@ -32,9 +33,10 @@ func TestStatus(t *testing.T) {
         }`, want: System{
 			Hostname: "Flint", Model: "GL-MT6000", Version: "25.12.6", Kernel: "6.12.1", Target: "mediatek/filogic",
 			Uptime: 100, CPUUsage: &cpu, CPUCores: 2, MemoryTotal: 1024, MemoryFree: 32, MemoryAvailable: 400,
-			Disk: &DiskUsage{Total: 901256 * 1024, Used: 44020 * 1024},
-			LAN:  Interface{Up: true, Address: "192.168.1.1", Protocol: "static", Device: "br-lan", Uptime: 90},
-			WAN:  Interface{Up: true, Address: "203.0.113.7", Protocol: "dhcp", Device: "eth1", Uptime: 88},
+			Disk:      &DiskUsage{Total: 901256 * 1024, Used: 44020 * 1024},
+			LAN:       Interface{Up: true, Address: "192.168.1.1", Protocol: "static", Device: "br-lan", Uptime: 90},
+			WAN:       Interface{Up: true, Address: "203.0.113.7", Protocol: "dhcp", Device: "eth1", Uptime: 88, Rate: &WANRate{}},
+			WiFiCount: &wifi, DeviceCount: &devices,
 		}},
 		{name: "missing WAN", output: `{` + board + `,"info":{"uptime":2,"memory":{"total":100,"free":10}},"lan":{"up":true},"wan":null}`,
 			want: System{Hostname: "OpenWrt", Model: "GL-MT6000", Version: "25.12.6", Uptime: 2, MemoryTotal: 100, MemoryFree: 10, MemoryAvailable: 10, LAN: Interface{Up: true}}},
@@ -60,7 +62,19 @@ func TestStatus(t *testing.T) {
 			c.cpu.read = func() (cpuTimes, bool) {
 				return cpuTimes{busy: 250, idle: 750, cores: 2}, tc.cpuReady
 			}
+			c.wan.read = func(device string) (wanBytes, bool) { return wanBytes{}, device == "eth1" }
 			c.run = func(cmd *exec.Cmd) error {
+				if len(cmd.Args) == 3 && (cmd.Args[2] == statusWiFiCountCode || cmd.Args[2] == statusDevicesCode) {
+					if tc.want.WiFiCount == nil {
+						return errUnavailable
+					}
+					if cmd.Args[2] == statusWiFiCountCode {
+						_, err := io.WriteString(cmd.Stdout, "2")
+						return err
+					}
+					_, err := io.WriteString(cmd.Stdout, `{"ports":{"lo":{}}}`)
+					return err
+				}
 				if cmd.Path != "/usr/bin/ucode" || !slices.Equal(cmd.Args, []string{cmd.Path, "-e", statusCode}) || cmd.Stdin != nil || cmd.Stderr != nil {
 					t.Fatal("unexpected ucode command")
 				}

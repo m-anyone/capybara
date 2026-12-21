@@ -31,9 +31,14 @@ type router interface {
 	SetTimezone(context.Context, string, string) error
 	RecoverTimezone(context.Context) error
 	Devices(context.Context) ([]openwrt.Device, error)
+	DeviceBlocks(context.Context) ([]openwrt.DeviceBlock, error)
+	SetDeviceBlocked(context.Context, openwrt.DeviceBlock, bool, bool) ([]openwrt.DeviceBlock, error)
 	DeviceHostname(context.Context, string) (openwrt.DeviceHostnameState, error)
 	SetDeviceHostname(context.Context, string, string, string) (openwrt.DeviceHostnameState, error)
 	RecoverDeviceHostname(context.Context) error
+	DeviceIP(context.Context, string) (openwrt.DeviceIPState, error)
+	SetDeviceIP(context.Context, string, string, string) (openwrt.DeviceIPState, error)
+	RecoverDeviceIP(context.Context) error
 	DeviceLimits(context.Context) (openwrt.LimitConfig, error)
 	RefreshDeviceLimits(context.Context) error
 	SetDeviceLimit(context.Context, openwrt.DeviceLimit, openwrt.DeviceLimit) error
@@ -59,13 +64,17 @@ type api struct {
 	http.Handler
 	runtime           Runtime
 	updates           updateTask
+	firmware          firmwareTask
+	packages          sync.Mutex
 	traffic           traffic.History
 	wifiFaults        wifiFaultLog
 	checkingWiFi      atomic.Bool
 	recovery          recoveryQueue
 	rebootPending     atomic.Bool
 	updateBlocked     atomic.Bool
+	migrationBlocked  atomic.Bool
 	deviceNameBlocked atomic.Bool
+	deviceIPBlocked   atomic.Bool
 	zonePending       atomic.Uint64
 	limitPending      atomic.Uint64
 	setup             trafficTask
@@ -105,8 +114,10 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/power-history", origin.Handler(http.HandlerFunc(a.powerHistory)))
 	mux.Handle(sessionPath+"/timezone", origin.Handler(a.setting(a.timezone)))
 	mux.Handle(sessionPath+"/hosts", origin.Handler(a.setting(a.hosts)))
-	mux.Handle(sessionPath+"/devices", origin.Handler(a.setting(a.devices)))
+	mux.Handle(sessionPath+"/devices", origin.Handler(http.HandlerFunc(a.devices)))
+	mux.Handle(sessionPath+"/device-blocks", origin.Handler(a.setting(a.deviceBlocks)))
 	mux.Handle(sessionPath+"/device-hostname", origin.Handler(a.setting(a.deviceHostname)))
+	mux.Handle(sessionPath+"/device-ip", origin.Handler(a.setting(a.deviceIP)))
 	mux.Handle(sessionPath+"/device-limits", origin.Handler(a.setting(a.deviceLimits)))
 	mux.Handle(sessionPath+"/wifi", origin.Handler(a.setting(a.wifi)))
 	mux.Handle(sessionPath+"/wifi-health", origin.Handler(http.HandlerFunc(a.wifiHealth)))
@@ -119,6 +130,7 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/settings", origin.Handler(http.HandlerFunc(a.settings)))
 	mux.Handle(sessionPath+"/recovery", origin.Handler(http.HandlerFunc(a.systemRecovery)))
 	mux.Handle(sessionPath+"/update", origin.Handler(http.HandlerFunc(a.serviceUpdate)))
+	mux.Handle(sessionPath+"/firmware", origin.Handler(http.HandlerFunc(a.firmwareUpdate)))
 	mux.HandleFunc("/api/", http.NotFound)
 	files := http.FileServerFS(web)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

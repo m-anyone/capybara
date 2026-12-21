@@ -29,10 +29,11 @@ type recoveryItem struct {
 
 // 正式程序持有实例锁. 清理依据来自下载和写快照时持久化的身份, 文件名仅用于查找记录.
 func Recover(database string) (*Recovery, error) {
-	if !running(installed) {
+	target := installedPath()
+	if !running(target) {
 		return nil, nil
 	}
-	return recoverAt(database, installed)
+	return recoverAt(database, target)
 }
 
 func recoverAt(database, target string) (*Recovery, error) {

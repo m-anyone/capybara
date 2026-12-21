@@ -21,6 +21,51 @@ function button(page: Page, name: string) {
   return page.getByRole("button", { name, exact: true });
 }
 
+test("状态页刷新公网速率和网络数量, 离线和读数缺失时保留其它有效指标", async t => {
+  const page = await phone(t, 320, 844);
+  const metrics = page.locator(".network-metrics");
+  await metrics.first().waitFor();
+  await page.getByText("自动刷新", { exact: true }).tap();
+  assert.deepEqual(await metrics.locator("dt").allTextContents(), ["实时下载", "实时上传", "WiFi 网络", "连接设备"]);
+  const values = metrics.locator("dd");
+  assert.deepEqual(await values.allTextContents(), ["12.5 MB/s", "640 KB/s", "2 个", "2 台"]);
+
+  // 只刷新状态接口, 分别覆盖空闲读数, 接口断开和较长的速率文本.
+  const { system } = session;
+  async function refresh(wan: typeof system.wan, wifiCount?: number, deviceCount?: number) {
+    await page.route("**/api/session", route => route.fulfill({ json: {
+      ...session, system: { ...system, wan, wifiCount, deviceCount },
+    } }), { times: 1 });
+    await button(page, "刷新").tap();
+  }
+  await refresh({ ...system.wan, rate: { download: 0, upload: -1 } }, 0);
+  await metrics.getByText("0 B/s").waitFor();
+  assert.deepEqual(await values.allTextContents(), ["0 B/s", "—", "0 个", "—"]);
+  await refresh({ ...system.wan, up: false }, -1, 0);
+  await metrics.getByText("0 台").waitFor();
+  assert.deepEqual(await values.allTextContents(), ["—", "—", "—", "0 台"]);
+  await refresh({ ...system.wan, rate: { download: 1023.75 * 1024 ** 2, upload: 1024 } }, 12, 123);
+  await metrics.getByText("123 台").waitFor();
+  assert.deepEqual(await values.allTextContents(), ["1023.75 MB/s", "1 KB/s", "12 个", "123 台"]);
+  for (const width of [320, 390, 741, 981, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await checkAlignment(page, ".status-card", ".card__title", ".card__title svg");
+    await checkAlignment(page, ".network-metrics > div", "dt", "dt svg");
+    assert.ok(await page.locator(".wan-rates").evaluate(el => ["dt", "dd"].every(tag => {
+      const [download, upload] = el.querySelectorAll(tag);
+      return Math.abs(download.getBoundingClientRect().top - upload.getBoundingClientRect().top) <= 1;
+    })), `${width}px 上下行速率错行`);
+    assert.ok(await page.locator(".status-trend").evaluateAll(charts => charts.length === 3 && charts.every(chart => {
+      const graph = chart.getBoundingClientRect();
+      const card = chart.closest(".card")!.getBoundingClientRect();
+      return graph.width > 100 && graph.left >= card.left && graph.right <= card.right;
+    })), `${width}px 趋势图宽度不足或溢出`);
+    assert.ok(await values.evaluateAll(items => items.every(item =>
+      item.scrollWidth <= item.clientWidth + 1 && item.clientHeight <= parseFloat(getComputedStyle(item).lineHeight) + 1
+    )), `${width}px 网络指标换行或溢出`);
+  }
+});
+
 test("CPU 使用率与在线核心数随状态刷新, 区分采样失败和空闲", async t => {
   const page = await phone(t, 320, 844);
   const cpu = page.getByRole("meter", { name: "CPU 使用率" });
@@ -56,6 +101,7 @@ test("状态页在手机和桌面展示硬盘使用率, 刷新时独立处理缺
   const disk = page.getByRole("meter", { name: "硬盘使用率" });
   const memory = page.getByRole("meter", { name: "内存使用率" });
   await disk.getByText("43.05 MiB / 880.13 MiB").waitFor();
+  assert.equal(await disk.evaluate(el => el.classList.contains("meter--danger")), false);
   assert.equal(await disk.getAttribute("aria-valuetext"), "5%");
   assert.equal(await disk.getAttribute("aria-valuenow"), String(session.system.disk.used));
   assert.equal(await disk.getAttribute("aria-valuemax"), String(session.system.disk.total));
@@ -68,7 +114,7 @@ test("状态页在手机和桌面展示硬盘使用率, 刷新时独立处理缺
 
   // 用手动刷新模拟设备先缺少统计, 随后恢复上报.
   await page.getByText("自动刷新", { exact: true }).tap();
-  let usage: typeof session.system.disk | undefined;
+  let usage: { used: number | null; total: number } | undefined;
   await page.route("**/api/session", route => route.fulfill({ json: {
     ...session, system: { ...session.system, disk: usage },
   } }));
@@ -76,6 +122,14 @@ test("状态页在手机和桌面展示硬盘使用率, 刷新时独立处理缺
   await page.locator(".resources").getByText("暂不可用").waitFor();
   assert.equal(await disk.count(), 0);
   assert.equal(await memory.getAttribute("aria-valuetext"), "28%");
+  usage = { used: 900, total: 1000 };
+  await button(page, "刷新").tap();
+  await disk.getByText("90%").waitFor();
+  assert.ok(await disk.evaluate(el => el.classList.contains("meter--danger")));
+  usage = { used: null, total: 2 ** 30 };
+  await button(page, "刷新").tap();
+  await page.locator(".resources").getByText("暂不可用").waitFor();
+  assert.equal(await disk.count(), 0);
   usage = { used: 2 ** 30, total: 2 ** 30 };
   await button(page, "刷新").tap();
   await disk.getByText("1 GiB / 1 GiB").waitFor();
@@ -112,10 +166,16 @@ test("设备, 无线网卡和测速图标对齐主文案, 名称换行时保持�
   const page = await phone(t, 390, 844);
   await navigate(page, "连接设备");
   await page.locator(".device-identity").first().tap();
-  for (const width of [320, 390, 1280]) {
+  for (const width of [320, 390, 481, 640, 641, 751, 981, 1280]) {
     await page.setViewportSize({ width, height: 844 });
-    await checkAlignment(page, ".device-summary", ".device-identity strong", ".chevron", ".device-name .edit", ".device-link svg");
-    if (width <= 390) await checkAlignment(page, ".device-note", "span", ".button svg");
+    await checkAlignment(page, ".device-summary", ".device-identity strong", ".device-identity .chevron", ".device-link svg");
+    const overflow = await page.locator(".device-summary").evaluateAll(rows => rows.map(row => row.scrollWidth - row.clientWidth));
+    assert.ok(overflow.every(px => px <= 1), `${width}px 设备行溢出 ${overflow}px`);
+    assert.ok(await page.locator(".device-actions button").evaluateAll(buttons => buttons.length > 0 && buttons.every(button => {
+      const box = button.getBoundingClientRect();
+      const icon = button.querySelector("svg")!.getBoundingClientRect();
+      return box.height >= 40 && box.width >= 40 && Math.abs(icon.y + icon.height / 2 - box.y - box.height / 2) <= 1;
+    })));
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await navigate(page, "WiFi");
@@ -129,6 +189,40 @@ test("设备, 无线网卡和测速图标对齐主文案, 名称换行时保持�
   await page.setViewportSize({ width: 390, height: 844 });
   await navigate(page, "测速");
   await checkAlignment(page, ".speed-metrics > div", "dt", "dt svg", "dd strong", "dd span");
+});
+
+test("每行操作集中在更多菜单, 键盘操作后焦点回到原设备并保留展开状态", async t => {
+  const page = await phone(t, 320, 844);
+  await navigate(page, "连接设备");
+  const rows = page.locator(".device-summary");
+  const first = rows.first().locator(".device-identity");
+  await first.tap();
+  const row = rows.nth(1);
+  const more = row.getByRole("button", { name: "更多", exact: true });
+  // 设备名负责展开详情, 其余操作共用菜单入口.
+  assert.equal(await row.getByRole("button").count(), 2);
+  assert.equal(await more.innerText(), "");
+  const dots = await more.locator("circle").evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
+  assert.equal(dots.length, 3);
+  assert.ok(dots.every(dot => dot.x === dots[0].x) && dots[0].y < dots[1].y && dots[1].y < dots[2].y);
+  const menu = page.getByRole("menu");
+  await more.press("Enter");
+  await menu.waitFor();
+  assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), ["修改设备名", "设置固定 IP", "拉黑"]);
+  assert.equal(await menu.getByRole("separator").count(), 1);
+  assert.ok(await menu.getByRole("menuitem").evaluateAll(items => items.every(item => item.clientHeight >= 40)));
+  await page.keyboard.press("Escape");
+  await more.and(page.locator(":focus")).waitFor();
+
+  await more.press("Enter");
+  await menu.waitFor();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog", { name: "拉黑设备" }).getByText("02:12:34:56:78:9B").waitFor();
+  await page.keyboard.press("Escape");
+  await more.and(page.locator(":focus")).waitFor();
+  assert.equal(await first.getAttribute("aria-expanded"), "true");
+  assert.equal(await row.locator(".device-identity").getAttribute("aria-expanded"), "false");
 });
 
 test("限速保存和取消待确认时关闭旧表单, 重新加载后按最新配置编辑", async t => {
@@ -284,7 +378,7 @@ test("横屏首屏可以登录, 菜单能滚动到退出登录", async t => {
   await page.getByPlaceholder("请输入密码").fill("test");
   await login.tap();
   await button(page, "打开主菜单").tap();
-  assert.ok(await page.locator(".menu-item").evaluateAll(items =>
+  assert.ok(await page.locator(".sidebar-item").evaluateAll(items =>
     items.length > 1 && items.every(item => item.clientHeight >= 44)));
   await button(page, "退出登录").tap();
   await login.waitFor();

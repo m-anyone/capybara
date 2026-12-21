@@ -39,6 +39,7 @@ close'
 # 在临时目录模拟 SSH 和 OpenWrt 文件系统.
 python3 - <<'PY'
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -79,29 +80,69 @@ cat > "$HOME/stdin"
             f'UserKnownHostsFile="{config}/known_hosts"'} <= set(args)
     assert (root / "stdin").read_bytes() == binary.read_bytes()
 
-    # 只执行改写到测试目录的远端脚本. 模拟传输中断, 成功重启和启动失败.
-    for directory in ("usr/bin", "etc/init.d"):
+    # 在临时根目录运行远端脚本. 用替身程序记录版本探测和安装, 隔离 procd.
+    binary.write_text("""#!/bin/sh
+echo "$1" >> "$HOME/log"
+test "$1" != "$fail"
+""")
+    subprocess.run(install, env=env, check=True)
+    remote = (root / "args").read_text().rstrip("\0").split("\0")[-1]
+    remote = re.sub(r"/(?:usr/bin|etc/init.d|etc/capybara|opt)\b", lambda m: str(root) + m.group(), remote)
+    remote = remote.replace("sleep 2", ":").replace('"$service" restart', "mock_service restart")
+    remote = remote.replace('"$service" running', "mock_service running")
+    mock = """mock_service() { echo "$1" >> log; test "$1" != "$fail"; }
+ucode() { python3 -c 'from pathlib import Path; import sys; Path(sys.argv[1]).unlink()' "$3"; }
+"""
+    cmd = ["sh", "-c", mock + remote]
+    def run(data=binary.read_bytes(), fail=""):
+        return subprocess.run(cmd, input=data, cwd=root, env=dict(env, fail=fail), capture_output=True).returncode
+    def events():
+        return (root / "log").read_text().splitlines()
+
+    for directory in ("usr/bin", "etc/init.d", "opt/capybara/init.d"):
         (root / directory).mkdir(parents=True)
     program = root / "usr/bin/capybara"
-    program.write_bytes(b"old")
     service = root / "etc/init.d/capybara"
-    header, marker, remote = args[-1].partition("\nCAPYBARA_INIT\n")
-    assert marker
-    remote = remote.replace("/usr/bin/", "./usr/bin/").replace("/etc/init.d/", "./etc/init.d/")
-    remote = remote.replace("sleep 2", ":").replace("\n./etc/init.d/capybara ", "\nmock_service ")
-    remote = remote.replace("if ! ./etc/init.d/capybara ", "if ! mock_service ")
-    mock = 'mock_service() { echo "$1" >> log; test "$1" != "$fail"; }\n'
-    cmd = ["sh", "-c", mock + header + marker + remote]
-    def run(data, fail=""):
-        return subprocess.run(cmd, input=data, cwd=root, env=dict(env, fail=fail),
-                              capture_output=True).returncode
+    assert run() == 0 and events() == ["version", "install"]
+    assert not list(program.parent.iterdir())
+
+    # 旧版入口是普通文件. 传输或探测失败时保留原程序, 启动和迁移交给 install.
+    program.write_bytes(b"old")
+    assert run() and program.read_bytes() == b"old"
+    service.write_bytes(Path("capybara.init").read_bytes())
     assert run(b"short") and program.read_bytes() == b"old"
-    assert run(binary.read_bytes()) == 0
+    assert run(fail="version") and program.read_bytes() == b"old"
+    assert run() == 0 and events()[-2:] == ["version", "install"]
     assert program.read_bytes() == binary.read_bytes()
-    assert service.read_bytes() == Path("capybara.init").read_bytes()
-    assert (root / "log").read_text().splitlines() == ["enable", "start", "running"]
-    assert run(binary.read_bytes()) == 0
-    assert (root / "log").read_text().splitlines()[-3:] == ["enable", "restart", "running"]
-    assert run(binary.read_bytes(), "running")
+    first = Path("capybara.init").read_text().replace("读取已保存的运行端口", "监听 8080")
+    service.write_text(first)
+    assert run() == 0 and service.read_text() == first
+
+    # 模拟迁移后的目录. 开发部署只替换实际程序, 两个入口保留原链接.
+    target = program.rename(root / "opt/capybara/capybara")
+    init = service.rename(root / "opt/capybara/init.d/capybara")
+    program.symlink_to(target)
+    service.symlink_to(init)
+    links = [program.lstat(), service.lstat()]
+    target.write_bytes(b"old")
+    assert run() == 0 and events()[-4:] == ["version", "install", "restart", "running"]
+    assert target.read_bytes() == binary.read_bytes()
+    assert all(os.path.samestat(old, path.lstat()) for old, path in zip(links, (program, service)))
+    for action in ("install", "restart", "running"):
+        assert run(fail=action)
+    init.write_bytes(b"custom")
+    target.write_bytes(b"old")
+    assert run() and target.read_bytes() == b"old"
+    init.write_bytes(Path("capybara.init").read_bytes())
+    target.parent.chmod(0o777)
+    assert run() and target.read_bytes() == b"old"
+    target.parent.chmod(0o755)
+    for path in (program, service, target, init, target.parent, target.parent.parent):
+        saved = path.rename(path.with_name(path.name + ".saved"))
+        path.symlink_to(saved)
+        assert run() and path.is_symlink()
+        path.unlink()
+        saved.rename(path)
+        assert target.read_bytes() == b"old"
 PY
 echo '部署脚本测试通过.'

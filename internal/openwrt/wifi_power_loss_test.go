@@ -36,6 +36,10 @@ func TestWiFiPowerLoss(t *testing.T) {
 			t.Fatal(limitPowerWiFi(t, c))
 		case "disable":
 			t.Fatal(c.SetWiFiEnabled(t.Context(), WiFiRef{ID: "iot", Radio: "radio0", SSID: "IoT"}, false))
+		case "block", "unblock":
+			block := os.Getenv("CAPYBARA_TEST_WIFI_ACTION") == "block"
+			_, err := c.SetDeviceBlocked(t.Context(), DeviceBlock{MAC: blockMAC, Note: blockNote}, !block, block)
+			t.Fatal(err)
 		case "recover":
 			c.RecoverWiFi(t.Context())
 		}

@@ -70,8 +70,8 @@ func TestDeviceHostnameJournal(t *testing.T) {
 	for _, mode := range []string{"external", "cleanup", "malformed", "before"} {
 		t.Run(mode, func(t *testing.T) {
 			f := testDeviceName(t)
-			change := deviceNameChange{laptopMAC, f.disk, f.disk.withName("Mac")}
-			if err := f.c.beginDeviceName(change); err != nil {
+			change := deviceChange[deviceNameRecord]{laptopMAC, f.disk, f.disk.withName("Mac")}
+			if err := f.c.deviceNames().begin(change); err != nil {
 				t.Fatal(err)
 			}
 			path := f.c.deviceNamePath

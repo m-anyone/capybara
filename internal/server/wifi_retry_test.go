@@ -80,6 +80,7 @@ func TestWiFiRecoveryResponses(t *testing.T) {
 				calls = 0
 			}
 			check("radio", settingRequest(h, c, radioPath, "PUT", radioBody, nil))
+			check("device blocks", settingRequest(h, c, deviceBlocksPath, "PUT", deviceBlockBody, nil))
 			for _, req := range wifiRequests[1:] {
 				check(req.method, wifiRequest(h, c, req.method, req.body, nil))
 			}

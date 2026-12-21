@@ -19,11 +19,13 @@ type System struct {
 	CPUCores        int        `json:"cpuCores,omitempty"`
 	MemoryAvailable uint64     `json:"memoryAvailable"`
 	Disk            *DiskUsage `json:"disk,omitempty"`
+	WiFiCount       *int       `json:"wifiCount,omitempty"`
+	DeviceCount     *int       `json:"deviceCount,omitempty"`
 	LAN             Interface  `json:"lan"`
 	WAN             Interface  `json:"wan"`
 }
 
-// Status 由服务端在会话授权后调用. 一次启动 ucode 读取系统与网络状态.
+// Status 由服务端在会话授权后调用. 核心系统信息有效时再采集各项可选指标.
 func (c *Client) Status(ctx context.Context) (System, error) {
 	var data statusBuffer
 	if err := c.readStatus(ctx, &data); err != nil {
@@ -62,16 +64,16 @@ func (c *Client) Status(ctx context.Context) (System, error) {
 	if value := optional[*uint64](info.Memory.Available); value != nil && *value <= info.Memory.Total {
 		available = *value
 	}
-	cpu := c.cpu.usage(ctx)
-	if err := ctx.Err(); err != nil {
-		return System{}, err
-	}
-	return System{
+	system := System{
 		Kernel: optional[string](board.Kernel), Target: optional[string](board.Release.Target),
-		CPUUsage: cpu.percent, CPUCores: cpu.cores,
 		MemoryAvailable: available, Disk: readDiskUsage(info.Root),
 		LAN: readInterface(result.LAN), WAN: readInterface(result.WAN),
 		Hostname: board.Hostname, Model: board.Model, Version: board.Release.Version,
 		Uptime: *info.Uptime, MemoryTotal: info.Memory.Total, MemoryFree: *info.Memory.Free,
-	}, nil
+	}
+	c.sampleStatus(ctx, &system)
+	if err := ctx.Err(); err != nil {
+		return System{}, err
+	}
+	return system, nil
 }

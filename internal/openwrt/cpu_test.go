@@ -25,12 +25,12 @@ func TestCPUSampling(t *testing.T) {
 				t.Fatalf("sample took %v, want %v", elapsed, wait)
 			}
 		}
-		check(12.5, 2, cpuMinInterval)
+		check(12.5, 2, minSampleInterval)
 		time.Sleep(5 * time.Second)
 		check(75, 4, 0)
 		// 从后台返回时仅用最近的两次采样计算, 避免把暂停期间的负载算入当前读数.
 		time.Sleep(time.Minute)
-		check(0, 1, cpuMinInterval)
+		check(0, 1, minSampleInterval)
 	})
 }
 

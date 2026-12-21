@@ -18,6 +18,7 @@ func stepReason(ctx context.Context, err error) string {
 	case ctx.Err() == context.Canceled || errors.Is(err, context.Canceled):
 		return "canceled"
 	case errors.Is(err, ErrWiFiConflict), errors.Is(err, ErrWiFiSharedLAN),
+		errors.Is(err, ErrDeviceBlockChanged), errors.Is(err, ErrDeviceBlockUnsupported),
 		errors.Is(err, ErrHostnameChanged), errors.Is(err, ErrHostnamePending),
 		errors.Is(err, ErrHostConflict), errors.Is(err, ErrHostsChanged), errors.Is(err, ErrHostsPending):
 		return "conflict"

@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"capybara/internal/layout"
 )
 
 // 按受管网段或无线重载范围记录操作. 无线凭据始终由 UCI 管理.
@@ -79,9 +81,12 @@ func (j wifiJournal) encode() ([]byte, error) {
 
 // 首次创建时逐级同步目录项, 让操作记录先于任何 UCI 变更落盘.
 func (c *Client) wifiJournalDir(create bool) (string, error) {
-	dir := c.wifiRoot
-	for _, part := range []string{"/etc", "capybara", "wifi-pending"} {
-		dir = filepath.Join(dir, part)
+	data, err := layout.DataDir(c.wifiRoot)
+	if err != nil {
+		return "", err
+	}
+	etc, journal := filepath.Join(c.wifiRoot, "/etc"), filepath.Join(data, "wifi-pending")
+	for _, dir := range []string{etc, data, journal} {
 		info, err := os.Lstat(dir)
 		if create && os.IsNotExist(err) {
 			if err = os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
@@ -96,11 +101,11 @@ func (c *Client) wifiJournalDir(create bool) (string, error) {
 			return "", err
 		}
 		if !info.IsDir() || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) ||
-			info.Mode().Perm()&0022 != 0 || part != "/etc" && info.Mode().Perm() != 0700 {
+			info.Mode().Perm()&0022 != 0 || dir != etc && info.Mode().Perm() != 0700 {
 			return "", os.ErrPermission
 		}
 	}
-	return dir, nil
+	return journal, nil
 }
 
 func (c *Client) saveWiFiJournal(j wifiJournal) error {

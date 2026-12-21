@@ -31,8 +31,14 @@ func (a *api) recoveryStatus() recoveryReport {
 	if a.updateBlocked.Load() && states[recoverUpdate] == "" {
 		states[recoverUpdate] = "blocked"
 	}
+	if a.migrationBlocked.Load() && states[recoverInstallation] == "" {
+		states[recoverInstallation] = "blocked"
+	}
 	if a.deviceNameBlocked.Load() && states[recoverDeviceName] == "" {
 		states[recoverDeviceName] = "blocked"
+	}
+	if a.deviceIPBlocked.Load() && states[recoverDeviceIP] == "" {
+		states[recoverDeviceIP] = "blocked"
 	}
 	if a.runtime.WiFiRecoveryStatus != nil && states[recoverWiFi] != "running" {
 		switch a.runtime.WiFiRecoveryStatus() {

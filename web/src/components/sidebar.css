@@ -9,7 +9,7 @@ aside.sidebar {
   background: var(--surface);
   border-right: 1px solid var(--separator);
 }
-.sidebar-brand, .menu-item {
+.sidebar-brand, .sidebar-item {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -50,7 +50,7 @@ aside.sidebar {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.menu-item {
+.sidebar-item {
   flex-shrink: 0;
   justify-content: start;
   width: 100%;
@@ -59,14 +59,14 @@ aside.sidebar {
   padding: 0 16px;
   gap: 12px;
 }
-.menu-item.button--ghost { color: var(--muted); }
-.menu-item.button--ghost:hover { color: var(--accent); }
+.sidebar-item.button--ghost { color: var(--muted); }
+.sidebar-item.button--ghost:hover { color: var(--accent); }
 .menu-logout { margin-top: auto; }
 .sidebar[data-collapsed="true"] {
   width: 76px;
   .sidebar-brand { justify-content: center; padding-inline: 0; }
   nav { padding-inline: 14px; }
-  .menu-item { justify-content: center; padding-inline: 0; }
+  .sidebar-item { justify-content: center; padding-inline: 0; }
 }
 /* 横屏时固定标题和关闭按钮, 菜单项保持触控高度并独立滚动. */
 .menu-drawer {

@@ -13,7 +13,9 @@ export const session = {
     target: "mediatek/filogic", uptime: 1234567, cpuUsage: 12.5, cpuCores: 2,
     memoryTotal: 1073741824, memoryAvailable: 768606208, memoryFree: 536870912,
     disk: { total: 901256 * 1024, used: 44084 * 1024 },
-    lan: link, wan: { ...link, device: "eth1", protocol: "dhcp", address: "10.1.2.3" },
+    wifiCount: 2, deviceCount: 2,
+    lan: link, wan: { ...link, device: "eth1", protocol: "dhcp", address: "10.1.2.3",
+      rate: { download: 13107200, upload: 655360 } },
   },
 };
 
@@ -27,11 +29,12 @@ const responses = {
   ] },
   devices: { devices: [{
     mac, connection: "wifi", ssid: "客厅", band: "5g", interface: "phy1-ap0", signal: -54,
-    connectedSeconds: 7560, addresses: ["192.168.1.104", ipv6], hostname: "Living-Room", note: "客厅电视",
+    connectedSeconds: 7560, addresses: ["192.168.1.104", ipv6], hostname: "Living-Room",
   }, {
     mac: "02:12:34:56:78:9b", connection: "wired", ssid: "", interface: "lan1", signal: null,
-    connectedSeconds: null, addresses: [ipv6], hostname: "a".repeat(63), note: "b".repeat(64),
+    connectedSeconds: null, addresses: [ipv6], hostname: "a".repeat(63),
   }] },
+  "device-blocks": { devices: [] },
   "device-limits": { limits: [{ mac, download: 102400, upload: 20480 }], offloading: false, active: true },
   "traffic-reset": { revision: "b".repeat(32) },
   "device-traffic": { mac, start: routerTime, totals: Array(5).fill({ download: 8765432109, upload: 123456789 }) },
@@ -43,6 +46,7 @@ const responses = {
   settings: { port: 8080, fixed: false },
   recovery: { revision: "a".repeat(32), tasks: [] },
   update: { state: "ready", current: "1.0.0", latest: "1.0.1", supported: true },
+  firmware: { state: "idle", current: session.system.version, revision: "a".repeat(32), needsSetup: false },
 };
 
 export async function openRouter(page: Page, signedIn = true) {

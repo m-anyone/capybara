@@ -28,9 +28,11 @@ var (
 
 type Client struct {
 	cpu                  cpuSampler
+	wan                  wanSampler
 	timezoneCronPath     string
 	timezoneRecoveryPath string
 	deviceNamePath       string
+	deviceIPPath         string
 	managementPorts      string
 	accessReady          bool
 	limitsCleared        bool
@@ -51,10 +53,12 @@ func New() *Client {
 	// 口令只发送到本机 uhttpd. 使用独立传输层, 固定地址并关闭代理和跳转.
 	return &Client{
 		cpu:                  cpuSampler{read: readCPUTimes},
+		wan:                  wanSampler{read: readWANBytes},
 		shadowPath:           "/etc/shadow",
 		timezoneCronPath:     RootCrontabPath,
 		timezoneRecoveryPath: "/var/run/capybara-timezone.json",
 		deviceNamePath:       "/var/run/capybara-device-hostname.json",
+		deviceIPPath:         "/var/run/capybara-device-ip.json",
 		run:                  (*exec.Cmd).Run,
 		stat:                 os.Stat,
 		http: &http.Client{

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"capybara/internal/layout"
 )
 
 func journalFixture(t *testing.T) (*Client, wifiJournal, string) {
@@ -54,6 +56,37 @@ func TestWiFiJournalRestart(t *testing.T) {
 	}
 	if got, err := c.wifiJournals(); err != nil || !slices.Equal(got, []wifiJournal{next}) {
 		t.Fatalf("reused journal: %v %v", got, err)
+	}
+}
+
+func TestWiFiJournalDirectoryMigration(t *testing.T) {
+	c, j, path := journalFixture(t)
+	if err := c.saveWiFiJournal(j); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(c.wifiRoot, layout.Dir), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := layout.PrepareData(c.wifiRoot, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.wifiJournals(); err != nil || !slices.Equal(got, []wifiJournal{j}) {
+		t.Fatal(got, err)
+	}
+	if err := c.clearWiFiJournal(j); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("old record still present", err)
+	}
+	if err := c.saveWiFiJournal(j); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(c.wifiRoot, layout.Dir), 0777); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.wifiJournals(); err == nil || c.clearWiFiJournal(j) == nil {
+		t.Fatal("accepted a writable parent of the data directory")
 	}
 }
 

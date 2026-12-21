@@ -1,0 +1,85 @@
+# Capybara 开发指南
+
+Go 将 React, TypeScript 和 HeroUI 前端嵌入 Linux ARM64 可执行文件. 前端源码在 [web/src](../web/src), 本地 SVG 插图在 [web/public](../web/public).
+
+联调时可查阅 [HTTP 接口与会话](api.md), [OpenWrt 服务与中断恢复](openwrt.md)和[网络配置与流量统计](network.md).
+
+## 开发环境
+
+工具链为 Go 1.25+, Node.js 24 (nvm), npm, Make 和 Python 3. 在项目根目录执行以下命令.
+
+```sh
+nvm use
+make dev
+```
+
+Vite 会在终端显示开发地址, 默认是 [127.0.0.1:5173](http://127.0.0.1:5173/). 页面支持热更新, `/api` 转发到虚拟机内运行的 Go 服务.
+
+| 命令 | 用途 |
+| --- | --- |
+| `make dev-wifi` | 启动独立的本地 WiFi 模拟页 |
+| `make test` | 构建前端, 运行前端测试, Go 竞态测试, go vet 和部署脚本测试 |
+| `make build` | 生成 `build/linux-arm64/capybara` 和发布包 `build/capybara-linux-arm64.tar.gz` |
+| `make deploy-dev` | 构建并更新 UTM 中的程序和 procd 脚本, 启用自启并检查运行状态 |
+| `make logs` | 查看虚拟机中 Capybara 的实时日志 |
+| `utmctl status Capybara` | 查看虚拟机状态 |
+| `utmctl start Capybara` | 启动已关机的虚拟机 |
+
+## 本机调试
+
+在 UTM 中启动 `Capybara`. 虚拟机使用 [OpenWrt 25.12.6 ARM64 通用镜像](https://downloads.openwrt.org/releases/25.12.6/targets/armsr/armv8/), 分配 2 个 CPU 核心, 1 GiB 内存和 1 GiB 磁盘. 两块 VirtIO 网卡分别连接虚拟 LAN 与 NAT 出口. 以下端口只绑定到 Mac 的 `127.0.0.1`.
+
+| 用途 | Mac 入口 | 虚拟机端口 |
+| --- | --- | --- |
+| Capybara | [打开管理界面](http://127.0.0.1:8080/) | 8080 |
+| LuCI | [打开 OpenWrt](http://127.0.0.1:8081/) | 80 |
+| SSH | `make ssh` | 22, 由本机 2222 转发 |
+
+在项目根目录执行 `make copy-password` 将虚拟机的初始 root 密码复制到剪贴板. Capybara 和 LuCI 共用该系统账户. 在 OpenWrt 修改密码后, 请使用新密码登录.
+
+虚拟机的初始密码以明文保存在 `~/Library/Application Support/Capybara/OpenWrt/root-password.txt`, 权限为 `0600`. 同一目录保存这台虚拟机的 SSH 密钥和已核对的 `known_hosts`. SSH 采用密钥认证. 初始密码文件用于首次登录, 后续可按需移入密码管理器.
+
+[开发部署脚本](../deploy/install.sh)通过本机 2222 端口连接 UTM. 修改 Go 代码后, 执行 `make deploy-dev` 更新虚拟机中的服务. 修改监听端口时, 同步调整 UTM 的转发目标. [Vite](../web/vite.config.ts) 默认将 API 请求转发到 `http://127.0.0.1:8080`.
+
+## 本地调试 WiFi
+
+在项目根目录执行 `nvm use` 和 `make dev-wifi`, 打开 [本机 WiFi 模拟页](http://127.0.0.1:5174/). 开发服务器只监听回环地址. 模拟页与正式页面使用同一套表单和校验, 模拟 MT6000 的 2.4 GHz 和 5 GHz 无线设备, 初始提供双频和单频独立 WiFi, 以及共享 LAN 的 "书房" 热点. 页面顶部可单独切换 5 GHz 的运行状态, 对照查看 2.4 GHz 和 5 GHz 的显示. 可模拟网卡参数修改, 检查受影响的热点和保存后的运行值. 数据只在当前标签页的内存中, 使用测试密码即可. 刷新页面或点击 "重置" 还原示例, "模拟无无线设备" 用于查看空状态.
+
+[UTM 上的 WiFi 页](http://127.0.0.1:8080/#wifi) 读取虚拟机内的真实 UCI 配置. 网络重载, 无线广播和客户端访问公网的实际效果需要在有无线硬件的 OpenWrt 设备验证.
+
+当前 HTTP 入口用于本机虚拟网络调试. 向真实局域网开放管理服务前, 应启用 HTTPS 并限制管理网段. WiFi, 物理网口和硬件加速需要在 MT6000 上验证.
+
+## 本地配置
+
+在项目根目录执行 `make ssh` 登录调试虚拟机, 然后运行以下命令.
+
+```sh
+# 查看当前设置
+capybara config
+
+# 修改运行端口, 在服务下次启动时生效
+capybara config -port 8080
+
+# 设置新登录的会话闲置超时
+capybara config -session-ttl 72h
+```
+
+显式指定 `-listen` 时以启动参数为准. 可用全局参数 `-db` 指定其他数据库文件. 请使用当前用户专有的目录, 例如 `capybara -db /etc/capybara/capybara.db config`.
+
+## 调试日志
+
+在项目根目录执行 `make logs` 持续查看 UTM 中的服务日志, 或在虚拟机中执行 `logread -e capybara`. Go 服务使用 `log/slog` 按字段白名单输出单行 JSON, 通过 procd 接入 OpenWrt 的 logd. 默认日志保存在内存中, 排查重启问题时可提前导出或配置远程日志.
+
+按请求编号关联同一次操作的执行步骤与回滚结果. 后台安装 nlbwmon 时沿用启动任务的请求编号. 常规模式记录配置变更, 登录, 异常, 恢复和慢请求, 每分钟汇总连续相同的轮询错误. 调试模式额外记录系统调用和读取耗时, 30 分钟后或服务重启时自动关闭.
+
+## 测试与构建
+
+构建时会自动安装锁文件中的前端依赖. 单独执行 `go test ./...` 前先运行 `make web`, 生成 Go 嵌入的 `web/dist` 目录.
+
+运行 `npm --prefix web run test:mobile` 构建并检查手机横竖屏布局, 图标与文字对齐, 菜单导航和表单操作. 首次使用时先在 `web` 目录执行 `npm ci` 和 `npx playwright install chromium`. 测试通过 Playwright 提供本地模拟数据.
+
+## 发布版本
+
+在 `mebtte/capybara` 仓库为包含源码和[发布工作流](../.github/workflows/release.yml)的提交新建 `x.y.z` 格式的标签, 例如 `1.2.3`. 三段均为十进制数字. GitHub Actions 先审计前端锁文件中的生产和开发依赖. 出现 `critical` 级别的告警或审计失败时, 发布流程会停止. 审计通过后执行 `make test build`, 成功后创建同名 GitHub Release, 自动生成发布说明并附上 `capybara-linux-arm64.tar.gz`. 压缩包根目录只包含 `capybara`, 属主和组为 `root:root` (UID 和 GID 均为 0), 权限为 `0755`. 构建时会核对这些属性和解包后的程序内容.
+
+本地执行 `make build` 时默认使用当前提交上最高的 `x.y.z` 标签, 缺少匹配标签时显示 "开发版". 执行 `make deploy-dev` 时始终构建并部署开发版, 包括当前提交带有发布标签的情况.

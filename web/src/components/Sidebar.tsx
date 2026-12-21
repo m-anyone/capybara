@@ -39,7 +39,7 @@ export function Sidebar({ navigation, signingOut, onSignOut }: Props) {
           const { title, icon } = pages[key];
           return (
             <Tooltip key={key} isDisabled={!collapsed} delay={250}>
-              <Button className="menu-item" variant={page === key ? "primary" : "ghost"}
+              <Button className="sidebar-item" variant={page === key ? "primary" : "ghost"}
                 aria-label={title} aria-current={page === key ? "page" : undefined} onPress={() => select(key)}>
                 <Icon name={icon} />{!collapsed && title}
               </Button>
@@ -48,7 +48,7 @@ export function Sidebar({ navigation, signingOut, onSignOut }: Props) {
           );
         })}
         <Tooltip isDisabled={!collapsed} delay={250}>
-          <Button className="menu-item menu-logout" variant="ghost" aria-label="退出登录"
+          <Button className="sidebar-item menu-logout" variant="ghost" aria-label="退出登录"
             onPress={signOut} isPending={signingOut}>
             {signingOut ? <Spinner size="sm" aria-hidden /> : <Icon name="logout" />}
             {!collapsed && "退出登录"}

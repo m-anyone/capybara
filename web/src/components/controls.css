@@ -8,7 +8,7 @@
 .modal__body > * { flex-shrink: 0; }
 
 @media (max-width: 980px), (pointer: coarse) {
-  .button, .toggle-button, .switch__content, .select__trigger { min-height: 40px; }
+  .button, .toggle-button, .switch__content, .select__trigger, .menu-item { min-height: 40px; }
   .input, .input-group__input { font-size: 16px; }
   .modal__container {
     padding: max(12px, var(--safe-top)) max(12px, var(--safe-right))

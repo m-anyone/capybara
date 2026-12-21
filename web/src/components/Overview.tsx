@@ -25,7 +25,7 @@ interface Props {
 export default function Overview({ session, onChange }: Props) {
   const navigation = useNavigation();
   const showingStatus = navigation.page === "status";
-  const status = useStatus(onChange, showingStatus);
+  const status = useStatus(session.system, onChange, showingStatus);
   const logs = useLogs(navigation.page === "logs", onChange);
   const devices = useDeviceList(navigation.page === "devices", onChange);
 
@@ -41,7 +41,7 @@ export default function Overview({ session, onChange }: Props) {
         </PageHeader>
         <div className="page-width page-content">
           {status.error && <p role="alert" className="page-error">{status.error}</p>}
-          {showingStatus && <StatusPage system={session.system} />}
+          {showingStatus && <StatusPage system={session.system} history={status.history} />}
           {navigation.page === "devices" && <DevicesPage list={devices} onChange={onChange} />}
           {navigation.page === "wifi" && <WiFiPage onChange={onChange} />}
           {navigation.page === "speed" && <SpeedPage hostname={session.system.hostname} onChange={onChange} />}

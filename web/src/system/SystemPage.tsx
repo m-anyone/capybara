@@ -5,6 +5,7 @@ import { loadTimezones } from "../api/timezone";
 import { Icon } from "../components/Icon";
 import { useRouterClock } from "../hooks/useRouterClock";
 import { useSetting } from "../hooks/useSetting";
+import { FirmwareRow } from "./firmware/FirmwareRow";
 import { HostnameEditor } from "./HostnameEditor";
 import { TimezoneEditor } from "./TimezoneEditor";
 
@@ -50,6 +51,7 @@ export function SystemPage({ session, onRename, onChange }: Props) {
           <Button variant="secondary" size="sm" onPress={retry}>重新加载</Button>
         </div>
       ) : <Spinner className="mx-auto my-6" />}
+      <FirmwareRow onChange={onChange} />
     </Card>
   );
 }

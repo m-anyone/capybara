@@ -1,15 +1,10 @@
 import { Card } from "@heroui/react";
 import type { NetworkInterface } from "../api/session";
 import { Icon } from "../components/Icon";
-import { Indicator } from "./Indicator";
 import { duration } from "../format";
+import { Indicator } from "./Indicator";
 
-interface Props {
-  name: "LAN" | "WAN";
-  info: NetworkInterface;
-}
-
-export function NetworkCard({ name, info }: Props) {
+export function NetworkCard({ name, info }: { name: "LAN" | "WAN"; info: NetworkInterface }) {
   const protocol = info.protocol === "static" ? "静态 IP" : info.protocol.toUpperCase();
   return (
     <Card className="status-card network">

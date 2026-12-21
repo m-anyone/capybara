@@ -100,7 +100,11 @@ func (a *api) taskStatus(w http.ResponseWriter, ctx context.Context, expected st
 		if repair && (job.archive.issue == nil || job.archive.issue.Revision != expected) {
 			return setupStatus{State: "changed"}, true
 		}
-		finish := a.beginActivity(w, sharedChange)
+		mode := packageChange
+		if repair {
+			mode = sharedChange
+		}
+		finish := a.beginActivity(w, mode)
 		if finish == nil {
 			return setupStatus{}, false
 		}
@@ -187,6 +191,7 @@ func (a *api) WaitForSetup() {
 	a.recovery.stop()
 	a.traffic.Stop()
 	a.updates.stop()
+	a.firmware.stop(a.runtime.Firmware)
 	if probe != nil {
 		<-probe
 	}

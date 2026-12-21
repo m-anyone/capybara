@@ -11,8 +11,10 @@ var operations = map[string]string{
 	"GET /hostname": "system.hostname_read", "PUT /hostname": "system.hostname",
 	"GET /timezone": "system.zones", "PUT /timezone": "system.timezone",
 	"POST /reboot": "reboot.manual", "GET /reboot-plan": "reboot.read", "PUT /reboot-plan": "reboot.save", "GET /power-history": "reboot.history",
-	"GET /hosts": "hosts.list", "PUT /hosts": "hosts.save", "GET /devices": "devices.list", "PUT /devices": "devices.note",
+	"GET /hosts": "hosts.list", "PUT /hosts": "hosts.save", "GET /devices": "devices.list",
 	"GET /device-hostname": "devices.hostname_read", "PUT /device-hostname": "devices.hostname",
+	"GET /device-ip": "devices.ip_read", "PUT /device-ip": "devices.ip",
+	"GET /device-blocks": "devices.blocks", "PUT /device-blocks": "devices.block",
 	"GET /device-limits": "devices.limits", "PUT /device-limits": "devices.limit", "GET /device-traffic": "traffic.read",
 	"GET /traffic-reset":   "traffic.baseline",
 	"POST /traffic-reset":  "traffic.reset",
@@ -25,6 +27,7 @@ var operations = map[string]string{
 	"GET /settings": "service.settings", "PUT /settings": "service.port",
 	"GET /recovery": "system.recovery_status", "POST /recovery": "system.recovery_retry",
 	"GET /update": "service.updates", "POST /update": "service.update",
+	"GET /firmware": "system.firmware_status", "POST /firmware": "system.firmware_update",
 }
 
 func requestAction(r *http.Request) string {
@@ -44,6 +47,9 @@ func setAction(w http.ResponseWriter, action string) {
 
 func failureReason(action string, status int) string {
 	traffic := action == "traffic.read" || action == "traffic.reset"
+	deviceIP := action == "devices.ip" || action == "devices.ip_read"
+	blocks := action == "devices.blocks" || action == "devices.block" || action == "devices.unblock"
+	wireless := strings.HasPrefix(action, "wifi.") || blocks
 	switch status {
 	case 401:
 		return "unauthorized"
@@ -54,6 +60,9 @@ func failureReason(action string, status int) string {
 	case 405:
 		return "method"
 	case 409:
+		if deviceIP {
+			return "device_ip_conflict"
+		}
 		if action == "system.hostname" {
 			return "hostname_unconfirmed"
 		}
@@ -74,21 +83,31 @@ func failureReason(action string, status int) string {
 		return "conflict"
 	case 413:
 		return "large"
+	case 416:
+		if deviceIP {
+			return "device_ip_subnet"
+		}
 	case 422:
+		if blocks {
+			return "mac_filter"
+		}
 		if strings.HasPrefix(action, "wifi.") {
 			return "shared"
 		}
 		return "incompatible"
 	case 423:
-		if action == "reboot.manual" {
+		if action == "reboot.manual" || strings.HasPrefix(action, "system.firmware_") {
 			return "busy"
 		}
 		return "conflict"
 	case 424:
+		if deviceIP {
+			return "device_ip_pending"
+		}
 		if action == "devices.hostname" || action == "devices.hostname_read" {
 			return "device_hostname_pending"
 		}
-		if strings.HasPrefix(action, "wifi.") {
+		if wireless {
 			return "config_changed"
 		}
 		if traffic {
@@ -101,7 +120,7 @@ func failureReason(action string, status int) string {
 		if traffic {
 			return "database"
 		}
-		if strings.HasPrefix(action, "wifi.") || action == "reboot.save" {
+		if wireless || action == "reboot.save" {
 			return "rollback"
 		}
 		return "unknown"

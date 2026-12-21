@@ -73,7 +73,7 @@ func testDeviceName(t *testing.T) *nameFixture {
 		if cmd.Path != "/usr/bin/ucode" || cmd.Args[2] != deviceHostnameCode {
 			t.Fatal("unexpected command", cmd.Path)
 		}
-		var req deviceNameChange
+		var req deviceChange[deviceNameRecord]
 		if err := json.NewDecoder(cmd.Stdin).Decode(&req); err != nil || req.MAC != laptopMAC {
 			t.Fatal(req, err)
 		}
@@ -82,7 +82,7 @@ func testDeviceName(t *testing.T) *nameFixture {
 		case f.pending:
 			result = "pending"
 		case req.Before.Kind != "":
-			if change, err := readDeviceNameChange(f.c.deviceNamePath); err != nil || change == nil {
+			if change, err := f.c.deviceNames().readChange(f.c.deviceNamePath); err != nil || change == nil {
 				t.Fatal("missing journal", err)
 			}
 			f.writes++

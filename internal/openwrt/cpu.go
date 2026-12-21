@@ -6,11 +6,6 @@ import (
 	"time"
 )
 
-const (
-	cpuMinInterval = 250 * time.Millisecond
-	cpuMaxInterval = 15 * time.Second
-)
-
 type cpuReading struct {
 	percent *float64
 	cores   int
@@ -26,29 +21,18 @@ type cpuSampler struct {
 }
 
 func (s *cpuSampler) usage(ctx context.Context) cpuReading {
-	for ctx.Err() == nil {
-		reading, wait := s.sample()
-		if wait == 0 {
-			return reading
-		}
-		select {
-		case <-ctx.Done():
-			return cpuReading{}
-		case <-time.After(wait):
-		}
-	}
-	return cpuReading{}
+	return sampleUsage(ctx, s.sample)
 }
 
 func (s *cpuSampler) sample() (cpuReading, time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	elapsed := time.Since(s.at)
-	if elapsed < cpuMinInterval {
+	if elapsed < minSampleInterval {
 		if s.reading.percent != nil {
 			return s.reading, 0
 		}
-		return cpuReading{}, cpuMinInterval - elapsed
+		return cpuReading{}, minSampleInterval - elapsed
 	}
 	curr, ok := s.read()
 	if !ok {
@@ -57,9 +41,9 @@ func (s *cpuSampler) sample() (cpuReading, time.Duration) {
 	prev := s.last
 	s.last, s.at = curr, time.Now()
 	// 首次访问或长时间暂停后重新建立基准, 返回近期的 CPU 活动.
-	if elapsed > cpuMaxInterval {
+	if elapsed > maxSampleInterval {
 		s.reading = cpuReading{}
-		return cpuReading{}, cpuMinInterval
+		return cpuReading{}, minSampleInterval
 	}
 	s.reading = cpuReading{percent: cpuPercent(prev, curr), cores: curr.cores}
 	return s.reading, 0

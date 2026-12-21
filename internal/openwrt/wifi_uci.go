@@ -22,6 +22,7 @@ type wifiPower struct {
 }
 
 type wifiChange struct {
+	Block    *wifiBlock      `json:"block,omitempty"`
 	Radio    *WiFiRadioInput `json:"radio,omitempty"`
 	Edit     *wifiEdit       `json:"edit,omitempty"`
 	Power    *wifiPower      `json:"power,omitempty"`
@@ -94,11 +95,14 @@ func (c *Client) WiFi(ctx context.Context) (WiFiConfig, error) {
 func (c *Client) writeWiFi(ctx context.Context, change wifiChange) (wifiResult, error) {
 	var reply struct {
 		wifiResult
-		Recover []string `json:"recover"`
+		Recover []string      `json:"recover"`
+		Blocks  []DeviceBlock `json:"blocks"`
 	}
 	run, script := c.runWiFiScript, wifiWriteCode
 	if change.Radio != nil {
 		run, script = c.runUCIScript, wifiRadioWriteCode
+	} else if change.Block != nil {
+		run, script = c.runUCIScript, deviceBlockWriteCode
 	}
 	if err := run(ctx, script, change, &reply); err != nil {
 		return wifiResult{}, err
@@ -107,6 +111,18 @@ func (c *Client) writeWiFi(ctx context.Context, change wifiChange) (wifiResult, 
 		return wifiResult{State: "guarded"}, c.recoverBeforeWiFiWrite(ctx, change.Guarded, reply.Recover)
 	}
 	result := reply.wifiResult
+	if change.Block != nil {
+		switch result.State {
+		case "unsupported":
+			return wifiResult{}, ErrDeviceBlockUnsupported
+		case "changed":
+			if err := validateDeviceBlocks(reply.Blocks); err != nil {
+				return wifiResult{}, err
+			}
+			change.Block.current = reply.Blocks
+			return wifiResult{}, ErrDeviceBlockChanged
+		}
+	}
 	if result.Current != "" && !wifiManagedName.MatchString(result.Current) {
 		return wifiResult{}, errResponse
 	}
@@ -200,6 +216,12 @@ func (c *Client) applyWiFi(ctx context.Context, change wifiChange, manager wifiN
 	// 提交可能断开浏览器连接. 先持久化无线回滚, 再撤销网段.
 	ctx = context.WithoutCancel(ctx)
 	err = c.commitWiFi(ctx, change, manager, setup.Journal)
+	if err == nil && change.Block != nil {
+		// 重载命令返回后, netifd 和 hostapd 可能还在应用名单. 保留进度供后台继续核对.
+		if err = change.Block.confirm(ctx, c, *setup.Journal.Reload); err == ErrWiFiEditPending {
+			return err
+		}
+	}
 	if err != nil && err != ErrWiFiRollback && setup.Undo != nil && setup.Undo(ctx) != nil {
 		err = ErrWiFiRollback
 	}

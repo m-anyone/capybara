@@ -10,12 +10,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"syscall"
+	"sync"
 	"time"
 )
 
 const (
-	installed      = "/usr/bin/capybara"
 	stagingPrefix  = ".capybara-update-"
 	downloadPrefix = stagingPrefix + "v2-"
 )
@@ -25,6 +24,7 @@ var errInstall = errors.New("update: service installation unavailable")
 // Program 由单个更新任务管理. 下载与切换分开, 只有显式确认后才通知主进程收尾.
 type Program struct {
 	client      *Client
+	installMu   sync.RWMutex
 	path        string
 	database    string
 	probeVolume func(string) (volume, error)
@@ -37,22 +37,32 @@ type Program struct {
 
 func NewProgram(database string) *Program {
 	return &Program{
-		client: NewClient(), path: installed, database: database,
+		client: NewClient(), path: installedPath(), database: database,
 		probeVolume: readVolume, restart: make(chan struct{}),
 	}
 }
 
 func (p *Program) Supported() bool {
-	return runtime.GOOS == "linux" && runtime.GOARCH == "arm64" && running(p.path)
+	return runtime.GOOS == "linux" && runtime.GOARCH == "arm64" && p.supported("/")
+}
+
+func (p *Program) supported(root string) bool {
+	// 状态查询可与后台迁移同时执行. 更新任务与迁移本身由服务层互斥.
+	p.installMu.RLock()
+	defer p.installMu.RUnlock()
+	return p.path != "" && p.path == runningInstallation(root)
 }
 
 func running(path string) bool {
+	return runningAt("/", path)
+}
+
+func runningAt(root, path string) bool {
 	file, err := os.Lstat(path)
-	if err != nil || !file.Mode().IsRegular() || file.Mode().Perm()&0022 != 0 ||
-		file.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+	if err != nil || !owned(file) || file.Mode().Perm()&0022 != 0 {
 		return false
 	}
-	self, err := os.Stat("/proc/self/exe")
+	self, err := os.Stat(filepath.Join(root, "/proc/self/exe"))
 	return err == nil && os.SameFile(file, self)
 }
 

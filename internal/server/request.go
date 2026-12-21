@@ -38,6 +38,39 @@ func (a *api) authorizeSetting(w http.ResponseWriter, r *http.Request) bool {
 	return a.authorized(w, r, sessionID(r))
 }
 
+// 系统固件和服务升级共用同源校验, GET 仅查询当前任务状态.
+func (a *api) authorizeUpdate(w http.ResponseWriter, r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet:
+	case http.MethodPost:
+		if !allowWrite(w, r) {
+			return false
+		}
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return false
+	}
+	if !sameOrigin(r) {
+		w.WriteHeader(http.StatusForbidden)
+		return false
+	}
+	if !a.authorized(w, r, sessionID(r)) {
+		return false
+	}
+	if r.URL.RawQuery != "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return false
+	}
+	if r.Method == http.MethodGet {
+		if _, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 0)); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return false
+		}
+	}
+	return true
+}
+
 func readField(w http.ResponseWriter, r *http.Request, field string, limit int64) (string, bool) {
 	var value string
 	if !readObject(w, r, limit, map[string]any{field: &value}) {

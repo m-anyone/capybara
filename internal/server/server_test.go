@@ -24,7 +24,9 @@ type fakeRouter struct {
 	configuredHostname  *string
 	hosts               []openwrt.Host
 	devices             []openwrt.Device
+	blocked             []openwrt.DeviceBlock
 	deviceNames         map[string]string
+	deviceIPs           map[string]string
 	radio               openwrt.WiFiRadioInput
 	wifiRef             openwrt.WiFiRef
 	wifiUpdate          openwrt.WiFiUpdate

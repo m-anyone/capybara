@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -51,34 +50,11 @@ func (u *updateTask) init(rt Runtime) {
 }
 
 func (a *api) serviceUpdate(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-	case http.MethodPost:
-		if !allowWrite(w, r) {
-			return
-		}
-	default:
-		w.Header().Set("Allow", "GET, POST")
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-	if !sameOrigin(r) {
-		w.WriteHeader(http.StatusForbidden)
-		return
-	}
-	if !a.authorized(w, r, sessionID(r)) {
-		return
-	}
-	if r.URL.RawQuery != "" {
-		w.WriteHeader(http.StatusBadRequest)
+	if !a.authorizeUpdate(w, r) {
 		return
 	}
 	job := &a.updates
 	if r.Method == http.MethodGet {
-		if _, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 0)); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
 		job.mu.Lock()
 		status := job.status
 		job.mu.Unlock()

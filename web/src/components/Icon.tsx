@@ -12,7 +12,11 @@ const icons = {
   wifi: <path d="M2 8a15 15 0 0 1 20 0M5.5 11.5a10 10 0 0 1 13 0M9 15a4.5 4.5 0 0 1 6 0M12 18.5v.2"/>,
   wired: <path d="M3 4h18v13h-5v3H8v-3H3zM7.5 4v5m3-5v5m3-5v5m3-5v5"/>,
   chevron: <path d="m9 6 6 6-6 6"/>,
+  more: <g fill="currentColor" stroke="none">
+    <circle cx="12" cy="4" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="20" r="2"/>
+  </g>,
   search: <><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></>,
+  block: <><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6 18.4 18.4"/></>,
   settings: <><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></>,
   hosts: <><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/>
     <path d="M7 6.5h.01M7 17.5h.01M14 6.5h3m-3 11h3"/></>,
@@ -30,6 +34,8 @@ const icons = {
   router: <><rect x="2" y="12" width="20" height="8" rx="2.5"/><path d="M6 12V4m12 8V4M6 16h.01M10 16h.01m5 0h3"/></>,
   cpu: <><rect x="5" y="5" width="14" height="14" rx="2.5"/><rect x="9" y="9" width="6" height="6" rx="1"/>
     <path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></>,
+  memory: <><rect x="2" y="5" width="20" height="12" rx="2"/>
+    <path d="M6 9v4m4-4v4m4-4v4m4-4v4M6 17v2m4-2v2m4-2v2m4-2v2"/></>,
   globe: <><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></>,
   lan: <><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="2" y="16" width="7" height="5" rx="1"/>
     <rect x="15" y="16" width="7" height="5" rx="1"/><path d="M12 8v4m-6.5 4v-4h13v4"/></>,

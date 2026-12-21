@@ -54,21 +54,21 @@ export function DeviceHostnameDialog({ device, onClose, onRefresh, onChange }: P
       <Modal.Container placement="center" size="md">
         <Modal.Dialog>
           <Form onSubmit={submit}>
-            <Modal.Header><Modal.Heading>编辑主机名</Modal.Heading></Modal.Header>
+            <Modal.Header><Modal.Heading>修改设备名</Modal.Heading></Modal.Header>
             <Modal.Body className="flex flex-col gap-3">
               <p className="wrap-anywhere">{device.hostname && device.hostname + " · "}{device.mac.toUpperCase()}</p>
               {current ? (
-                <TextField aria-label="设备主机名" autoFocus fullWidth value={value} isReadOnly={busy}
+                <TextField aria-label="设备名" autoFocus fullWidth value={value} isReadOnly={busy}
                   isInvalid={!!invalid} onChange={name => { setDraft(name); setFailure(""); }}>
                   <Input autoComplete="off" autoCapitalize="none" spellCheck="false" placeholder="自动识别" />
                   {invalid ? <FieldError>{invalid}</FieldError> : (
-                    <p className="text-xs text-muted">OpenWrt 按 MAC 地址分配主机名. 留空保存可恢复自动识别.</p>
+                    <p className="text-xs text-muted">OpenWrt 按 MAC 地址分配设备名. 留空保存可恢复自动识别.</p>
                   )}
                 </TextField>
               ) : !error && <Spinner className="mx-auto my-3" />}
               {conflict && (
                 <div className="flex flex-col gap-1 text-sm">
-                  <p className="wrap-anywhere">当前主机名 <strong>{current?.hostname || "自动识别"}</strong></p>
+                  <p className="wrap-anywhere">当前设备名 <strong>{current?.hostname || "自动识别"}</strong></p>
                   <p role="alert" className="text-danger">{message(conflict)}</p>
                 </div>
               )}

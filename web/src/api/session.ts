@@ -1,7 +1,10 @@
 import type { HostList } from "./hosts";
 import type { HostnameUpdate } from "./hostname";
+import type { DeviceBlockUpdate } from "./deviceBlocks";
 import type { DeviceHostname } from "./deviceHostname";
+import type { DeviceIPUpdate } from "./deviceIP";
 import type { DeviceLimitUpdate } from "./limits";
+import type { FirmwareCommand } from "./firmware";
 import type { RecoveryCommand } from "./recovery";
 import type { RebootPlan } from "./reboot";
 import type { UpdateCommand } from "./update";
@@ -13,6 +16,8 @@ export interface NetworkInterface {
   protocol: string;
   device: string;
   uptime: number;
+  // WAN 接口两次采样之间的平均字节数/秒.
+  rate?: { download: number; upload: number };
 }
 
 export interface Session {
@@ -34,30 +39,34 @@ export interface Session {
     memoryAvailable: number;
     // 根文件系统容量, 和内存一样以字节为单位.
     disk?: { used: number; total: number };
+    wifiCount?: number;
+    deviceCount?: number;
     lan: NetworkInterface;
     wan: NetworkInterface;
   };
 }
 
 type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
-  | "hosts" | "saveHosts" | "devices" | "deviceHostname" | "saveDeviceNote"
+  | "hosts" | "saveHosts" | "devices" | "deviceBlocks" | "deviceHostname" | "deviceIP"
   | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
   | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered" | "wifiHealth"
-  | "limits" | "logs" | "settings" | "update" | "recovery";
+  | "limits" | "logs" | "settings" | "update" | "firmware" | "firmwareRecovery" | "firmwareUpdate" | "recovery";
 type SystemSettings = {
   "/api/session/hostname": HostnameUpdate;
   "/api/session/hosts": HostList;
   "/api/session/device-hostname": DeviceHostname;
+  "/api/session/device-ip": DeviceIPUpdate;
+  "/api/session/device-blocks": DeviceBlockUpdate;
   "/api/session/timezone": { zone: string; revision: string };
   "/api/session/reboot-plan": RebootPlan & { expected: RebootPlan };
 };
 type Endpoint = "/api/session" | keyof SystemSettings
   | "/api/session/reboot" | "/api/session/power-history"
-  | `/api/session/device-hostname?mac=${string}`
+  | `/api/session/device-hostname?mac=${string}` | `/api/session/device-ip?mac=${string}`
   | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup" | "/api/session/traffic-archive"
   | "/api/session/traffic-reset" | `/api/session/traffic-reset?mac=${string}`
   | "/api/session/recovery" | "/api/session/wifi" | "/api/session/wifi-health" | "/api/session/device-limits"
-  | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update";
+  | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update" | "/api/session/firmware";
 type WiFiUpdateBody = Omit<WiFiUpdate, "access"> & {
   access?: WiFiUpdate["access"] & { expectedAccess: WiFiAccess & { gateway: string } };
 };
@@ -94,6 +103,16 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     422: "在线更新需要安装在 /usr/bin/capybara 的 Linux ARM64 正式版",
     503: "服务繁忙, 请稍后重试",
   },
+  firmware: {
+    0: "固件更新状态响应异常, 请重新加载",
+    400: "固件更新请求无效, 请重新加载",
+    412: "固件更新状态已变化, 请核对后重新确认",
+    422: "当前系统暂时无法在线更新固件, 请重新加载查看原因",
+    423: "系统繁忙, 请稍后重试",
+    503: "固件更新暂时不可用, 请稍后重试",
+  },
+  firmwareRecovery: { 423: "请先在设置页完成系统恢复, 再确认安装固件" },
+  firmwareUpdate: { 423: "请先在设置页完成卡皮巴拉更新, 再确认安装固件" },
   logs: {
     0: "日志数据格式异常, 请稍后重试",
     400: "日志设置无效, 请检查后重试",
@@ -144,15 +163,36 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     503: "主机记录保存失败, 请稍后重试",
   },
   devices: { 503: "连接设备加载失败, 请稍后重试" },
+  deviceBlocks: {
+    0: "黑名单响应异常, 请重新加载",
+    400: "MAC 地址, 拉黑状态或备注无效",
+    409: "WiFi 配置已变化或有待应用的更改, 请重新加载后核对",
+    412: "该设备的拉黑状态或备注已变化, 请核对后再操作",
+    422: "WiFi 的 MAC 过滤配置存在冲突, 请在 LuCI 中核对后重试",
+    424: "WiFi 配置等待恢复, 可在设置页查看进度",
+    500: "WiFi 配置回滚失败, 请通过有线 LAN 在 LuCI 中核对无线设置",
+    503: "黑名单暂时无法读取或更改, 请稍后重试",
+  },
+  deviceIP: {
+    0: "固定 IP 响应异常, 请重新加载",
+    400: "MAC 地址或 IPv4 地址无效",
+    409: "此 IP 地址已被占用, 请换一个地址",
+    412: "该设备的固定 IP 已变化, 请核对后再次确认",
+    416: "请重新加载可用网段, 选择设备地址时避开网关, 网络地址和广播地址",
+    422: "请在 LuCI 中核对此设备的静态租约, 确保一个 MAC 地址对应一个 IPv4 地址",
+    423: "OpenWrt 有待应用的 DHCP 配置, 请先处理这些更改后重试",
+    424: "固定 IP 配置等待恢复, 可在设置页查看进度",
+    503: "固定 IP 暂时无法读取或更改, 请稍后重试",
+  },
   deviceHostname: {
-    0: "设备主机名响应异常, 请重新加载",
-    400: "MAC 地址或主机名无效",
-    409: "该主机名已被占用, 请使用其他名称",
-    412: "设备主机名配置已变化, 请核对后再次确认",
+    0: "设备名响应异常, 请重新加载",
+    400: "MAC 地址或设备名无效",
+    409: "该设备名已被占用, 请使用其他名称",
+    412: "设备名已变化, 请核对后再次确认",
     422: "请先在 LuCI 中检查该设备的 DHCP 静态租约, 确保它单独对应一个 MAC 地址",
     423: "OpenWrt 有待应用的 DHCP 配置, 请先处理这些更改后重试",
-    424: "设备主机名配置等待恢复, 可在设置页查看进度",
-    503: "设备主机名暂时无法读取或更改, 请稍后重试",
+    424: "设备名配置等待恢复, 可在设置页查看进度",
+    503: "设备名暂时无法读取或更改, 请稍后重试",
   },
   limits: {
     0: "设备限速数据格式异常, 请稍后重试",
@@ -187,12 +227,6 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     409: "无线网卡配置或关联的 WiFi 已变化, 请刷新后重新确认",
     500: "无线网卡配置回滚失败, 请通过有线 LAN 在 LuCI 中核对无线设置",
     503: "无线网卡设置暂时不可用, 请稍后重试",
-  },
-  saveDeviceNote: {
-    400: "MAC 地址或备注无效",
-    412: "设备备注已变化, 请核对后再次确认",
-    502: "设备备注响应格式异常, 请稍后重试",
-    503: "设备备注保存失败, 请稍后重试",
   },
   traffic: {
     0: "设备流量数据格式异常, 请稍后重试",
@@ -269,8 +303,7 @@ export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | SystemSettings[keyof SystemSettings]
-    | { mac: string; revision: string } | { mac: string; note: string; expectedNote: string }
-    | { expected: string } | RecoveryCommand
+    | { mac: string; revision: string } | { expected: string } | RecoveryCommand | FirmwareCommand
     | DeviceLimitUpdate | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {

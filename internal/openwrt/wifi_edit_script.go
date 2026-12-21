@@ -82,6 +82,8 @@ const wifiEditCode = `
         if (!id) exit(1);
         let values = { ...fields };
         if (!s) {
+            if (blockedMACs == null) done("conflict");
+            if (length(blockedMACs)) values = { ...values, ...newBlockOptions(blockedMACs) };
             values.mode = "ap";
             if (ap)
                 for (let key in ["ssid", "network", "key", "encryption", "ieee80211w"])

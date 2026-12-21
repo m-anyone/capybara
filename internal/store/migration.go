@@ -9,7 +9,10 @@ import (
 )
 
 // 独立的版本号让程序在启动检查时识别结构不匹配的数据库.
-const schemaVersion = 10
+const (
+	legacySchemaVersion = 10
+	schemaVersion       = 11
+)
 
 // Migration 将所有表结构变更保留在同一个写事务中. 在线更新时, 候选程序
 // 可先检查监听和管理访问, 等程序文件切换并同步到磁盘后再提交数据库.
@@ -42,7 +45,7 @@ func migrate(tx *sql.Tx) error {
 	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	// 只初始化空库. 遇到其他版本时保留原文件, 由调用方终止启动或更新.
+	// 只初始化空库. 已有数据库须使用兼容的结构版本.
 	switch version {
 	case 0:
 		var populated bool
@@ -58,9 +61,10 @@ func migrate(tx *sql.Tx) error {
 		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
 			return err
 		}
-	case schemaVersion:
+	case legacySchemaVersion, schemaVersion:
+		// 版本 10 包含全部在用的表. 保留其额外表和版本号, 兼容程序回滚.
 	default:
-		return fmt.Errorf("unsupported schema version %d, expected %d", version, schemaVersion)
+		return fmt.Errorf("unsupported schema version %d, expected %d or %d", version, legacySchemaVersion, schemaVersion)
 	}
 	_, err := settings(context.Background(), tx)
 	return err

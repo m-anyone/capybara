@@ -19,6 +19,7 @@ const (
 )
 
 var AccessAssetPaths = []string{AccessTablePath, accessInputPath, accessHookPath, AccessKeepPath}
+var accessKeep = strings.Join(AccessAssetPaths, "\n") + "\n"
 
 //go:embed access/rules.uc
 var managementRuleCode string
@@ -60,7 +61,7 @@ func accessInput(ports string) string {
 func accessFiles(ports string) map[string]string {
 	return map[string]string{
 		AccessTablePath: accessTable, accessInputPath: accessInput(ports),
-		accessHookPath: accessHook, AccessKeepPath: strings.Join(AccessAssetPaths, "\n") + "\n",
+		accessHookPath: accessHook, AccessKeepPath: accessKeep,
 	}
 }
 
@@ -80,6 +81,9 @@ func legacyAccessDeny(content []byte) string {
 
 // 安装和更新时核对内置访问规则及管理端口, 保护管理员自行修改的文件.
 func ValidAccessAsset(path string, content []byte) bool {
+	if path == AccessKeepPath {
+		return string(content) == accessKeep || string(content) == hookKeep(accessKeep)
+	}
 	if path != accessInputPath {
 		expected, ok := accessFiles("80 443")[path]
 		return ok && expected == string(content)

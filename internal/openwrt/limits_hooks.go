@@ -3,7 +3,6 @@ package openwrt
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 )
 
@@ -41,17 +40,12 @@ func (c *Client) setLimitRegistration(ctx context.Context, enable bool) error {
 // 每个文件独立处理, 断电留下的半套脚本在启动时也能补齐或清理. 保留手工改过的文件.
 func (c *Client) clearLimitAssets(names []string) error {
 	for _, name := range names {
-		path := filepath.Join(c.limitRoot, name)
-		if err := checkLimitAsset(path, name, recoverAsset); err != nil {
-			if _, err := os.Lstat(path); err != nil && !os.IsNotExist(err) {
-				return ErrLimitPending
-			}
-			continue
+		content := limitHook
+		if name == LimitKeepPath {
+			content = limitKeep
 		}
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return ErrLimitPending
-		}
-		if syncConfigDir(filepath.Dir(path)) != nil {
+		h, err := hookFor(c.limitRoot, name)
+		if err != nil || h.remove(content) != nil {
 			return ErrLimitPending
 		}
 	}
@@ -72,16 +66,19 @@ func (c *Client) ensureLimitHooks(ctx context.Context) (func() error, error) {
 		return nil, err
 	}
 	for _, asset := range []struct{ name, content string }{{LimitKeepPath, limitKeep}, {LimitHookPath, limitHook}} {
-		path := filepath.Join(c.limitRoot, asset.name)
-		err := installManagedFile(path, asset.content)
+		h, err := hookFor(c.limitRoot, asset.name)
+		if err != nil {
+			return fail(ErrLimitUnavailable)
+		}
+		old, err := h.ensure(asset.content)
 		switch {
-		case err == nil:
-			added = append(added, asset.name)
 		case errors.Is(err, errManagedSync):
 			return fail(ErrLimitPending)
-		case !errors.Is(err, os.ErrExist) || checkLimitAsset(path, asset.name, recoverAsset) != nil:
+		case err != nil || old != "" && old != h.content(asset.content):
 			return fail(ErrLimitUnavailable)
-		case syncConfigDir(filepath.Dir(path)) != nil:
+		case old == "":
+			added = append(added, asset.name)
+		case syncConfigDir(filepath.Dir(h.target)) != nil || h.target != h.entry && syncConfigDir(filepath.Dir(h.entry)) != nil:
 			return fail(ErrLimitPending)
 		}
 	}
