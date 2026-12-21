@@ -1,4 +1,5 @@
 import { readJSON, request, responseError, SessionError } from "./session.ts";
+import { validDeviceAlias } from "./alias.ts";
 import { validUnicastIPv4 } from "./ipv4.ts";
 import { isRevision } from "./revision.ts";
 import { validRouterTime } from "./time.ts";
@@ -6,6 +7,7 @@ import { validRouterTime } from "./time.ts";
 export interface Device {
   mac: string;
   hostname: string;
+  alias?: string;
   online: boolean;
   blocked?: boolean;
   proxyConfigured?: boolean;
@@ -30,6 +32,11 @@ export interface DeviceSnapshot {
   timeZone?: string;
 }
 
+// 别名仅用于展示, DHCP 编辑和按原名搜索仍使用 hostname.
+export function deviceName(device: Pick<Device, "alias" | "hostname">, fallback = "未知设备"): string {
+  return device.alias || device.hostname || fallback;
+}
+
 export function validMAC(mac: string): boolean {
   // 以非零单播地址作为设备标识, 首字节最低位为 0.
   return typeof mac === "string" && /^(?:[a-f0-9]{2}:){5}[a-f0-9]{2}$/i.test(mac)
@@ -47,6 +54,7 @@ function validAddresses(value: string[]) {
 function readDevice(row: Device, response: Response): Device {
   if (!validMAC(row?.mac)
     || typeof row.hostname !== "string" || typeof row.interface !== "string" || typeof row.ssid !== "string"
+    || (row.alias !== undefined && !validDeviceAlias(row.alias))
     || (row.band !== undefined && typeof row.band !== "string")
     || (row.fixedIp !== undefined && !validUnicastIPv4(row.fixedIp))
     || (row.online !== undefined && typeof row.online !== "boolean")
@@ -68,6 +76,7 @@ function readDevice(row: Device, response: Response): Device {
     interface: row.interface, ssid: row.ssid, online, signal: online ? row.signal : null,
     connectedSeconds: online ? row.connectedSeconds : null,
   };
+  if (row.alias) device.alias = row.alias;
   if (row.blocked !== undefined) device.blocked = row.blocked;
   if (row.proxyConfigured !== undefined) device.proxyConfigured = row.proxyConfigured;
   if (row.lastSeen !== undefined) device.lastSeen = row.lastSeen;

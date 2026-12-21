@@ -17,7 +17,7 @@ export function filterDevices(rows: Device[], { connection, search }: Filters) {
     // 同名双频共享分组. 离线设备按上次接入的 SSID 归组, 空 SSID 单独显示.
     const group = row.connection === "wifi" ? `wifi:${row.ssid}` as const : row.connection;
     if (group !== "unknown" && !counts.has(group)) counts.set(group, 0);
-    if (term && ![row.hostname, row.mac, row.ssid, row.interface, row.fixedIp ?? "", ...row.addresses, ...(row.lastAddresses ?? [])]
+    if (term && ![row.alias ?? "", row.hostname, row.mac, row.ssid, row.interface, row.fixedIp ?? "", ...row.addresses, ...(row.lastAddresses ?? [])]
       .some(text => text.toLowerCase().includes(term))) continue;
 
     // 先按搜索条件计算各分组数量, 再按选中分组过滤.

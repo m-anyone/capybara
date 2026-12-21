@@ -1,5 +1,5 @@
 import { Button, Chip, Dropdown, Separator } from "@heroui/react";
-import type { Device } from "../api/devices";
+import { deviceName, type Device } from "../api/devices";
 import { Icon } from "../components/Icon";
 import { duration } from "../format";
 import { deviceBand } from "./connection";
@@ -9,7 +9,7 @@ import { DeviceTrafficPanel } from "./DeviceTrafficPanel";
 import { lastOnline } from "./lastSeen";
 import type { SessionExpired } from "./useDeviceList";
 
-export type DeviceAction = "hostname" | "ip" | "forget";
+export type DeviceAction = "alias" | "hostname" | "ip" | "forget";
 
 interface Props {
   device: Device;
@@ -42,7 +42,7 @@ export function DeviceRow({ device, routerTime, timeZone, blocked, showBlocks, e
         <div className="device-heading">
           <button type="button" className="device-identity" aria-expanded={expanded} aria-describedby={mac}>
             <Icon name="chevron" />
-            <strong>{hostname || "未知设备"}</strong>
+            <strong dir="auto">{deviceName(device)}</strong>
           </button>
           <small id={mac} className="pl-6">{mac.toUpperCase()}</small>
           {!online && <small className="pl-6">{seen
@@ -70,6 +70,7 @@ export function DeviceRow({ device, routerTime, timeZone, blocked, showBlocks, e
             </Button>
             <Dropdown.Popover placement="bottom end" className="min-w-36">
               <Dropdown.Menu aria-label="设备操作">
+                <Dropdown.Item onAction={() => edit("alias")}>{device.alias ? "修改设备别名" : "设置设备别名"}</Dropdown.Item>
                 <Dropdown.Item onAction={() => edit("hostname")}>修改设备名</Dropdown.Item>
                 <Dropdown.Item onAction={() => edit("ip")}>{device.fixedIp ? "编辑固定 IP" : "设置固定 IP"}</Dropdown.Item>
                 <Separator />
@@ -88,6 +89,7 @@ export function DeviceRow({ device, routerTime, timeZone, blocked, showBlocks, e
       {expanded && (
         <div className="device-details">
           <dl className="device-facts">
+            {device.alias && hostname && <div className="col-span-full"><dt>设备名</dt><dd><bdi>{hostname}</bdi></dd></div>}
             {seen && <div className="col-span-full"><dt>最后在线</dt><dd><time dateTime={seen.iso}>{seen.absolute}</time></dd></div>}
             <div><dt>{online ? "网络接口" : "上次接口"}</dt><dd>{device.interface || "-"}</dd></div>
             {band && <div><dt>{online ? "连接频段" : "上次频段"}</dt><dd>{band}</dd></div>}

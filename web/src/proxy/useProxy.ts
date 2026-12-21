@@ -6,6 +6,7 @@ export type SessionChange = (session: null) => void;
 
 export interface ProxyPanel {
   state: ProxyState;
+  onChange: SessionChange;
   busy: boolean;
   error: string;
   save: (command: ProxyChange) => Promise<boolean>;
@@ -86,6 +87,6 @@ export function useProxy(onChange: SessionChange, interval: number) {
       retry();
     }
   }
-  const panel = state && { state, busy, save, error, clearError: () => setError("") };
+  const panel = state && { state, onChange, busy, save, error, clearError: () => setError("") };
   return { panel, error: readError || error, retry };
 }

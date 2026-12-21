@@ -5,6 +5,7 @@ import type { Device } from "../api/devices";
 import { validIPv4 } from "../api/ipv4";
 import { message, SessionError } from "../api/session";
 import { useSetting } from "../hooks/useSetting";
+import { DeviceLabel } from "./DeviceLabel";
 import type { SessionExpired } from "./useDeviceList";
 
 interface Props {
@@ -78,7 +79,7 @@ export function DeviceIPDialog({ device, onClose, onRefresh, onChange }: Props) 
             <Modal.Header><Modal.Heading>{current?.ip ? "编辑固定 IP" : "设置固定 IP"}</Modal.Heading></Modal.Header>
             <Modal.Body className="flex flex-col gap-3">
               <div className="flex flex-col gap-1 wrap-anywhere">
-                <p>{device.hostname || "未知设备"} · {device.mac.toUpperCase()}</p>
+                <DeviceLabel device={device} />
                 <p className="text-sm text-muted">{device.online ? "当前 IPv4 " + (addresses.join(", ") || "暂无")
                   : "上次 IPv4 " + (device.lastAddresses?.filter(validIPv4).join(", ") || "暂无")}</p>
               </div>
