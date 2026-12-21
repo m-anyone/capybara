@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -25,7 +26,7 @@ func TestProcessHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"success", "rollback", "before-exec", "before-activate"} {
+	for _, mode := range []string{"success", "rollback", "before-exec", "before-activate", "linked-success", "linked-rollback"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			target := filepath.Join(dir, "capybara")
@@ -39,17 +40,31 @@ func TestProcessHandoff(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			entry := target
+			if action, linked := strings.CutPrefix(mode, "linked-"); linked {
+				mode = action
+				entry = filepath.Join(t.TempDir(), "capybara")
+				if err := os.Symlink(target, entry); err != nil {
+					t.Fatal(err)
+				}
+			}
 			old, _ := os.Stat(target)
+			oldEntry, _ := os.Lstat(entry)
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, target, "-test.run=^TestProcessHandoff$")
-			cmd.Env = append(os.Environ(), "CAPYBARA_TEST_HANDOFF="+dir, "CAPYBARA_TEST_MODE="+mode)
+			cmd := exec.CommandContext(ctx, entry, "-test.run=^TestProcessHandoff$")
+			cmd.Env = append(os.Environ(), "CAPYBARA_TEST_HANDOFF="+dir, "CAPYBARA_TEST_MODE="+mode, "CAPYBARA_TEST_ENTRY="+entry)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("handoff: %v %s", err, out)
 			}
 			current, err := os.Stat(target)
 			if err != nil || os.SameFile(current, old) != (mode != "success") {
 				t.Fatal("wrong executable after handoff")
+			}
+			if entry != target {
+				if after, err := os.Lstat(entry); err != nil || !os.SameFile(after, oldEntry) || installationPath(entry, target) != target {
+					t.Fatal("entry link changed during handoff", err)
+				}
 			}
 			db := filepath.Join(dir, "state")
 			if mode == "before-exec" || mode == "before-activate" {
@@ -71,7 +86,8 @@ func TestProcessHandoff(t *testing.T) {
 func testHandoffProcess(t *testing.T, dir string) {
 	target := filepath.Join(dir, "capybara")
 	database := filepath.Join(dir, "state")
-	tx, err := beginTrial(database, target)
+	entry := os.Getenv("CAPYBARA_TEST_ENTRY")
+	tx, err := beginTrial(database, entry, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +108,7 @@ func testHandoffProcess(t *testing.T, dir string) {
 		}
 		trialFile(t, database, "rollback")
 		tx = trial(filepath.Join(dir, downloadPrefix+"12345"), target, database)
+		tx.entry = entry
 		registerUpdate(t, database, tx)
 		err := tx.launch(t.Context(), func(_ context.Context, snapshot *os.File) error {
 			if mode == "before-exec" {

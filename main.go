@@ -103,7 +103,11 @@ func run(addr, path string, args []string) error {
 	if lock != nil {
 		defer lock.Close()
 	}
-	trial, err := update.BeginTrial(path)
+	database, err := store.DatabasePath(path)
+	if err != nil {
+		return err
+	}
+	trial, err := update.BeginTrial(database)
 	if err != nil {
 		diagnostics.Error(context.Background(), "service.recovery", "failed", diagnostics.Reason("storage"))
 		return err
@@ -118,7 +122,7 @@ func run(addr, path string, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	return serve(ctx, addr, path, trial, guard)
+	return serve(ctx, addr, database, path, trial, guard)
 }
 
 // net/http 的底层报错可能包含对端输入. 仅写入固定故障码.

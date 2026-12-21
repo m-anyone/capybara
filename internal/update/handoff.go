@@ -5,6 +5,8 @@ import (
 	"os"
 	"strconv"
 	"syscall"
+
+	"capybara/internal/layout"
 )
 
 // 先启动候选文件, 原程序仍留在 procd 使用的固定位置. exec 保留 PID, 启动参数和日志管道.
@@ -13,6 +15,7 @@ func (p *Program) Exec(ctx context.Context, snapshot func(context.Context, *os.F
 		return errInstall
 	}
 	t := trial(p.staged, p.path, p.database)
+	t.entry = layout.Bin
 	t.cleanupPair = p.files
 	err := t.launch(ctx, snapshot)
 	p.files = t.cleanupPair

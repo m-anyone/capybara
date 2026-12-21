@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"capybara/internal/atomicfile"
+	"capybara/internal/layout"
 	"capybara/internal/rebootlock"
 )
 
@@ -16,6 +17,7 @@ const rolledBack = "CAPYBARA_UPDATE_ROLLBACK"
 
 type Trial struct {
 	executable string
+	entry      string
 	target     string
 	snapshot   string
 	database   string
@@ -29,34 +31,36 @@ func trial(staged, target, database string) *Trial {
 // 在线更新只支持固定安装路径. 通过独立文件锁保护下载、试运行和启动清理,
 // 配置命令与关机记录通过 SQLite 写事务协调, 只需确认安装目录已落盘.
 func LockService() (*os.File, error) {
-	if os.Getenv(trialKey) != "1" && !running(installed) {
+	if os.Getenv(trialKey) != "1" && !running(installedPath()) {
 		return nil, nil
 	}
 	return rebootlock.Exclusive("/var/run/capybara-update.lock")
 }
 
 func SyncInstalled() error {
-	if running(installed) {
-		return syncParent(installed)
+	if path := installedPath(); running(path) {
+		return syncParent(path)
 	}
 	return nil
 }
 
 func BeginTrial(database string) (*Trial, error) {
-	return beginTrial(database, installed)
+	return beginTrial(database, layout.Bin, layout.Program)
 }
 
-func beginTrial(database, target string) (*Trial, error) {
+func beginTrial(database, entry, program string) (*Trial, error) {
 	if os.Getenv(trialKey) != "1" {
 		return nil, nil
 	}
 	os.Unsetenv(trialKey)
+	target := installationPath(entry, program)
 	exe, err := os.Executable()
-	if err != nil || filepath.Dir(exe) != filepath.Dir(target) ||
+	if err != nil || target == "" || filepath.Dir(exe) != filepath.Dir(target) ||
 		!candidateName(filepath.Base(exe)) || !running(exe) {
 		return nil, errInstall
 	}
 	t := trial(exe, target, database)
+	t.entry = entry
 	if err := t.mark(); err != nil {
 		return nil, err
 	}
@@ -100,6 +104,10 @@ func (t *Trial) mark() error {
 }
 
 func (t *Trial) originalInstalled() bool {
+	// 等待快照和启动检查时管理员可能更改入口. 交接前重新核对链接和原程序.
+	if t.entry != "" && installationPath(t.entry, t.target) != t.target {
+		return false
+	}
 	info, err := os.Lstat(t.target)
 	return err == nil && owned(info) && t.original.id == identify(info)
 }

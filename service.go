@@ -18,17 +18,18 @@ import (
 
 type startup struct {
 	addr, path string
+	cronPath   string
 	trial      *update.Trial
 	recovery   *update.Recovery
 	guard      *rebootlock.Transition
 }
 
-func serve(ctx context.Context, addr, path string, trial *update.Trial, guard *rebootlock.Transition) error {
+func serve(ctx context.Context, addr, path, cronPath string, trial *update.Trial, guard *rebootlock.Transition) error {
 	web, err := fs.Sub(assets, "web/dist")
 	if err != nil {
 		return err
 	}
-	s := startup{addr: addr, path: path, trial: trial, guard: guard}
+	s := startup{addr: addr, path: path, cronPath: cronPath, trial: trial, guard: guard}
 	var failure string
 	if trial == nil {
 		s.recovery, err = update.Recover(path)
@@ -130,7 +131,8 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 	rt.UpgradeRebootGuard = device.UpgradeRebootGuard
 	rt.FinishUpdate = func() error { return s.recovery.Finish(s.trial) }
 	rt.ScheduleTraffic = func(ctx context.Context, apply bool, expected string) (openwrt.ArchiveSchedule, error) {
-		return device.TrafficSchedule(ctx, s.path, apply, expected)
+		// 已登记的归档命令继续使用稳定的数据库入口.
+		return device.TrafficSchedule(ctx, s.cronPath, apply, expected)
 	}
 	if s.addr == "" {
 		rt.ChangePort = svc.changePort
