@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { loadDeviceBlocks, type DeviceBlocks } from "../api/deviceBlocks";
-import { loadDevices, type Device, type DeviceSnapshot } from "../api/devices";
+import { deviceName, loadDevices, type Device, type DeviceSnapshot } from "../api/devices";
 import { message } from "../api/session";
 import { useSetting } from "../hooks/useSetting";
 
@@ -26,9 +26,9 @@ export function useDeviceList(active: boolean, onChange: SessionExpired) {
     setBlockTarget(target);
   }
 
-  // 拉黑可能使设备立即离线, 仅在本次设备页内保留确认时的主机名.
+  // 拉黑可能使设备立即离线. 名单里暂时找不到设备行时沿用确认时的显示名.
   function rememberBlocked(device: Device) {
-    if (device.hostname) setBlockNames(names => new Map(names).set(device.mac, device.hostname));
+    setBlockNames(names => new Map(names).set(device.mac, deviceName(device, "")));
   }
 
   useEffect(() => {
@@ -86,6 +86,16 @@ export function useDeviceList(active: boolean, onChange: SessionExpired) {
     setAttempt(value => value + 1);
   }
 
+  // 同步保存或冲突响应中的实际别名. 离线设备等待列表刷新后再使用新的忘记版本.
+  function applyAlias(mac: string, alias: string) {
+    refresh();
+    setSnapshot(current => current && ({
+      ...current,
+      devices: current.devices.map(row => row.mac === mac
+        ? { ...row, alias: alias || undefined, forgetRevision: undefined } : row),
+    }));
+  }
+
   // 以保存后回读的名单立即更新设备行. 解禁后等待刷新取得新的清理版本.
   function applyBlocks(result: DeviceBlocks | null) {
     blocks.apply(result);
@@ -103,7 +113,7 @@ export function useDeviceList(active: boolean, onChange: SessionExpired) {
   return {
     rows: snapshot?.devices, routerTime: snapshot?.routerTime, timeZone: snapshot?.timeZone, updated, error, busy, refresh,
     online: snapshot?.devices.filter(row => row.online), offline: snapshot?.devices.filter(row => !row.online),
-    offlineOpen, setOfflineOpen,
+    offlineOpen, setOfflineOpen, applyAlias,
     blocks, blockTarget, blockNames, rememberBlocked, showBlocks, applyBlocks, closeBlocks: () => setBlockTarget(undefined),
   };
 }

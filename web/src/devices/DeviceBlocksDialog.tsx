@@ -1,7 +1,7 @@
 import { Button, FieldError, Input, Label, Modal, Spinner, TextField } from "@heroui/react";
 import { useState } from "react";
 import { blockNoteError, DeviceBlockChanged, toggleDeviceBlock, type DeviceBlocks } from "../api/deviceBlocks";
-import type { Device } from "../api/devices";
+import { deviceName, type Device } from "../api/devices";
 import { message } from "../api/session";
 import type { DeviceList } from "./useDeviceList";
 
@@ -20,17 +20,17 @@ interface BlockedDevicesProps {
 function BlockedDevices({ devices, list, pending, unblock }: BlockedDevicesProps) {
   if (!devices.size) return <p className="py-4 text-center text-muted">暂无拉黑设备</p>;
   // 优先展示设备列表中的名称, 同时保留黑名单中的 MAC 和备注.
-  const names = new Map(list.rows?.map(row => [row.mac, row.hostname]));
+  const names = new Map(list.rows?.map(row => [row.mac, deviceName(row, "")]));
   return (
     <>
       <p>拉黑期间永久保留设备记录和配置. 取消拉黑后, 设备仍需符合各 WiFi 的连接规则. 重载 WiFi 时连接可能短暂中断.</p>
       <ul className="divide-y divide-separator">
         {Array.from(devices, ([mac, note]) => {
-          const name = names.get(mac) || list.blockNames.get(mac);
+          const name = names.get(mac) ?? list.blockNames.get(mac);
           return (
             <li key={mac} className="flex flex-wrap items-center justify-between gap-2 py-3">
               <div className="min-w-0 flex-1 basis-36 wrap-anywhere text-sm text-foreground" id={"blocked-" + mac}>
-                <p className="font-medium">{name || mac.toUpperCase()}</p>
+                <p className="font-medium"><bdi>{name || mac.toUpperCase()}</bdi></p>
                 {name && <p className="text-xs text-muted">{mac.toUpperCase()}</p>}
                 {note && <p className="mt-1">{note}</p>}
               </div>
@@ -91,7 +91,7 @@ export function DeviceBlocksDialog({ list, target }: Props) {
           <Modal.Body className="flex flex-col gap-3">
             {device && (
               <div className="wrap-anywhere text-foreground">
-                <strong>{device.hostname || "未知设备"}</strong>
+                <strong><bdi>{deviceName(device)}</bdi></strong>
                 <p className="text-sm text-muted">{device.mac.toUpperCase()}</p>
               </div>
             )}

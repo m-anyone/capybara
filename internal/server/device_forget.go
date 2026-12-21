@@ -8,7 +8,7 @@ import (
 	"capybara/internal/openwrt"
 )
 
-// 常规设备编辑沿用各自的锁. 清理同时核对名称, 固定地址, 限速和黑名单, 与这四类提交互斥.
+// 常规设备编辑沿用各自的锁. 清理独占编辑锁, 保证从核对历史和配置到移除别名期间与各项提交互斥.
 func (a *api) deviceSetting(next http.HandlerFunc) http.HandlerFunc {
 	return a.setting(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPut {

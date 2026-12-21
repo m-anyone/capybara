@@ -8,6 +8,7 @@ import (
 type Device struct {
 	MAC              string   `json:"mac"`
 	Hostname         string   `json:"hostname"`
+	Alias            string   `json:"alias,omitempty"` // 由卡皮巴拉按 MAC 补充, 独立于 DHCP 主机名.
 	Online           bool     `json:"online"`
 	LastSeen         int64    `json:"lastSeen,omitempty"`
 	LastAddresses    []string `json:"lastAddresses,omitempty"`

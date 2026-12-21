@@ -208,7 +208,7 @@ test("每行操作集中在更多菜单, 键盘操作后焦点回到原设备并
   const menu = page.getByRole("menu");
   await more.press("Enter");
   await menu.waitFor();
-  assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), ["修改设备名", "设置固定 IP", "拉黑"]);
+  assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), ["设置设备别名", "修改设备名", "设置固定 IP", "拉黑"]);
   assert.equal(await menu.getByRole("separator").count(), 1);
   assert.ok(await menu.getByRole("menuitem").evaluateAll(items => items.every(item => item.clientHeight >= 40)));
   await page.keyboard.press("Escape");

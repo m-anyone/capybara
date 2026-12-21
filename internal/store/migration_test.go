@@ -18,7 +18,7 @@ func checkMigrationVersion(t *testing.T, q queryer, want int) {
 
 func TestNewDatabaseTables(t *testing.T) {
 	db := openStore(t, filepath.Join(t.TempDir(), "data", "test.db"))
-	const want = "device_cleanups,device_history,power_cycles,sessions,settings,traffic_archive_days,traffic_resets,traffic_totals"
+	const want = "device_aliases,device_cleanups,device_history,power_cycles,sessions,settings,traffic_archive_days,traffic_resets,traffic_totals"
 	var tables string
 	if err := db.db.QueryRowContext(t.Context(), `SELECT group_concat(name ORDER BY name)
 		FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'`).Scan(&tables); err != nil {
@@ -55,6 +55,9 @@ func TestReopenVersion10(t *testing.T) {
 	if _, err := db.DeviceCleanups(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	if aliases, err := db.DeviceAliases(t.Context()); err != nil || len(aliases) != 0 {
+		t.Fatalf("initial aliases: %v, %v", aliases, err)
+	}
 	var note string
 	if err := raw.QueryRow("SELECT note FROM device_notes WHERE mac='02:11:22:33:44:55'").Scan(&note); err != nil || note != "书房" {
 		t.Fatalf("legacy data: %q, %v", note, err)
@@ -76,14 +79,14 @@ func TestDeviceHistoryMigrationRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer trial.Close()
-	if _, err := trial.tx.Exec("SELECT last_seen FROM device_history UNION ALL SELECT last_seen FROM device_cleanups"); err != nil {
+	if _, err := trial.tx.Exec("SELECT last_seen FROM device_history UNION ALL SELECT last_seen FROM device_cleanups UNION ALL SELECT alias FROM device_aliases"); err != nil {
 		t.Fatal(err)
 	}
 	if err := trial.Close(); err != nil {
 		t.Fatal(err)
 	}
 	var count int
-	if err := raw.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name IN ('device_history','device_cleanups')").Scan(&count); err != nil || count != 0 {
+	if err := raw.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name IN ('device_history','device_cleanups','device_aliases')").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("device tables after rollback: %d, %v", count, err)
 	}
 	db := openStore(t, path)

@@ -22,6 +22,10 @@ func TestUpgradeSnapshot(t *testing.T) {
 	if err := db.SetPort(t.Context(), 9020); err != nil {
 		t.Fatal(err)
 	}
+	const mac = "02:11:22:33:44:55"
+	if _, err := db.SetDeviceAlias(t.Context(), mac, "", "书房电脑"); err != nil {
+		t.Fatal(err)
+	}
 	var account [32]byte
 	id, _, err := db.Create(t.Context(), "", account)
 	if err != nil {
@@ -43,6 +47,9 @@ func TestUpgradeSnapshot(t *testing.T) {
 	copy := openStore(t, path)
 	if got, err := copy.Port(t.Context()); err != nil || got != 9020 {
 		t.Fatal("invalid settings")
+	}
+	if aliases, err := copy.DeviceAliases(t.Context()); err != nil || aliases[mac] != "书房电脑" {
+		t.Fatalf("snapshot aliases: %v, %v", aliases, err)
 	}
 	checkSession(t, copy, id, account, true)
 }

@@ -5,6 +5,7 @@ import type { DeviceProxy } from "../api/proxy";
 import { Editor, type DialogProps } from "../proxy/Editor";
 import { currentNode, inventory } from "../proxy/model";
 import { useProxy } from "../proxy/useProxy";
+import { DeviceLabel } from "./DeviceLabel";
 import type { SessionExpired } from "./useDeviceList";
 
 const modes = { direct: "直连", smart: "智能分流", global: "全局代理" };
@@ -21,7 +22,7 @@ function DeviceEditor({ device, original, ...props }: DialogProps & { device: De
   return (
     <Editor {...props} title="设备代理" disabled={unchanged || (mode !== "direct" && !selected)}
       command={{ action: "device", mac: device.mac, revision: original?.revision ?? "", mode, target: mode === "direct" ? "" : target }}>
-      <p>{device.hostname || "未知设备"} · {device.mac.toUpperCase()}</p>
+      <DeviceLabel device={device} />
       <Select fullWidth isDisabled={busy} value={mode} onChange={value => {
         if (value === "direct" || value === "smart" || value === "global") setMode(value);
       }}>

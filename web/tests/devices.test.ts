@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { forgetDevice, loadDevices, validMAC, type Device } from "../src/api/devices.ts";
+import { deviceName, forgetDevice, loadDevices, validMAC, type Device } from "../src/api/devices.ts";
 import { message, SessionError } from "../src/api/session.ts";
 import { deviceBand } from "../src/devices/connection.ts";
 import { lastOnline } from "../src/devices/lastSeen.ts";
@@ -50,6 +50,16 @@ test("读取旧版设备响应时只保留当前字段", async t => {
   assert.deepEqual((await loadDevices())?.devices, [{ ...row, mac }]);
 });
 
+test("优先显示设备别名并保留原主机名, 清空后回到设备名或未知设备", async t => {
+  const named = { ...row, alias: "客厅平板" };
+  t.mock.method(globalThis, "fetch", async () => Response.json({ devices: [named] }));
+  const device = (await loadDevices())!.devices[0];
+  assert.equal(deviceName(device), named.alias);
+  assert.equal(device.hostname, row.hostname);
+  assert.equal(deviceName({ ...device, alias: "" }), row.hostname);
+  assert.equal(deviceName({ hostname: "" }), "未知设备");
+});
+
 test("设备标识只接受格式完整的非零单播 MAC", () => {
   assert.ok(validMAC(row.mac));
   for (const invalid of [
@@ -62,6 +72,7 @@ test("校验连接设备响应结构", async t => {
   const api = t.mock.method(globalThis, "fetch", async () => Response.json({}));
   for (const patch of [
     { mac: null }, { addresses: [1] }, { connection: "bad" }, { connectedSeconds: -1 },
+    { alias: null }, { alias: "a\nb" }, { alias: " " }, { alias: "灯".repeat(65) },
     { signal: "none" }, { ssid: null }, { band: 5 }, { interface: [] }, { hostname: undefined }, { fixedIp: "fd00::1" },
     { online: "yes" }, { blocked: 1 }, { lastSeen: 0 }, { lastSeen: -1 }, { lastSeen: 1.1 }, { lastSeen: Number.MAX_SAFE_INTEGER },
     { lastAddresses: [0] }, { lastAddresses: null }, { online: false, forgetRevision: "bad" }, { forgetRevision: "a".repeat(32) },

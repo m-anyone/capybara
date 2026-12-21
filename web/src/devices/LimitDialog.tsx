@@ -2,6 +2,7 @@ import { Button, Form, InputGroup, Label, Modal, Spinner, TextField } from "@her
 import { useState, type FormEvent } from "react";
 import type { Device } from "../api/devices";
 import { formatMbps, parseMbps, type DeviceLimit } from "../api/limits";
+import { DeviceLabel } from "./DeviceLabel";
 
 interface Props {
   device: Device;
@@ -40,7 +41,7 @@ export function LimitDialog({ device, limit, active, offloading, busy, error, on
           <Form onSubmit={submit}>
             <Modal.Header><Modal.Heading>{limit ? "修改限速" : "设置限速"}</Modal.Heading></Modal.Header>
             <Modal.Body className="flex flex-col gap-3">
-              <p className="wrap-anywhere">{device.hostname || "未知设备"} · {device.mac.toUpperCase()}</p>
+              <DeviceLabel device={device} />
               {fields.map(([key, label]) => (
                 <TextField key={key} fullWidth autoFocus={key === "download"} isReadOnly={busy}
                   isInvalid={parseMbps(draft[key]) === null} value={draft[key]}

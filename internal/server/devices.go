@@ -48,6 +48,14 @@ type deviceView struct {
 	plan store.DeviceCleanup
 }
 
+// 别名也在忘记设备的确认范围内. 空别名沿用原版本, 恢复任务只记录需要逐项清理的系统配置.
+func (v deviceView) forgetRevision() string {
+	return openwrt.Revision(struct {
+		store.DeviceCleanup
+		Alias string `json:",omitempty"`
+	}{v.plan, v.row.Alias})
+}
+
 func (a *api) deviceList(ctx context.Context) ([]openwrt.Device, string, error) {
 	a.history.mu.Lock()
 	views, zone, err := a.deviceViews(ctx, false)
@@ -62,7 +70,7 @@ func (a *api) deviceList(ctx context.Context) ([]openwrt.Device, string, error) 
 			d.Addresses = []string{}
 		}
 		if !d.Online && !d.Blocked && !d.ConfigError {
-			d.ForgetRevision = openwrt.Revision(view.plan)
+			d.ForgetRevision = view.forgetRevision()
 		}
 		devices = append(devices, d)
 	}
@@ -109,6 +117,20 @@ func (a *api) deviceViews(ctx context.Context, cleanup bool) (map[string]deviceV
 	for _, d := range inventory.Online {
 		d.Online, d.LastSeen = true, now.Unix()
 		views[d.MAC] = deviceView{row: d}
+	}
+	// 仅有配置的设备也可设置别名. 系统配置移除后保留别名, 仍可在离线列表中清空或忘记.
+	aliases, err := a.db.DeviceAliases(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	for mac, alias := range aliases {
+		v, exists := views[mac]
+		if !exists {
+			v.row = openwrt.Device{MAC: mac, Connection: "unknown", ConfigError: inventory.ConfigError}
+			v.plan.MAC = mac
+		}
+		v.row.Alias = alias
+		views[mac] = v
 	}
 	for _, cfg := range inventory.Configured {
 		v, exists := views[cfg.MAC]

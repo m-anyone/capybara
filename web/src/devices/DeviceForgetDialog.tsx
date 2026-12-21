@@ -2,6 +2,7 @@ import { Button, Modal, Spinner } from "@heroui/react";
 import { useState } from "react";
 import { forgetDevice, type Device } from "../api/devices";
 import { message, SessionError } from "../api/session";
+import { DeviceLabel } from "./DeviceLabel";
 import { lastOnline } from "./lastSeen";
 import type { DeviceList, SessionExpired } from "./useDeviceList";
 
@@ -42,13 +43,13 @@ export function DeviceForgetDialog({ device, list, onChange, onClose }: Props) {
           <Modal.Header><Modal.Heading>忘记设备</Modal.Heading></Modal.Header>
           <Modal.Body className="flex flex-col gap-3">
             <div className="wrap-anywhere">
-              <p className="font-medium">{device.hostname && device.hostname + " · "}{device.mac.toUpperCase()}</p>
+              <p className="font-medium"><DeviceLabel device={device} /></p>
               {device.lastSeen && <p className="text-sm text-muted">
                 最后在线 {lastOnline(device.lastSeen, list.routerTime, list.timeZone).absolute}
               </p>}
               {device.fixedIp && <p className="text-sm text-muted">固定 IP {device.fixedIp}</p>}
             </div>
-            <p>将清除这台设备的连接记录, 设备名, 固定 IP{device.proxyConfigured ? ", 代理设置" : " "}和限速. 流量统计单独保留.</p>
+            <p>将清除这台设备的连接记录, {device.alias && "别名, "}设备名, 固定 IP{device.proxyConfigured ? ", 代理设置" : " "}和限速. 流量统计单独保留.</p>
             {failure && <p role="alert" className="text-danger">{message(failure)}</p>}
           </Modal.Body>
           <Modal.Footer>
