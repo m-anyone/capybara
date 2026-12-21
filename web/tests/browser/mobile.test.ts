@@ -49,7 +49,17 @@ test("状态页刷新公网速率和网络数量, 离线和读数缺失时保留
   assert.deepEqual(await values.allTextContents(), ["1023.75 MB/s", "1 KB/s", "12 个", "123 台"]);
   for (const width of [320, 390, 741, 981, 1280]) {
     await page.setViewportSize({ width, height: 844 });
+    await checkAlignment(page, ".status-card", ".card__title", ".card__title svg");
     await checkAlignment(page, ".network-metrics > div", "dt", "dt svg");
+    assert.ok(await page.locator(".wan-rates").evaluate(el => ["dt", "dd"].every(tag => {
+      const [download, upload] = el.querySelectorAll(tag);
+      return Math.abs(download.getBoundingClientRect().top - upload.getBoundingClientRect().top) <= 1;
+    })), `${width}px 上下行速率错行`);
+    assert.ok(await page.locator(".status-trend").evaluateAll(charts => charts.length === 3 && charts.every(chart => {
+      const graph = chart.getBoundingClientRect();
+      const card = chart.closest(".card")!.getBoundingClientRect();
+      return graph.width > 100 && graph.left >= card.left && graph.right <= card.right;
+    })), `${width}px 趋势图宽度不足或溢出`);
     assert.ok(await values.evaluateAll(items => items.every(item =>
       item.scrollWidth <= item.clientWidth + 1 && item.clientHeight <= parseFloat(getComputedStyle(item).lineHeight) + 1
     )), `${width}px 网络指标换行或溢出`);
@@ -91,6 +101,7 @@ test("状态页在手机和桌面展示硬盘使用率, 刷新时独立处理缺
   const disk = page.getByRole("meter", { name: "硬盘使用率" });
   const memory = page.getByRole("meter", { name: "内存使用率" });
   await disk.getByText("43.05 MiB / 880.13 MiB").waitFor();
+  assert.equal(await disk.evaluate(el => el.classList.contains("meter--danger")), false);
   assert.equal(await disk.getAttribute("aria-valuetext"), "5%");
   assert.equal(await disk.getAttribute("aria-valuenow"), String(session.system.disk.used));
   assert.equal(await disk.getAttribute("aria-valuemax"), String(session.system.disk.total));
@@ -103,7 +114,7 @@ test("状态页在手机和桌面展示硬盘使用率, 刷新时独立处理缺
 
   // 用手动刷新模拟设备先缺少统计, 随后恢复上报.
   await page.getByText("自动刷新", { exact: true }).tap();
-  let usage: typeof session.system.disk | undefined;
+  let usage: { used: number | null; total: number } | undefined;
   await page.route("**/api/session", route => route.fulfill({ json: {
     ...session, system: { ...session.system, disk: usage },
   } }));
@@ -111,6 +122,14 @@ test("状态页在手机和桌面展示硬盘使用率, 刷新时独立处理缺
   await page.locator(".resources").getByText("暂不可用").waitFor();
   assert.equal(await disk.count(), 0);
   assert.equal(await memory.getAttribute("aria-valuetext"), "28%");
+  usage = { used: 900, total: 1000 };
+  await button(page, "刷新").tap();
+  await disk.getByText("90%").waitFor();
+  assert.ok(await disk.evaluate(el => el.classList.contains("meter--danger")));
+  usage = { used: null, total: 2 ** 30 };
+  await button(page, "刷新").tap();
+  await page.locator(".resources").getByText("暂不可用").waitFor();
+  assert.equal(await disk.count(), 0);
   usage = { used: 2 ** 30, total: 2 ** 30 };
   await button(page, "刷新").tap();
   await disk.getByText("1 GiB / 1 GiB").waitFor();

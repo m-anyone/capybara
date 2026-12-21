@@ -34,6 +34,8 @@ const icons = {
   router: <><rect x="2" y="12" width="20" height="8" rx="2.5"/><path d="M6 12V4m12 8V4M6 16h.01M10 16h.01m5 0h3"/></>,
   cpu: <><rect x="5" y="5" width="14" height="14" rx="2.5"/><rect x="9" y="9" width="6" height="6" rx="1"/>
     <path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></>,
+  memory: <><rect x="2" y="5" width="20" height="12" rx="2"/>
+    <path d="M6 9v4m4-4v4m4-4v4m4-4v4M6 17v2m4-2v2m4-2v2m4-2v2"/></>,
   globe: <><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></>,
   lan: <><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="2" y="16" width="7" height="5" rx="1"/>
     <rect x="15" y="16" width="7" height="5" rx="1"/><path d="M12 8v4m-6.5 4v-4h13v4"/></>,
