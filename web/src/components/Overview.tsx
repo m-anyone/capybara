@@ -25,7 +25,7 @@ interface Props {
 export default function Overview({ session, onChange }: Props) {
   const navigation = useNavigation();
   const showingStatus = navigation.page === "status";
-  const status = useStatus(onChange, showingStatus);
+  const status = useStatus(session.system, onChange, showingStatus);
   const logs = useLogs(navigation.page === "logs", onChange);
   const devices = useDeviceList(navigation.page === "devices", onChange);
 

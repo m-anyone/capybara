@@ -13,7 +13,7 @@ export function initialStatus() {
 
 export function createRefresh(
   auto: boolean,
-  onChange: (session: Session | null) => void,
+  onChange: (session: Session | null, updatedAt: Date) => void,
   update: (patch: Partial<ReturnType<typeof initialStatus>>) => void,
 ) {
   let active: { action: Action; controller: AbortController } | undefined;
@@ -46,9 +46,10 @@ export function createRefresh(
       else if (typeof action === "object") session = await setHostname(action.hostname, action.expected);
       else session = await currentSession(AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
       if (controller.signal.aborted) return;
-      if (session) update({ updatedAt: new Date(), error: "" });
+      const updatedAt = new Date();
+      if (session) update({ updatedAt, error: "" });
       else ended = true;
-      onChange(session);
+      onChange(session, updatedAt);
     } catch (cause) {
       if (typeof action === "object") throw cause;
       if (!controller.signal.aborted) update({ error: message(cause) });
