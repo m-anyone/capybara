@@ -39,6 +39,7 @@ type Image struct {
 	path    string
 	lock    *os.File
 	digest  [sha256.Size]byte
+	resize  *resizePlan
 }
 
 type Client struct {
