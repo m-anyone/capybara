@@ -56,6 +56,12 @@ func serve(ctx context.Context, addr, path, cronPath string, trial *update.Trial
 		if !restart || ctx.Err() != nil {
 			return err
 		}
+		// 本轮启动可能已经迁移数据目录, 重新打开和恢复都使用当前实际路径.
+		current, pathErr := store.DatabasePath(s.cronPath)
+		if pathErr != nil {
+			return pathErr
+		}
+		s.path = current
 		// exec 成功后内核直接接管. 快照写入或进程切换失败时重新打开当前版本.
 		s.trial, s.recovery = nil, nil
 		failure = "restart"
@@ -69,7 +75,7 @@ func serve(ctx context.Context, addr, path, cronPath string, trial *update.Trial
 		}
 		// 交接失败后继续运行旧版, 将未清理的文件纳入同一套恢复检查.
 		if cleanupErr != nil {
-			s.recovery, err = update.Recover(path)
+			s.recovery, err = update.Recover(s.path)
 			if err != nil {
 				diagnostics.Warn(ctx, "service.recovery", "failed", diagnostics.Reason("storage"))
 			}
@@ -130,6 +136,21 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 	rt.WiFiRecoveryStatus = device.WiFiRecoveryStatus
 	rt.UpgradeRebootGuard = device.UpgradeRebootGuard
 	rt.FinishUpdate = func() error { return s.recovery.Finish(s.trial) }
+	if s.addr == "" && s.cronPath == store.DefaultPath && failure != "rollback" && program.Supported() {
+		rt.MigrateInstallation = func(ctx context.Context) error {
+			// 后台重试可能遇到已下载的下一版. 待它完成切换或清理, 再迁移登记的路径.
+			if program.HasStaged() {
+				return rebootlock.ErrBusy
+			}
+			err := openwrt.MigrateInstallation(ctx, initScript)
+			// 即使只完成了部分原子交换, 后续更新也必须跟随真实路径.
+			path, resolveErr := store.DatabasePath(s.cronPath)
+			if resolveErr != nil {
+				return errors.Join(err, resolveErr)
+			}
+			return errors.Join(err, program.RefreshInstallation(path))
+		}
+	}
 	rt.ScheduleTraffic = func(ctx context.Context, apply bool, expected string) (openwrt.ArchiveSchedule, error) {
 		// 已登记的归档命令继续使用稳定的数据库入口.
 		return device.TrafficSchedule(ctx, s.cronPath, apply, expected)

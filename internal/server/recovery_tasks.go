@@ -18,6 +18,7 @@ const (
 	recoverLimits
 	recoverArchive
 	recoverUpdate
+	recoverInstallation
 	recoverDeviceName
 	recoverDeviceIP
 	recoveryCount
@@ -26,13 +27,13 @@ const (
 var recoveryNames = [recoveryCount]string{
 	recoverWiFi: "wifi", recoverZone: "timezone",
 	recoverLimits: "limits", recoverReboot: "reboot", recoverArchive: "archive",
-	recoverUpdate:     "update",
+	recoverUpdate: "update", recoverInstallation: "installation",
 	recoverDeviceName: "device-hostname",
 	recoverDeviceIP:   "device-ip",
 }
 
 func (id recoveryKind) mode() activityMode {
-	if id == recoverReboot || id == recoverUpdate {
+	if id == recoverReboot || id == recoverUpdate || id == recoverInstallation {
 		return exclusiveChange
 	}
 	return sharedChange
@@ -69,6 +70,8 @@ func (a *api) retryRecovery(ctx context.Context, id recoveryKind) bool {
 		return a.retryArchive(ctx)
 	case recoverUpdate:
 		return a.cleanupUpdate(ctx, true)
+	case recoverInstallation:
+		return a.migrateInstallation(ctx, true)
 	}
 	return false
 }
@@ -113,6 +116,28 @@ func (a *api) cleanupUpdate(ctx context.Context, retry bool) bool {
 		diagnostics.Warn(ctx, "service.cleanup", "retry", diagnostics.Reason("storage"))
 	case err == nil && retry:
 		diagnostics.Info(ctx, "service.cleanup", "recovered")
+	}
+	// 更新记录引用旧路径. 清理成功后在同一把独占锁内首次迁移, 后续重试独立调度.
+	if err == nil && a.migrateInstallation(ctx, false) {
+		a.scheduleRecovery(recoverInstallation)
+	}
+	return err != nil && !blocked
+}
+
+func (a *api) migrateInstallation(ctx context.Context, retry bool) bool {
+	if a.runtime.MigrateInstallation == nil {
+		return false
+	}
+	err := a.runtime.MigrateInstallation(ctx)
+	blocked := errors.Is(err, openwrt.ErrMigrationConflict)
+	wasBlocked := a.migrationBlocked.Swap(blocked)
+	switch {
+	case blocked && !wasBlocked:
+		diagnostics.Warn(ctx, "service.migration", "skipped", diagnostics.Reason("conflict"))
+	case err != nil && (!retry || wasBlocked) && !blocked:
+		diagnostics.Warn(ctx, "service.migration", "retry", diagnostics.Reason("unavailable"))
+	case err == nil && retry:
+		diagnostics.Info(ctx, "service.migration", "recovered")
 	}
 	return err != nil && !blocked
 }

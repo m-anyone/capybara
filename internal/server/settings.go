@@ -23,6 +23,8 @@ type Runtime struct {
 	Version            string
 	Updater            Updater
 	UpdateFailure      string
+	// MigrateInstallation 在完成升级清理后独占运行, 可由系统恢复任务重新调用.
+	MigrateInstallation func(context.Context) error
 }
 
 type serviceSettings struct {

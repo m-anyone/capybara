@@ -45,6 +45,7 @@ for (const width of [320, 1280]) {
         { id: "device-hostname", state: "blocked" },
         { id: "device-ip", state: "blocked" },
         { id: current === revision ? "update" : "reboot", state: "waiting" },
+        ...(current === changed ? [{ id: "installation", state: "blocked" }] : []),
       ];
       return route.fulfill({ status: post ? 202 : 200, json: { revision: current, tasks } });
     });
@@ -66,6 +67,9 @@ for (const width of [320, 1280]) {
     await retry.tap();
     await panel.getByText(/恢复状态已变化/).waitFor();
     await panel.getByText(/重启计划的保护措施/).waitFor();
+    await panel.getByText("安装目录迁移", { exact: true }).waitFor();
+    await panel.getByText(/已暂停迁移.*\/opt\/capybara/).waitFor();
+    assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     assert.deepEqual(writes, [{ id: "timezone", expected: revision }]);
     await retry.tap();
     await timezone.getByText("正在处理").waitFor();

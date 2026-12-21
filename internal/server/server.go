@@ -70,6 +70,7 @@ type api struct {
 	recovery          recoveryQueue
 	rebootPending     atomic.Bool
 	updateBlocked     atomic.Bool
+	migrationBlocked  atomic.Bool
 	deviceNameBlocked atomic.Bool
 	deviceIPBlocked   atomic.Bool
 	zonePending       atomic.Uint64

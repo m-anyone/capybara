@@ -7,7 +7,7 @@ var actions = map[string]string{
 	"service.download": "下载更新", "service.restart": "重启服务",
 	"service.recover_old": "升级中断后恢复原版本", "service.recover_new": "升级中断后完成新版本迁移",
 	"service.cleanup": "清理升级临时文件", "service.recovery": "恢复中断的升级",
-	"service.debug": "设置调试模式",
+	"service.debug": "设置调试模式", "service.migration": "迁移安装目录",
 	"service.start": "启动服务", "service.stop": "停止服务", "service.fatal": "服务运行", "service.shutdown": "记录关机",
 	"service.logs": "读取日志", "service.debug_on": "开启调试模式", "service.debug_off": "关闭调试模式",
 	"auth.login": "登录", "auth.logout": "退出登录", "auth.session": "验证会话",

@@ -1,0 +1,101 @@
+package openwrt
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"capybara/internal/layout"
+)
+
+var ErrMigrationConflict = errors.New("请核对卡皮巴拉安装文件")
+
+// MigrateInstallation 由完成更新清理的服务调用. 进程一直持有更新锁,
+// 使用原位交换保留正在运行的映像, 数据库连接和 procd 的启动状态.
+func MigrateInstallation(ctx context.Context, script string) error {
+	i, err := systemInstaller()
+	if err != nil {
+		return err
+	}
+	source, err := os.Open("/proc/self/exe")
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	return i.migrate(ctx, source, script)
+}
+
+func (i serviceInstaller) migrate(ctx context.Context, source *os.File, script string) error {
+	info, err := source.Stat()
+	if err != nil {
+		return err
+	}
+	program := i.file(layout.Bin, layout.Program, source, info.Size())
+	init := i.script(script)
+	data := filepath.Join(i.root, layout.DataLink)
+	if program.linked() && init.linked() && layout.TrustedLink(data, filepath.Join(i.root, layout.Data)) {
+		// 最后一次交换可能已生效但目录同步失败, 重试时补齐两侧的持久化.
+		return migrationError(errors.Join(syncConfigDir(filepath.Dir(init.entry)), syncConfigDir(filepath.Dir(init.path))))
+	}
+	unlock, err := i.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	// 只接管由标准 procd 脚本启动的当前进程. 单独运行和已撤回的服务保留原状.
+	if _, err := os.Lstat(init.entry); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, pid, err := i.registration(probe)
+	if errors.Is(err, errRegistrationConflict) {
+		return errors.Join(ErrMigrationConflict, err)
+	}
+	if err != nil || pid != os.Getpid() {
+		return err
+	}
+	if err := i.inspectFiles(&program, &init, false); err != nil {
+		return migrationError(err)
+	}
+	// 重试时文件可能已被另一个版本替换. 只移动仍指向本进程映像的既有入口.
+	current, err := os.Stat(program.entry)
+	if err != nil || !os.SameFile(current, info) {
+		return fmt.Errorf("%w: %s", ErrMigrationConflict, program.entry)
+	}
+	if init.legacy == nil && (init.installed == nil || !init.linked()) {
+		return fmt.Errorf("%w: %s", ErrMigrationConflict, init.entry)
+	}
+	if _, err := os.Stat(data); err != nil {
+		return migrationError(err)
+	}
+	if _, err := os.Lstat(init.pendingEntry()); !os.IsNotExist(err) {
+		return fmt.Errorf("%w: %s", ErrMigrationConflict, init.pendingEntry())
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := i.directories(true); err != nil {
+		return migrationError(err)
+	}
+	return migrationError(i.migrateFiles(&program, &init))
+}
+
+// 短暂的设备和存储故障交给调度器. 目录冲突或管理员改动等待核对后重试.
+func migrationError(err error) error {
+	if err == nil {
+		return nil
+	}
+	for _, retry := range []error{syscall.EIO, syscall.ENOSPC, syscall.EROFS, syscall.EBUSY, syscall.EMFILE, syscall.ENFILE, syscall.ENOMEM, syscall.ETIMEDOUT, syscall.EAGAIN} {
+		if errors.Is(err, retry) {
+			return err
+		}
+	}
+	return errors.Join(ErrMigrationConflict, err)
+}
