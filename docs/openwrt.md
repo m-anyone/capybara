@@ -15,6 +15,8 @@
 
 卸载服务时移除受管的 procd 脚本和开关机链接, 保留程序, 数据和独立脚本. OpenWrt 继续管理 UCI 配置, cron 任务, 系统日志和 `/var/run` 中的临时文件. 系统固件升级的备份清单会同时保留独立网络脚本的入口和对应内容.
 
+[设备代理](proxy.md)单独部署在 `/opt/capybara-proxy`. `/etc/init.d/capybara-proxy` 由 procd 管理, fw4 的 `capybara_proxy` include 和接口, DHCP 热插拔脚本负责重载. `config.json` 和 `template.json` 保存设置和内核模板, `data/` 保存订阅与规则缓存, `/var/run/capybara-proxy/config.json` 包含当前设备地址. `/lib/upgrade/keep.d/capybara-proxy` 登记升级保留项. 这些配置和备份含有订阅凭证, 应限制读取权限.
+
 ## 启动检查与恢复调度
 
 启动时优先确认在线升级的程序和数据库, 管理入口及防火墙. 这些启动检查通过后, 再处理允许后台重试的任务. 单项设置由 SQLite 事务或 OpenWrt 自身的配置提交机制保证一致性.
@@ -22,6 +24,8 @@
 [恢复任务](../internal/server/recovery_tasks.go)共用后台调度器. 每次重试先读取持久化记录或 OpenWrt 实际配置. 临时故障的重试间隔依次为 5, 10, 20, 40, 60 秒, 之后每分钟一次. 等待期间释放系统锁. 到期的互斥任务排队执行, 其余任务可独立恢复. 遇到人工修改或恢复记录异常时保留文件并记录冲突.
 
 手动重试通过 [恢复接口](api.md#服务设置与恢复)提交任务 ID 和版本, 与自动重试共用恢复逻辑. WiFi 恢复和限速脚本见[网络配置与流量统计](network.md).
+
+代理变更前写入 `/opt/capybara-proxy/transaction.json`, 启动或重载后确认控制器版本和网络配置. 中断后按阶段恢复原配置或继续清理旧文件. 设置页的恢复任务 ID 为 `proxy`.
 
 ## 系统参数
 
