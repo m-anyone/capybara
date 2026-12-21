@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/netip"
-	"net/url"
 	"slices"
 	"strings"
 	"unicode"
@@ -92,11 +91,6 @@ func validText(s string, n int) bool {
 	return strings.TrimSpace(s) != "" && utf8.RuneCountInString(s) <= n && strings.IndexFunc(s, unicode.IsControl) < 0 && !strings.ContainsRune(s, utf8.RuneError)
 }
 
-func validURL(s string) bool {
-	u, err := url.Parse(s)
-	return len(s) <= 4096 && err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil && u.Fragment == "" && !strings.ContainsAny(s, " \t\r\n")
-}
-
 func (c *Config) edit(q Command) error {
 	if err := c.check(q); err != nil {
 		return err
@@ -127,8 +121,8 @@ func (c *Config) edit(q Command) error {
 		if i >= 0 && s.URL == "" {
 			s.URL = c.Subscriptions[i].URL
 		}
-		if !validURL(s.URL) {
-			return errors.New("请填写完整的 HTTP 或 HTTPS 订阅地址")
+		if _, err := parseSubscriptionURL(s.URL); err != nil {
+			return err
 		}
 		if i >= 0 {
 			c.Subscriptions[i] = s

@@ -22,6 +22,14 @@ async function open(t: TestContext, width: number) {
     if (req.method() === "POST") {
       const body = req.postDataJSON();
       writes.push(body);
+      if (body.action === "subscription") {
+        // 订阅地址只在提交时写入, 返回列表仅含公开元数据和新的版本.
+        const { name, autoUpdate } = body;
+        const revision = writes.length.toString(16).padStart(32, "0");
+        const existing = state.subscriptions.find(sub => sub.id === body.id);
+        if (existing) Object.assign(existing, { name, autoUpdate, revision });
+        else state.subscriptions.push({ id: "created", name, autoUpdate, revision, nodes: [] });
+      }
       if (body.action === "device") {
         if (body.revision !== (state.devices[0]?.revision ?? "")) return route.fulfill({ status: 412 });
         state.devices = body.mode === "direct" ? [] : [{ ...body, revision: "d".repeat(32) }];
@@ -44,6 +52,42 @@ async function open(t: TestContext, width: number) {
 }
 
 for (const width of [320, 1280]) {
+  test(width + "px 添加和更换 Basic Auth 订阅地址时保留编码, 编辑留空沿用已保存的地址", async t => {
+    const { page, button, dialog, writes, visit, layout } = await open(t, width);
+    await visit("proxy-subscriptions");
+    await button("添加订阅").tap();
+    await dialog.getByText(/支持 HTTP Basic Auth, 建议使用 HTTPS/).waitFor();
+    await dialog.getByText("https://user:password@example.com/sub").waitFor();
+    const url = "https://first%40user:p%40ss%3Aword%2F%25@example.org/sub?token=ab%2Bc";
+    const replacement = "https://second%2Buser:s%23cr%3Ft@example.org/list";
+    const address = dialog.getByLabel("订阅地址");
+    const name = "认证订阅";
+    const card = page.locator(".proxy-card").filter({ hasText: name });
+    async function save() {
+      await layout();
+      await button("保存").tap();
+      await dialog.waitFor({ state: "hidden" });
+      assert.doesNotMatch(await card.innerText(), /first|second|example\.org/);
+    }
+    await dialog.getByLabel("订阅名称").fill(name);
+    await address.fill(url);
+    await save();
+    await card.getByRole("button", { name: "编辑" }).tap();
+    assert.equal(await address.inputValue(), "");
+    await address.fill(replacement);
+    await save();
+    await card.getByRole("button", { name: "编辑" }).tap();
+    assert.equal(await address.inputValue(), "");
+    await dialog.getByLabel("订阅名称").fill(name + " 2");
+    await save();
+    const change = { action: "subscription", name, autoUpdate: true };
+    assert.deepEqual(writes, [
+      { ...change, revision: "", url },
+      { ...change, id: "created", revision: "1".padStart(32, "0"), url: replacement },
+      { ...change, id: "created", revision: "2".padStart(32, "0"), name: name + " 2" },
+    ]);
+  });
+
   test(width + "px 代理子菜单, 订阅默认自动更新和跨订阅分组排序", async t => {
     const { page, button, dialog, writes, layout } = await open(t, width);
     if (width === 320) await button("打开主菜单").tap();

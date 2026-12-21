@@ -103,7 +103,7 @@ func TestProxyEditValidation(t *testing.T) {
 	m := isolated(t)
 	for _, bad := range []Command{
 		{Action: "subscription", Name: "bad", URL: "file:///etc/passwd"},
-		{Action: "subscription", Name: "bad", URL: "https://u:p@example.com/data"},
+		{Action: "subscription", Name: "bad", URL: "https://u@example.com/data"},
 		{Action: "subscription", Name: "\u0001", URL: "https://example.com"},
 		{Action: "group", Name: "g", Strategy: "select", Members: []Member{}},
 		{Action: "group", Name: "g", Strategy: "fallback", Members: []Member{{"s111", "node"}}},

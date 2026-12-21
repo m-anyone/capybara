@@ -1,4 +1,4 @@
-import { Button, Card, Chip, Input, Label, Switch, TextField } from "@heroui/react";
+import { Button, Card, Chip, Description, Input, Label, Switch, TextField } from "@heroui/react";
 import { useState } from "react";
 import type { Subscription } from "../api/proxy";
 import { Icon } from "../components/Icon";
@@ -28,6 +28,11 @@ function SubscriptionEditor({ original, ...props }: DialogProps & { original?: S
         <Label>订阅地址</Label>
         <Input type="url" autoComplete="off" autoCapitalize="none" spellCheck={false}
           placeholder={original ? "留空沿用原地址" : "https://"} />
+        <Description>
+          支持 HTTP Basic Auth, 建议使用 HTTPS.
+          <span className="block">https://user:password@example.com/sub</span>
+          用户名或密码中的 @ 请写成 %40.
+        </Description>
       </TextField>
       <Switch isSelected={autoUpdate} onChange={setAuto} isDisabled={busy}>
         <Switch.Content>

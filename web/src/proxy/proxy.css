@@ -1,4 +1,5 @@
 @import "@heroui/styles/components/checkbox.css" layer(components);
+@import "@heroui/styles/components/description.css" layer(components);
 @import "@heroui/styles/components/textarea.css" layer(components);
 
 .proxy-page { font-size: 14px; overflow-wrap: anywhere; }
