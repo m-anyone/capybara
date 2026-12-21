@@ -73,3 +73,11 @@
 使用默认数据库路径时, [固件更新接口](api.md#程序与固件更新)支持 OpenWrt 24.10 及以上正式版的同分支维护更新. 服务从[官方稳定版本列表](https://downloads.openwrt.org/.versions.json)查询版本, 按需通过 apk 或 opkg 安装 [owut](https://github.com/efahl/owut).
 
 owut 将设备型号, 系统版本和软件包清单提交给 [OpenWrt 固件构建服务](https://sysupgrade.openwrt.org/), 请求适配设备的镜像. 后台任务报告排队与下载进度, 下载完成后核验版本, 设备, 文件系统和 SHA-256 摘要. 安装前复查镜像和软件包状态, 将程序, 自启入口, SQLite 快照, 旧版迁移备份和受管的 nlbwmon 流量历史合入 [sysupgrade](https://github.com/openwrt/openwrt/blob/openwrt-25.12/package/base-files/files/sbin/sysupgrade) 的系统配置备份, 再由 OpenWrt 安装固件并重启.
+
+### 保留 ext4 根文件系统容量
+
+从系统页升级使用标准 GPT 和 combined-efi 镜像的 `armsr/armv8` 设备时, 卡皮巴拉读取已挂载根分区的设备号, 位置和 ext4 总块数. 目标是升级前的文件系统容量, 包含元数据开销, 因此会略大于 `df -h /` 显示的净容量. 升级前仍建议在其他设备上保存备份, UTM 可在关机时克隆整机.
+
+下载后核对镜像的分区表和文件系统. 如果镜像中的根文件系统更小, 在临时目录里用副本演练扩容并检查完整性. 优先复用本机的 `resize2fs` 和 `e2fsck`. 缺少工具的 apk 系统通过官方软件源安装到临时目录, opkg 系统可预先安装 `resize2fs` 和 `e2fsprogs`. 临时空间不足, 布局不兼容或演练失败时, 系统页提示原因并中止本次更新.
+
+确认安装时复查设备, 容量, 工具和固件. 一次性脚本随 sysupgrade 内存盘运行, 在平台写入镜像后核对根分区已卸载, 位置及写入摘要, 然后离线扩展到原块数, 复查 ext4 并由系统继续恢复配置和重启. 分区边界保持原值. 如果扩容失败, 脚本会再次核对设备并尝试从已验证镜像还原原始根分区. 系统页重连时比对升级前后的容量, 容量不足或读取失败时给出提示.

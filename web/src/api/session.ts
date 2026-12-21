@@ -4,6 +4,7 @@ import type { DeviceBlockUpdate } from "./deviceBlocks";
 import type { DeviceHostname } from "./deviceHostname";
 import type { DeviceIPUpdate } from "./deviceIP";
 import type { DeviceLimitUpdate } from "./limits";
+import type { FirmwareCommand } from "./firmware";
 import type { RecoveryCommand } from "./recovery";
 import type { RebootPlan } from "./reboot";
 import type { UpdateCommand } from "./update";
@@ -49,7 +50,7 @@ type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" |
   | "hosts" | "saveHosts" | "devices" | "deviceBlocks" | "deviceHostname" | "deviceIP"
   | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
   | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered" | "wifiHealth"
-  | "limits" | "logs" | "settings" | "update" | "recovery";
+  | "limits" | "logs" | "settings" | "update" | "firmware" | "firmwareRecovery" | "firmwareUpdate" | "recovery";
 type SystemSettings = {
   "/api/session/hostname": HostnameUpdate;
   "/api/session/hosts": HostList;
@@ -65,7 +66,7 @@ type Endpoint = "/api/session" | keyof SystemSettings
   | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup" | "/api/session/traffic-archive"
   | "/api/session/traffic-reset" | `/api/session/traffic-reset?mac=${string}`
   | "/api/session/recovery" | "/api/session/wifi" | "/api/session/wifi-health" | "/api/session/device-limits"
-  | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update";
+  | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update" | "/api/session/firmware";
 type WiFiUpdateBody = Omit<WiFiUpdate, "access"> & {
   access?: WiFiUpdate["access"] & { expectedAccess: WiFiAccess & { gateway: string } };
 };
@@ -102,6 +103,16 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     422: "在线更新需要安装在 /usr/bin/capybara 的 Linux ARM64 正式版",
     503: "服务繁忙, 请稍后重试",
   },
+  firmware: {
+    0: "固件更新状态响应异常, 请重新加载",
+    400: "固件更新请求无效, 请重新加载",
+    412: "固件更新状态已变化, 请核对后重新确认",
+    422: "当前系统暂时无法在线更新固件, 请重新加载查看原因",
+    423: "系统繁忙, 请稍后重试",
+    503: "固件更新暂时不可用, 请稍后重试",
+  },
+  firmwareRecovery: { 423: "请先在设置页完成系统恢复, 再确认安装固件" },
+  firmwareUpdate: { 423: "请先在设置页完成卡皮巴拉更新, 再确认安装固件" },
   logs: {
     0: "日志数据格式异常, 请稍后重试",
     400: "日志设置无效, 请检查后重试",
@@ -292,7 +303,7 @@ export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | SystemSettings[keyof SystemSettings]
-    | { mac: string; revision: string } | { expected: string } | RecoveryCommand
+    | { mac: string; revision: string } | { expected: string } | RecoveryCommand | FirmwareCommand
     | DeviceLimitUpdate | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {

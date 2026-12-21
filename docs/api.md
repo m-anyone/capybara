@@ -65,3 +65,4 @@ SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/
 
 - `/api/session/update` 使用 GET 读取本机更新状态. 开发版返回空的 `current` 和 `supported: false`, 三种更新操作均返回 HTTP 422. 正式版通过 POST 按顺序执行 `check`, `download` 和 `restart`. 下载和重启需携带已检查的版本号.
 - `/api/session/firmware` 使用 GET 读取本机 OpenWrt 版本和任务进度. POST 提交 `action` 和 `expected`, 分别为 `check`, `setup`, `download`, `install` 中的一项及上次读取的 `revision`. HTTP 202 表示已受理, 412 时重新读取并确认, 423 时等待冲突的任务完成.
+- 在支持[保留 ext4 容量](openwrt.md#保留-ext4-根文件系统容量)的设备上, 固件状态的 `rootBytes` 表示当前根文件系统的总字节数, 包括文件系统开销. 分区信息与目标容量由服务端读取并绑定到 `revision`. 下载进度中的 `size` 表示已下载的镜像字节数.

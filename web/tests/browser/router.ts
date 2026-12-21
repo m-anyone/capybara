@@ -46,6 +46,7 @@ const responses = {
   settings: { port: 8080, fixed: false },
   recovery: { revision: "a".repeat(32), tasks: [] },
   update: { state: "ready", current: "1.0.0", latest: "1.0.1", supported: true },
+  firmware: { state: "idle", current: session.system.version, revision: "a".repeat(32), needsSetup: false },
 };
 
 export async function openRouter(page: Page, signedIn = true) {
