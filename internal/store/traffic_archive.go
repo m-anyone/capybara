@@ -41,7 +41,7 @@ func scanTrafficTotal(row interface{ Scan(...any) error }) (string, TrafficCount
 	if err := row.Scan(&mac, &up, &down); err != nil {
 		return "", TrafficCounts{}, err
 	}
-	if !validTrafficMAC(mac) || len(up) != 8 || len(down) != 8 {
+	if !validDeviceMAC(mac) || len(up) != 8 || len(down) != 8 {
 		return "", TrafficCounts{}, errTrafficArchive
 	}
 	return mac, TrafficCounts{binary.BigEndian.Uint64(up), binary.BigEndian.Uint64(down)}, nil

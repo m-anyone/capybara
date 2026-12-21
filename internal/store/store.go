@@ -1,4 +1,4 @@
-// Package store 管理卡皮巴拉自己的设置和会话.
+// Package store 管理卡皮巴拉自己的设置, 会话和历史记录.
 package store
 
 import (
