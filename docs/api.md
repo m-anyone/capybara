@@ -1,0 +1,67 @@
+# HTTP 接口与会话
+
+## 登录与会话
+
+[服务端路由](../internal/server/server.go)以 `/api/session` 为入口. POST 登录, GET 查询状态, DELETE 登出. 写请求需要 `X-Capybara-Request: 1`. Cookie 使用 HttpOnly 和 SameSite=Strict, 有效期与 SQLite 中的会话一致.
+
+`internal/openwrt` 先确认本机 root 已设置密码, 再由 `http://127.0.0.1:80/ubus` 上的 rpcd 校验. 登录时仅借助 rpcd 校验密码. 后续请求通过卡皮巴拉的持久会话校验后, 用本机 ucode 和 ubus 查询设备状态.
+
+SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/opt/capybara/data/capybara.db`. 数据目录 (0700) 和数据库 (0600) 由 root 持有.
+
+- 设备名, 时区, DNS 映射和当前运行状态以 OpenWrt 为准. `settings` 表保存卡皮巴拉自身的配置. `sessions` 表保存随机 Cookie 的摘要, 绑定当前 root 凭据的校验值, 最近访问和到期时间. root 密码由 OpenWrt 管理.
+- 首次启动时会在一个事务中创建当前数据库结构 (版本 11). 已有的版本 10 数据库可直接使用, 保留原版本号和历史数据以便回滚. 遇到其他开发版本的数据库时, 服务会保留原文件并停止启动. 在调试环境中, 可先停止服务并另存数据库和同名伴随文件, 再启动服务创建空库. 新库需要重新登录.
+
+### 会话续期与清理
+
+- 每个会话从最后一次通过身份验证的请求开始计时, 默认连续闲置 3 天 (72 小时) 后过期. 状态页自动刷新等后台请求也会续期.
+- 闲置超时支持 1 分钟至 72 小时的整秒值. 修改设置后, 新登录使用新值, 已登录的浏览器沿用原时长. 退出登录时删除当前会话. 修改 root 密码或锁定账号后, 原会话在下次访问时失效.
+- 服务启动时, 登录时和服务运行期间每 15 分钟清理过期会话. 每次请求都会独立校验到期时间. 高频访问的时间戳合并写入 SQLite, 正常停服和升级前会保存最新记录. 突然断电时以最后一次写入为准, 可能提前最多 5 分钟过期.
+- SQLite 可以读取但续期写入失败时, 已验证的会话仍可在原有效期内查询状态和日志等信息. 浏览器保留原 Cookie, 配置修改暂时返回 503. 所有浏览器共用重试间隔, 从 5 秒开始逐次翻倍, 最长 60 秒. 间隔结束后由下一次有效访问重试. 可在日志中查看会话续期告警和恢复记录.
+
+## 多端同时编辑
+
+提交时带上打开编辑器时读取的原值或版本. 服务端先处理待恢复的变更, 再在写锁或事务中核对当前配置. 客户端遇到版本冲突时重新读取配置, 等待用户确认后再提交.
+
+- 设备主机名, 固定 IP, 拉黑状态, 限速和流量重置按 MAC 地址分别核对. 日常流量增长或其他设备的配置变动后, 当前编辑仍然有效.
+- 双频 WiFi 的两个频段共用一个热点版本, 包括密码和访问权限. 连接设备数量变化时版本保持有效. 服务重启后需重新获取热点版本.
+- 安装, 启动或修复流量统计服务前会再次核对服务状态. 需要的操作发生变化时, 客户端重新获取状态并等待确认.
+
+## 系统配置与重启
+
+- `GET /api/session/hostname` 返回运行名称 `hostname` 和已保存名称 `configured`. PUT 提交新名称 `hostname`, 并将读取的原值分别填入 `expectedHostname` 和 `expectedConfigured`. 409 表示结果待确认, 412 表示设备名已变化, 423 表示 OpenWrt 有待应用的系统配置.
+- `GET /api/session/timezone` 返回时区名称和规则对应的 `revision`. PUT 提交 `zone` 和原 `revision`. HTTP 412 表示时区配置已变化.
+- `GET /api/session/hosts` 返回自定义 DNS 记录和版本. PUT 提交 `hosts` 数组和原 `revision`. 每条记录包含 `name` 和 `ip`. HTTP 409 表示同名冲突, 412 表示列表已变化, 423 表示有待应用的 DHCP 修改.
+- `GET /api/session/reboot-plan` 读取定时重启计划. `PUT /api/session/reboot-plan` 提交目标计划的 `enabled`, `time` 和 `days`, 并在 `expected` 对象中提供读取时的这三个字段. 收到 HTTP 412 后重新读取计划, 核对后再提交. HTTP 409 表示 cron 任务表存在冲突.
+- `GET /api/session/power-history` 查询开关机记录, `POST /api/session/reboot` 请求立即重启.
+
+## 连接设备
+
+- `GET /api/session/devices` 读取连接设备列表, 有固定 IPv4 的设备另带 `fixedIp`.
+- `GET /api/session/device-hostname?mac=...` 读取设备的 `mac`, 已配置的 `hostname` 和 `revision`. 自动识别时 `hostname` 为空字符串. `PUT /api/session/device-hostname` 提交同一 MAC, 新主机名和原版本. HTTP 409 表示名称占用, 412 返回最新配置供重新确认, 422 表示需核对租约, 423 表示 DHCP 有暂存修改, 424 表示上次变更待恢复.
+- `GET /api/session/device-ip?mac=...` 读取设备的 `mac`, 固定 IPv4 `ip`, `revision` 和可用网段 `subnets` (含 `cidr` 和 `gateway`). `PUT /api/session/device-ip` 提交 `mac`, `ip` 和原 `revision`. 空地址表示取消固定. HTTP 409 表示地址占用, 412 返回最新状态供核对, 416 表示当前网段无法使用该地址, 422 表示租约需在 LuCI 中核对, 423 表示有暂存修改, 424 表示上次变更待恢复.
+- `/api/session/device-limits` 通过 GET 查询限速列表及生效状态. PUT 提交 `mac`, `upload`, `download` 和 `expected` 对象. `expected` 包含读取时该设备的 `upload` 和 `download`, 原来无限速时两项均填 0. 速率使用整数 Kbps. HTTP 412 表示原值已变化, 请重新读取并确认. HTTP 409 表示限速生效状态待确认, 由系统自动重试.
+
+## 流量统计
+
+- `GET /api/session/device-traffic?mac=...` 读取流量汇总, `states` 分别标记五档数据的状态, `resetAt` 表示设备重置时间.
+- `GET /api/session/traffic-reset?mac=...` 读取重置基准的 `revision`. POST 提交 `mac` 和 `revision`, 需要确认头 `X-Capybara-Confirm: reset-device-traffic`. 204 表示完成, 202 表示等待有效采样, 412 带 `X-Capybara-Reset-Changed: 1` 表示重置基准已变化.
+- `POST /api/session/traffic-setup` 提交操作前看到的状态 `expected`, 取值为 `missing`, `stopped`, `monthly` 或 `mismatch`. GET 查询进度, 收到 `changed` 后刷新服务状态并等待用户重新确认.
+
+## WiFi
+
+- `/api/session/wifi` 通过 GET 读取, POST 新增, PATCH 编辑, PUT 更新访问权限, DELETE 删除.
+  - 新增开放热点时指定 `"encryption":"none"`, `password` 可省略或传空字符串. WPA2, WPA2+3 和 WPA3 都需要密码.
+  - POST 的 `limit` 和 PATCH 的 `update.access.limit` 使用相同格式, 例如 `{"upload":2000,"download":10000}`. 两个方向都要填写整数 Kbps. 编辑时省略 `limit` 沿用原值, 两项均为 0 取消限速. 热点的 `revision` 包含限速配置.
+  - PATCH, PUT 和 DELETE 均需在顶层提交原始 `id`, `radio`, `ssid`, `revision` 和 `expectedRadios`. 数组 `expectedRadios` 包含打开弹窗时的全部网卡 ID, 可以按任意顺序提供. 缺失或格式无效时返回 400, 与当前分组或热点版本冲突时返回 409.
+  - 综合编辑用 `update` 携带变更字段, 其中 `access` 包含原权限快照. 例如从单频扩为双频时, `expectedRadios` 为 `["radio0"]`, `update.radios` 为 `["radio0","radio1"]`. 无线密码通过标准输入传给配置脚本.
+- `PUT /api/session/wifi-radio` 修改共享无线网卡. 热点和网卡写入返回 HTTP 424 时, 服务将自动重试待恢复的编辑. HTTP 409 带有 `X-Capybara-WiFi-Recovered: 1` 表示上次编辑已恢复, 本次操作需重新读取配置并确认后提交.
+
+## 服务设置与恢复
+
+- `/api/session/settings` 使用 GET 查询实际端口和启动参数覆盖状态, PUT 提交 `port` 和原端口 `expectedPort`. `/api/session/logs` 使用 PUT 提交 `debug` 和 `expectedDebugUntil`, 后者取自 GET 返回的 `debugUntil` (关闭时为 `null`). 两个接口均用 HTTP 412 提示配置已变化.
+- `GET /api/session/recovery` 返回当前恢复任务与版本号. `POST /api/session/recovery` 携带任务 ID 和原版本号, 仅提前处理已存在的恢复任务.
+
+## 程序与固件更新
+
+- `/api/session/update` 使用 GET 读取本机更新状态. 开发版返回空的 `current` 和 `supported: false`, 三种更新操作均返回 HTTP 422. 正式版通过 POST 按顺序执行 `check`, `download` 和 `restart`. 下载和重启需携带已检查的版本号.
+- `/api/session/firmware` 使用 GET 读取本机 OpenWrt 版本和任务进度. POST 提交 `action` 和 `expected`, 分别为 `check`, `setup`, `download`, `install` 中的一项及上次读取的 `revision`. HTTP 202 表示已受理, 412 时重新读取并确认, 423 时等待冲突的任务完成.
