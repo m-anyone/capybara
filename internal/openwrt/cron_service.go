@@ -22,9 +22,16 @@ func (m cronManager) command(ctx context.Context, action string) error {
 	return m.client.run(exec.CommandContext(ctx, cronService, action))
 }
 
-// rc.common 的 running 和 enabled 返回 1 表示关闭. 执行异常时保持原配置.
 func (m cronManager) check(ctx context.Context, action string) (bool, error) {
-	err := m.command(ctx, action)
+	ok, err := serviceStatus(m.command(ctx, action))
+	if err != nil {
+		return false, errUnavailable
+	}
+	return ok, nil
+}
+
+// rc.common 的 running 和 enabled 返回 1 表示关闭. 执行异常时保持原配置.
+func serviceStatus(err error) (bool, error) {
 	if err == nil {
 		return true, nil
 	}
@@ -32,7 +39,7 @@ func (m cronManager) check(ctx context.Context, action string) (bool, error) {
 	if errors.As(err, &status) && status.ExitCode() == 1 {
 		return false, nil
 	}
-	return false, errUnavailable
+	return false, err
 }
 
 func (m cronManager) state(ctx context.Context, dependencies ...string) (cronState, error) {

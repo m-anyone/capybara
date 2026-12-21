@@ -2,6 +2,41 @@
 
 面向 OpenWrt 的路由器管理界面. 用 OpenWrt 的 root 密码登录, 在状态页查看设备和网络信息, 查看连接设备, 管理 WiFi, 运行端口, 在线更新, 系统设置, 定时重启和自定义 host. Go 将 React, TypeScript 和 HeroUI 前端嵌入一个 Linux ARM64 可执行文件.
 
+## 首次安装
+
+从 [GitHub Releases](https://github.com/mebtte/capybara/releases) 下载 `capybara-linux-arm64.tar.gz`, 上传到 ARM64 路由器的 `/tmp` 目录. 以 root 身份通过 SSH 登录 OpenWrt, 执行以下命令.
+
+```sh
+dir=$(mktemp -d) && cd "$dir" &&
+  tar -xzf /tmp/capybara-linux-arm64.tar.gz &&
+  ./capybara install
+```
+
+如果程序已放在 `/usr/bin/capybara`, 直接运行 `capybara install`. 命令会安装程序及内嵌脚本, 通过 procd 启动服务并设置开机自启. 默认管理地址为 `http://路由器的局域网IP:8080/`, 用 OpenWrt 的 root 密码登录.
+
+安装中断后, 用同一版本重新执行安装命令即可继续. 重复执行会保留正在运行的实例和已有设置. 遇到内容不同的程序, 自定义启动脚本或开机链接冲突时, 命令会保留原文件并提示核对路径. 已安装的正式版可在 [设置中更新](#版本更新).
+
+启动失败时用 `logread -e capybara` 查看日志. 如果默认端口已占用, 可执行 `capybara config -port 9090` 切换到空闲端口, 再运行 `capybara install`.
+
+### 安装目录
+
+卡皮巴拉的持久文件集中在 `/opt/capybara`, 原来的命令和系统入口通过符号链接访问.
+
+| 实际位置 | 用途 | OpenWrt 入口 |
+| --- | --- | --- |
+| `/opt/capybara/capybara` | 主程序 | `/usr/bin/capybara` |
+| `/opt/capybara/init.d/capybara` | procd 服务脚本 | `/etc/init.d/capybara` |
+| `/opt/capybara/data/` | SQLite 数据库, WiFi 恢复记录和更新快照 | `/etc/capybara` |
+| `/opt/capybara/hooks/` | 管理入口和设备限速的独立脚本, nftables 规则和备份清单 | `/etc/hotplug.d/iface/`, `/etc/capybara-*.nft` 和 `/lib/upgrade/keep.d/` 中的对应文件 |
+
+OpenWrt 继续管理 UCI 配置, cron 任务, 系统日志和 `/var/run` 中的临时文件. 系统固件升级的备份清单会同时保留独立网络脚本的入口和对应内容.
+
+## 卸载系统服务
+
+以 root 身份通过 SSH 登录 OpenWrt, 执行 `capybara uninstall`. 命令会停止卡皮巴拉服务, 取消开机自启, 移除受管脚本 `/etc/init.d/capybara` 及其开机和关机链接. 卸载中断后可重复执行.
+
+卸载后保留 `/opt/capybara` 中的程序, 数据和独立脚本, 以及对应的命令和数据链接. 已配置的 cron 任务和网络规则继续生效. 运行 `capybara install` 可恢复服务并沿用原有设置.
+
 ## 本机调试
 
 在 UTM 中启动 `Capybara`. 虚拟机使用 [OpenWrt 25.12.6 ARM64 通用镜像](https://downloads.openwrt.org/releases/25.12.6/targets/armsr/armv8/), 分配 2 个 CPU 核心, 1 GiB 内存和 1 GiB 磁盘. 两块 VirtIO 网卡分别连接虚拟 LAN 与 NAT 出口. 以下端口只绑定到 Mac 的 `127.0.0.1`.
@@ -262,7 +297,7 @@ Go 服务使用 `log/slog` 输出单行 JSON, 通过 procd 接入 OpenWrt 的 lo
 
 ### 运行用户
 
-"设置" 页显示卡皮巴拉服务进程的用户名和有效 UID, 例如 `root UID 0`. 系统查不到用户名时只显示 UID. 排查在线更新时, 可对照 `ls -ln /usr/bin/capybara` 输出中的文件属主 UID.
+"设置" 页显示卡皮巴拉服务进程的用户名和有效 UID, 例如 `root UID 0`. 系统查不到用户名时只显示 UID. 排查在线更新时, 可对照 `ls -lnL /usr/bin/capybara` 输出中的实际文件属主 UID.
 
 手动解压 0.0.1 或 0.0.2 发布包时, OpenWrt 可能保留构建账号的 UID 和 GID `1001:1001`. 默认服务以 root 运行, 在线更新要求程序属主与运行用户一致. 确认 `/usr/bin/capybara` 是对应正式版的原始程序且属主为 1001 后, 用 root 登录 SSH, 执行以下命令修复一次.
 
@@ -364,7 +399,7 @@ Vite 会在终端显示开发地址, 默认是 [127.0.0.1:5173](http://127.0.0.1
 
 ## 本地配置与会话
 
-SQLite 文件位于 OpenWrt 的 `/etc/capybara/capybara.db`. 首次运行自动创建目录 (0700) 和数据库 (0600), 由 root 持有. 在项目目录通过 `make ssh` 登录调试虚拟机后, 可执行以下命令.
+SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/opt/capybara/data/capybara.db`. 数据目录 (0700) 和数据库 (0600) 由 root 持有. 在项目目录通过 `make ssh` 登录调试虚拟机后, 可执行以下命令.
 
 ```sh
 # 查看当前设置

@@ -26,7 +26,13 @@ var assets embed.FS
 // 发布构建与侧边栏共用同一个版本标签.
 var version string
 
+const usage = "usage: capybara install | capybara uninstall | capybara [-db path] [-listen address] [config [options] | version | record-shutdown | archive-traffic]"
+
 func main() {
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), usage)
+		flag.PrintDefaults()
+	}
 	addr := flag.String("listen", "", "override saved HTTP address (default 0.0.0.0:8080)")
 	dbPath := flag.String("db", store.DefaultPath, "SQLite database file in a private directory")
 	flag.Parse()
@@ -65,10 +71,14 @@ func run(addr, path string, args []string) error {
 		fmt.Println(version)
 		return nil
 	}
+	// 服务管理交给 procd, 数据库迁移和监听检查由正式进程负责.
+	if len(args) > 0 && (args[0] == "install" || args[0] == "uninstall") {
+		return serviceCommand(addr, path, args, os.Stdout)
+	}
 	shutdown := len(args) == 1 && args[0] == "record-shutdown"
 	archive := len(args) == 1 && args[0] == archiveCommand
 	if len(args) > 0 && args[0] != "config" && !shutdown && !archive {
-		return errors.New("usage: capybara [-db path] [-listen address] [config [options] | version | record-shutdown | archive-traffic]")
+		return errors.New(usage)
 	}
 	// 关机记录在系统已经进入关机流程后执行. 常规启动、配置命令和升级先保护数据库迁移.
 	guard := &rebootlock.Transition{Path: rebootlock.Path}
