@@ -68,6 +68,7 @@ test("窄屏设备入口移至内容区, 主列表和离线弹窗筛选互相独
   await page.getByLabel("搜索设备").fill("Desktop");
   await trigger.tap();
   await history.getByText("tablet").waitFor();
+  assert.equal(await history.getByRole("button", { name: /^有线 / }).count(), 0);
   await history.getByLabel("搜索设备").fill("书房");
   await button("关闭").tap();
   await history.waitFor({ state: "hidden" });
@@ -218,11 +219,12 @@ for (const width of [320, 390, 1280]) {
   test(`${width}px 在线设备按 WiFi 分组, 合并同名双频并支持搜索, 兼容长名称`, async t => {
     const ssid = "W".repeat(32);
     const wifi: Device = { ...online, mac: "02:12:34:56:78:9d", connection: "wifi", ssid: offline.ssid, band: "2g", hostname: "Phone" };
-    const { page, rows, button } = await open(t, width, [
+    const devices: Device[] = [
       online, wifi, { ...wifi, mac: "02:12:34:56:78:9e", ssid, hostname: "TV" },
       { ...wifi, mac: "02:12:34:56:78:9f", ssid: "", hostname: "Watch" },
       { ...wifi, mac: "02:12:34:56:78:90", band: "5g", hostname: "Phone5" }, offline,
-    ], false, false);
+    ];
+    const { page, rows, button } = await open(t, width, devices, false, false);
     const connections = page.getByRole("group", { name: "连接方式" });
     const options = connections.getByRole("button");
     const labels = await options.locator("bdi").allTextContents();
@@ -246,9 +248,22 @@ for (const width of [320, 390, 1280]) {
     await rows.getByText("TV").waitFor();
     assert.ok(await page.evaluate(() => [document.documentElement, ...document.querySelectorAll(".device-list, .device-summary, .device-networks")]
       .every(el => el.scrollWidth <= el.clientWidth + 1)));
+    await connections.getByRole("button", { name: "全部 5" }).tap();
+    assert.equal(await rows.count(), 5);
     await button("有线 1").tap();
     await rows.getByText("Desktop").waitFor();
-    await connections.getByRole("button", { name: "全部 5" }).tap();
+
+    // 最后一台有线设备离开时切回全部, 重新接入后保持选择.
+    devices.shift();
+    await button("刷新").tap();
+    await button("全部 4").waitFor();
+    assert.equal(await connections.getByRole("button", { name: /^有线 / }).count(), 0);
+    assert.equal(await button("全部 4").getAttribute("aria-pressed"), "true");
+    assert.equal(await rows.count(), 4);
+    devices.unshift(online);
+    await button("刷新").tap();
+    await button("有线 1").waitFor();
+    assert.equal(await button("全部 5").getAttribute("aria-pressed"), "true");
     assert.equal(await rows.count(), 5);
   });
 }

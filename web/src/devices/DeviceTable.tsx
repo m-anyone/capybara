@@ -19,6 +19,9 @@ export function DeviceTable({ list, rows, offline, onChange, edit }: Props) {
   const [filters, setFilters] = useState(allDevices);
   const [expanded, setExpanded] = useState("");
   const result = rows && filterDevices(rows, filters);
+  if (result && result.connection !== filters.connection) {
+    setFilters({ ...filters, connection: result.connection });
+  }
   return (
     <>
       {!rows && !list.error && <Spinner className="mx-auto my-10" />}
