@@ -1,4 +1,4 @@
-.device-limits {
+.device-limits, .device-proxy {
   padding-bottom: 16px;
   margin-bottom: 16px;
   border-bottom: 1px solid var(--separator);
@@ -12,12 +12,12 @@
 .limit-row { gap: 10px 14px; }
 .limit-row h3 { font-size: 15px; font-weight: 600; }
 .limit-values { gap: 8px 20px; }
-.limit-values dt, .device-limits p { font-size: 13px; }
+.limit-values dt, .device-limits p, .device-proxy p { font-size: 13px; }
 .limit-values dt { color: var(--muted); }
 .limit-values dd { font-weight: 600; white-space: nowrap; }
 .limit-actions { margin-left: auto; }
 .limit-actions .button { padding-inline: 10px; }
-.device-limits p { margin-top: 8px; }
+.device-limits p, .device-proxy p { margin-top: 8px; }
 @container (max-width: 540px) {
   .limit-values { width: 100%; }
   .limit-actions { margin-left: 0; }

@@ -1,5 +1,6 @@
 import type { Page } from "playwright";
 import { simulateWiFi } from "../../dev/wifiSimulation.ts";
+import { proxyState } from "../proxyFixture.ts";
 
 const routerTime = "2026-12-20T09:10:11+08:00";
 const mac = "02:12:34:56:78:9a";
@@ -21,6 +22,7 @@ export const session = {
 
 // 覆盖窄屏上容易撑开布局的长文本, 双频网络和多地址设备.
 const responses = {
+  proxy: proxyState(),
   hostname: { hostname: session.system.hostname, configured: session.system.hostname },
   "reboot-plan": { routerTime, time: "04:00", enabled: true, days: [1, 3, 5] },
   "power-history": { history: [{ started: routerTime, stopped: null, current: true }] },

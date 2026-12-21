@@ -1,0 +1,49 @@
+@import "@heroui/styles/components/checkbox.css" layer(components);
+@import "@heroui/styles/components/textarea.css" layer(components);
+
+.proxy-page { font-size: 14px; overflow-wrap: anywhere; }
+.proxy-page a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.proxy-card { padding: 24px 26px; gap: 16px; }
+.proxy-line, .proxy-node, .proxy-facts div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.proxy-line > *, .proxy-node > * { min-width: 0; }
+.proxy-line .button { flex-shrink: 0; }
+.proxy-stats, .proxy-facts {
+  display: grid;
+  gap: 12px 20px;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+}
+.proxy-facts { grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr)); align-items: start; }
+.proxy-facts div { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+.proxy-stats dt, .proxy-facts dt { color: var(--muted); }
+.proxy-facts dt { flex-shrink: 0; }
+.proxy-stats dd { @apply text-lg font-semibold; margin-top: 4px; }
+.proxy-nodes {
+  max-height: clamp(140px, 32dvh, 340px);
+  overflow-y: auto;
+  padding-inline: 4px;
+}
+.proxy-node {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  min-height: 44px;
+}
+.proxy-node + .proxy-node { border-top: 1px solid var(--separator); }
+.proxy-node[draggable="true"] { cursor: grab; }
+/* 超长节点名换行时, 复选框和延迟值与第一行对齐. */
+.proxy-nodes .checkbox__content {
+  align-items: flex-start;
+  padding-block: 12px;
+}
+.proxy-nodes .checkbox__control, .proxy-nodes .checkbox__content > span.text-xs { margin-top: 2px; }
+@media (max-width: 680px) {
+  .proxy-card { padding: 16px; gap: 14px; }
+  .proxy-stats { grid-template-columns: 1fr; }
+  .proxy-stats div { display: flex; justify-content: space-between; align-items: center; }
+  .proxy-stats dd { @apply text-base; margin: 0; }
+  .textarea { font-size: 16px; }
+}

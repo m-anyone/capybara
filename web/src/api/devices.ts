@@ -8,6 +8,7 @@ export interface Device {
   hostname: string;
   online: boolean;
   blocked?: boolean;
+  proxyConfigured?: boolean;
   // 仅有手动配置的设备可能没有历史快照. 最后在线时间以 Unix 秒计.
   lastSeen?: number;
   lastAddresses?: string[];
@@ -50,6 +51,7 @@ function readDevice(row: Device, response: Response): Device {
     || (row.fixedIp !== undefined && !validUnicastIPv4(row.fixedIp))
     || (row.online !== undefined && typeof row.online !== "boolean")
     || (row.blocked !== undefined && typeof row.blocked !== "boolean")
+    || (row.proxyConfigured !== undefined && typeof row.proxyConfigured !== "boolean")
     || (row.lastSeen !== undefined && !validLastSeen(row.lastSeen))
     || (row.lastAddresses !== undefined && !validAddresses(row.lastAddresses))
     || (row.forgetRevision !== undefined && (row.online !== false || row.blocked || !isRevision(row.forgetRevision)))
@@ -67,6 +69,7 @@ function readDevice(row: Device, response: Response): Device {
     connectedSeconds: online ? row.connectedSeconds : null,
   };
   if (row.blocked !== undefined) device.blocked = row.blocked;
+  if (row.proxyConfigured !== undefined) device.proxyConfigured = row.proxyConfigured;
   if (row.lastSeen !== undefined) device.lastSeen = row.lastSeen;
   if (!online && row.lastAddresses !== undefined) device.lastAddresses = row.lastAddresses;
   if (row.forgetRevision !== undefined) device.forgetRevision = row.forgetRevision;

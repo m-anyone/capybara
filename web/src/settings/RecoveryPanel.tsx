@@ -11,6 +11,7 @@ const names = {
   "device-cleanup": "设备清理",
   limits: "设备限速", reboot: "重启计划", archive: "流量归档", update: "更新清理",
   installation: "安装目录迁移",
+  proxy: "代理服务",
 };
 
 function description({ id, state }: RecoveryTask) {
@@ -30,6 +31,7 @@ function description({ id, state }: RecoveryTask) {
   if (state === "running") return "正在核对并恢复配置.";
   switch (id) {
     case "wifi": return "无线网络配置尚未完成, 请查看 WiFi 日志.";
+    case "proxy": return "代理配置仍待核对, 可在代理概览查看服务状态.";
     case "timezone": return "时区或定时任务服务仍待恢复.";
     case "limits": return "限速规则尚未确认生效.";
     case "device-hostname": return "正在等待确认 DHCP 主机名配置和 DNS 服务状态.";

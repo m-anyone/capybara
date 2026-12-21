@@ -1,3 +1,5 @@
+import { lazy, Suspense } from "react";
+import { Spinner } from "@heroui/react";
 import { useDeviceList } from "../devices/useDeviceList";
 import { DevicesPage, DeviceActions } from "../devices/DevicesPage";
 import type { Session } from "../api/session";
@@ -13,9 +15,11 @@ import { StatusActions } from "../status/StatusActions";
 import { StatusPage } from "../status/StatusPage";
 import { useStatus } from "../status/useStatus";
 import { WiFiPage } from "../wifi/WiFiPage";
-import { useNavigation } from "./navigation";
+import { isProxyPage, useNavigation } from "./navigation";
 import { PageHeader } from "./PageHeader";
 import { Sidebar } from "./Sidebar";
+
+const ProxyPage = lazy(() => import("../proxy/ProxyPage").then(m => ({ default: m.ProxyPage })));
 
 interface Props {
   session: Session;
@@ -44,6 +48,11 @@ export default function Overview({ session, onChange }: Props) {
           {showingStatus && <StatusPage system={session.system} history={status.history} />}
           {navigation.page === "devices" && <DevicesPage list={devices} onChange={onChange} />}
           {navigation.page === "wifi" && <WiFiPage onChange={onChange} />}
+          {isProxyPage(navigation.page) && (
+            <Suspense fallback={<Spinner className="mx-auto my-10" />}>
+              <ProxyPage page={navigation.page} key={navigation.page} onChange={onChange} />
+            </Suspense>
+          )}
           {navigation.page === "speed" && <SpeedPage hostname={session.system.hostname} onChange={onChange} />}
           {navigation.page === "logs" && <LogsPage logs={logs} onChange={onChange} />}
           {navigation.page === "system" && (

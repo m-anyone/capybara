@@ -1,9 +1,22 @@
 import { useEffect, useState } from "react";
 
+export const proxyPages = {
+  proxy: { title: "代理概览", icon: "exchange" },
+  "proxy-subscriptions": { title: "订阅", icon: "download" },
+  "proxy-groups": { title: "分组", icon: "lan" },
+  "proxy-rules": { title: "分流规则", icon: "settings" },
+} as const;
+
+export type ProxyPage = keyof typeof proxyPages;
+export function isProxyPage(page: string): page is ProxyPage {
+  return Object.hasOwn(proxyPages, page);
+}
+
 export const pages = {
   status: { title: "状态", icon: "activity" },
   devices: { title: "设备管理", icon: "devices" },
   wifi: { title: "WiFi", icon: "wifi" },
+  ...proxyPages,
   "reboot-plan": { title: "重启计划", icon: "calendar" },
   hosts: { title: "自定义 host", icon: "hosts" },
   speed: { title: "测速", icon: "speed" },

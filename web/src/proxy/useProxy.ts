@@ -1,0 +1,91 @@
+import { useEffect, useRef, useState } from "react";
+import { changeProxy, loadProxy, type ProxyChange, type ProxyState } from "../api/proxy";
+import { message, SessionError } from "../api/session";
+
+export type SessionChange = (session: null) => void;
+
+export interface ProxyPanel {
+  state: ProxyState;
+  busy: boolean;
+  error: string;
+  save: (command: ProxyChange) => Promise<boolean>;
+  clearError: () => void;
+}
+
+// 所有操作共用一项后台任务. 页面可见时定期读取, 任务进行中提高刷新频率.
+export function useProxy(onChange: SessionChange, interval: number) {
+  const [state, setState] = useState<ProxyState>();
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [readError, setReadError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const submitted = useRef(false);
+  const pending = useRef<AbortController | undefined>(undefined);
+  const busy = sending || state?.task.state === "running";
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    function cancel() {
+      clearTimeout(timer);
+      pending.current?.abort();
+    }
+    async function refresh() {
+      cancel();
+      if (document.hidden || submitted.current) return;
+      const controller = new AbortController();
+      pending.current = controller;
+      let delay = interval;
+      try {
+        const result = await loadProxy(AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
+        if (controller.signal.aborted) return;
+        if (!result) return onChange(null);
+        setState(result);
+        setReadError("");
+        if (result.task.state === "running") delay = 1200;
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        setReadError(message(cause));
+        delay = 5000;
+      }
+      timer = setTimeout(refresh, delay);
+    }
+    void refresh();
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      cancel();
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [attempt, interval, onChange]);
+
+  function retry() {
+    setAttempt(n => n + 1);
+  }
+  async function save(command: ProxyChange) {
+    if (submitted.current || busy) return false;
+    // 中止先前的读取, 防止旧请求迟到覆盖刚保存的状态.
+    pending.current?.abort();
+    submitted.current = true;
+    setSending(true);
+    setError("");
+    try {
+      const result = await changeProxy(command);
+      if (result) setState(result);
+      else onChange(null);
+      return true;
+    } catch (cause) {
+      setError(message(cause));
+      // 遇到版本冲突时关闭旧弹窗, 重读资源供用户核对后再次确认.
+      if (cause instanceof SessionError && cause.status === 412) {
+        setState(undefined);
+        return true;
+      }
+      return false;
+    } finally {
+      submitted.current = false;
+      setSending(false);
+      retry();
+    }
+  }
+  const panel = state && { state, busy, save, error, clearError: () => setError("") };
+  return { panel, error: readError || error, retry };
+}

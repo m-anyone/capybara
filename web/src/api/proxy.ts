@@ -1,0 +1,137 @@
+import { validMAC } from "./devices.ts";
+import { isRevision } from "./revision.ts";
+import { logRequestId, readJSON, request, responseError, SessionError, withRequestId } from "./session.ts";
+
+export interface ProxyService {
+  revision: string;
+  installed: boolean;
+  enabled: boolean;
+  running: boolean;
+  version: string;
+  recommended: string;
+  downloadUrl: string;
+  size: number;
+  rollback: boolean;
+  reason?: string;
+  upload: number;
+  download: number;
+}
+
+type Destination = { id: string; name: string; revision: string; current?: string };
+export type ProxyNode = { name: string; alive: boolean; delay: number };
+export interface Subscription extends Destination {
+  autoUpdate: boolean;
+  nodes: ProxyNode[];
+  updatedAt?: number;
+  nextAt?: number;
+  expiresAt?: number;
+  used?: number;
+  total?: number;
+  error?: string;
+}
+
+export type Member = { subscription: string; node: string };
+export interface Group extends Destination {
+  strategy: "url-test" | "fallback";
+  members: Member[];
+  currentSubscription?: string;
+}
+
+export type DeviceProxy = { mac: string; revision: string; mode: "smart" | "global"; target: string };
+export type ProxyRules = { revision: string; direct: string[]; proxy: string[]; updatedAt?: number; error?: string };
+export interface ProxyState {
+  service: ProxyService;
+  task: { state: "idle" | "running" | "success" | "failed"; action?: string; progress?: string; reason?: string };
+  subscriptions: Subscription[];
+  groups: Group[];
+  devices: DeviceProxy[];
+  rules: ProxyRules;
+}
+
+export type ServiceAction = "install" | "start" | "stop" | "repair" | "rollback" | "uninstall";
+export type ProxyCommand = { revision: string } & (
+  | { action: ServiceAction | "refresh-rules" }
+  | { action: "subscription"; id?: string; name: string; autoUpdate: boolean; url?: string }
+  | { action: "group"; id?: string; name: string; strategy: Group["strategy"]; members: Member[] }
+  | { action: "delete" | "refresh" | "test"; id: string }
+  | { action: "device"; mac: string; mode: DeviceProxy["mode"] | "direct"; target: string }
+  | { action: "rules"; direct: string[]; proxy: string[] }
+);
+export type ProxyChange = ProxyCommand | { action: "upload"; revision: string; file: File };
+
+const endpoint = "/api/session/proxy";
+
+function text(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function count(value: number) {
+  return Number.isFinite(value) && value >= 0;
+}
+
+function destination(row: Destination) {
+  return text(row?.id) && !!row.id && text(row.name) && isRevision(row.revision)
+    && (row.current === undefined || text(row.current));
+}
+
+// Go 的空切片可能编码为 null. 校验写入时要引用的 ID 和版本, 以及主动打开的下载地址.
+function valid(data: ProxyState) {
+  const { service, rules, task } = data ?? {};
+  if (!service || !rules || !task || !isRevision(service.revision) || !isRevision(rules.revision)
+    || !["idle", "running", "failed", "success"].includes(task.state)
+    || [task.reason, task.progress, service.reason, rules.error].some(v => v !== undefined && !text(v))
+    || ![service.installed, service.enabled, service.running, service.rollback].every(v => typeof v === "boolean")
+    || !text(service.version) || !text(service.recommended) || !text(service.downloadUrl)
+    || (service.downloadUrl && !/^https:\/\/github\.com\/MetaCubeX\/mihomo\/releases\/download\/[\w.-]+\/[\w.-]+\.gz$/.test(service.downloadUrl))
+    || ![service.size, service.upload, service.download].every(count)) return false;
+  if (data.groups === null) data.groups = [];
+  if (data.subscriptions === null) data.subscriptions = [];
+  if (data.devices === null) data.devices = [];
+  if (rules.direct === null) rules.direct = [];
+  if (rules.proxy === null) rules.proxy = [];
+  return [rules.direct, rules.proxy].every(list => Array.isArray(list) && list.every(text))
+    && Array.isArray(data.devices) && data.devices.every(d => validMAC(d?.mac) && isRevision(d.revision)
+      && ["smart", "global"].includes(d.mode) && text(d.target))
+    && Array.isArray(data.groups) && data.groups.every(group => {
+      if (!destination(group) || !["url-test", "fallback"].includes(group.strategy)) return false;
+      if (group.members === null) group.members = [];
+      return Array.isArray(group.members) && group.members.every(m => text(m?.subscription) && text(m.node));
+    })
+    && Array.isArray(data.subscriptions) && data.subscriptions.every(sub => {
+      if (!destination(sub) || typeof sub.autoUpdate !== "boolean" || (sub.error !== undefined && !text(sub.error))) return false;
+      if (sub.nodes === null) sub.nodes = [];
+      return Array.isArray(sub.nodes) && sub.nodes.every(n => text(n?.name) && typeof n.alive === "boolean" && count(n.delay));
+    });
+}
+
+async function read(response: Response): Promise<ProxyState | null> {
+  if (response.status === 401) return null;
+  if (!response.ok) {
+    const error = responseError(response, "proxy");
+    if (response.status !== 412 && response.headers.get("Content-Type")?.includes("application/json")) {
+      const detail = await response.json().catch(() => null);
+      if (text(detail?.error) && detail.error) error.message = withRequestId(detail.error, logRequestId(response));
+    }
+    throw error;
+  }
+  const data = await readJSON<ProxyState>(response, "proxy");
+  if (!valid(data)) throw responseError(response, "proxy", 0);
+  return data;
+}
+
+export async function loadProxy(signal?: AbortSignal) {
+  return read(await request(endpoint, "GET", undefined, signal));
+}
+
+export async function changeProxy(command: ProxyChange) {
+  if (command.action !== "upload") {
+    return read(await request(endpoint, "POST", command, AbortSignal.timeout(60_000)));
+  }
+  if (!command.file.size) throw new SessionError(400, "proxy");
+  // 文件原样传输, 避免路由器再为 Base64 编码分配一份内存.
+  return read(await fetch(endpoint + "/upload?revision=" + encodeURIComponent(command.revision), {
+    method: "POST", headers: { "X-Capybara-Request": "1", "Content-Type": "application/octet-stream" },
+    body: command.file, mode: "same-origin", referrerPolicy: "same-origin", cache: "no-store", redirect: "error",
+    signal: AbortSignal.timeout(180_000),
+  }));
+}

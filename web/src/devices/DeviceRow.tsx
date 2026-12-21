@@ -4,6 +4,7 @@ import { Icon } from "../components/Icon";
 import { duration } from "../format";
 import { deviceBand } from "./connection";
 import { DeviceLimitsPanel } from "./DeviceLimitsPanel";
+import { DeviceProxyPanel } from "./DeviceProxyPanel";
 import { DeviceTrafficPanel } from "./DeviceTrafficPanel";
 import { lastOnline } from "./lastSeen";
 import type { SessionExpired } from "./useDeviceList";
@@ -96,6 +97,7 @@ export function DeviceRow({ device, routerTime, timeZone, blocked, showBlocks, e
               <dd>{addresses.join(", ")}</dd></div>}
           </dl>
           <DeviceLimitsPanel device={device} onChange={onChange} />
+          <DeviceProxyPanel device={device} onChange={onChange} />
           <DeviceTrafficPanel device={device} onChange={onChange} />
         </div>
       )}
