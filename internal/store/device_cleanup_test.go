@@ -48,7 +48,7 @@ func TestDeviceCleanupRecovery(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data", "test.db")
 	ctx := t.Context()
 	seen := DeviceHistory{MAC: "02:11:22:33:44:55", LastSeen: 100, Connection: "wifi", Addresses: []string{}}
-	start := DeviceCleanup{MAC: seen.MAC, LastSeen: seen.LastSeen, Hostname: "desk", IP: "192.168.1.2", Upload: 10, Download: 20}
+	start := DeviceCleanup{MAC: seen.MAC, LastSeen: seen.LastSeen, Hostname: "desk", IP: "192.168.1.2", Upload: 10, Download: 20, ProxyRevision: "aabbccddeeff11223344556677889900"}
 	pending := start
 	pending.IP = ""
 	done := DeviceCleanup{MAC: start.MAC, LastSeen: start.LastSeen}
@@ -74,6 +74,11 @@ func TestDeviceCleanupRecovery(t *testing.T) {
 	t.Run("resume", func(t *testing.T) {
 		db := openStore(t, path)
 		checkDeviceCleanups(t, db, pending)
+		stale := pending
+		stale.ProxyRevision = ""
+		if ok, err := db.AdvanceDeviceCleanup(ctx, stale, done); err != nil || ok {
+			t.Fatalf("stale proxy revision: %v, %v", ok, err)
+		}
 		if ok, err := db.BeginDeviceCleanup(ctx, start); err != nil || ok {
 			t.Fatalf("replaced pending job: %v, %v", ok, err)
 		}
@@ -184,4 +189,24 @@ func TestDeviceCleanupProtectsOriginalValues(t *testing.T) {
 		t.Fatalf("forgot newly connected device: %v, %v", ok, err)
 	}
 	checkDeviceCleanups(t, db, c)
+}
+
+// 由旧版创建的待清理任务在迁移后继续执行, 保留原有进度.
+func TestDeviceCleanupProxyMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data", "test.db")
+	job := DeviceCleanup{MAC: "02:11:22:33:44:55", Hostname: "desk"}
+	t.Run("old", func(t *testing.T) {
+		db := openStore(t, path)
+		if ok, err := db.BeginDeviceCleanup(t.Context(), job); err != nil || !ok {
+			t.Fatal(err)
+		}
+		if _, err := db.db.Exec("ALTER TABLE device_cleanups DROP COLUMN proxy_revision"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	db := openStore(t, path)
+	checkDeviceCleanups(t, db, job)
+	if ok, err := db.FinishDeviceCleanup(t.Context(), job, false); err != nil || !ok {
+		t.Fatal(err)
+	}
 }

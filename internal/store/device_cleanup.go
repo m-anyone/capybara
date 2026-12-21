@@ -15,17 +15,19 @@ CREATE TABLE IF NOT EXISTS device_cleanups (
   hostname TEXT NOT NULL,
   ip TEXT NOT NULL,
   upload INTEGER NOT NULL CHECK (upload >= 0),
-  download INTEGER NOT NULL CHECK (download >= 0)
+  download INTEGER NOT NULL CHECK (download >= 0),
+  proxy_revision TEXT NOT NULL DEFAULT ''
 ) STRICT, WITHOUT ROWID;
 `
 
 type DeviceCleanup struct {
-	MAC      string
-	LastSeen int64
-	Hostname string
-	IP       string
-	Upload   int
-	Download int
+	MAC           string
+	LastSeen      int64
+	Hostname      string
+	IP            string
+	Upload        int
+	Download      int
+	ProxyRevision string `json:",omitempty"`
 }
 
 var errDeviceCleanup = errors.New("invalid device cleanup")
@@ -42,7 +44,7 @@ func (c DeviceCleanup) valid() bool {
 }
 
 func (s *Store) DeviceCleanups(ctx context.Context) ([]DeviceCleanup, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT mac,last_seen,hostname,ip,upload,download FROM device_cleanups ORDER BY mac")
+	rows, err := s.db.QueryContext(ctx, "SELECT mac,last_seen,hostname,ip,upload,download,proxy_revision FROM device_cleanups ORDER BY mac")
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +52,7 @@ func (s *Store) DeviceCleanups(ctx context.Context) ([]DeviceCleanup, error) {
 	var tasks []DeviceCleanup
 	for rows.Next() {
 		var c DeviceCleanup
-		if err := rows.Scan(&c.MAC, &c.LastSeen, &c.Hostname, &c.IP, &c.Upload, &c.Download); err != nil {
+		if err := rows.Scan(&c.MAC, &c.LastSeen, &c.Hostname, &c.IP, &c.Upload, &c.Download, &c.ProxyRevision); err != nil {
 			return nil, err
 		}
 		if !c.valid() {
@@ -71,16 +73,16 @@ func deviceChanged(result sql.Result, err error) (bool, error) {
 
 // 前两个参数始终为 MAC 和最后在线时间. 历史表的时间严格大于 0, 用 0 匹配缺失的历史.
 const sameDeviceHistory = `coalesce((SELECT last_seen FROM device_history WHERE mac=?1),0)=?2`
-const sameDeviceCleanup = `mac=?1 AND last_seen=?2 AND hostname=?3 AND ip=?4 AND upload=?5 AND download=?6`
+const sameDeviceCleanup = `mac=?1 AND last_seen=?2 AND hostname=?3 AND ip=?4 AND upload=?5 AND download=?6 AND proxy_revision=?7`
 
 // BeginDeviceCleanup 在首次修改系统配置前按 MAC 登记任务, 并在同一条语句内核对历史版本.
 func (s *Store) BeginDeviceCleanup(ctx context.Context, c DeviceCleanup) (bool, error) {
 	if !c.valid() {
 		return false, errDeviceCleanup
 	}
-	return deviceChanged(s.db.ExecContext(ctx, `INSERT INTO device_cleanups(mac,last_seen,hostname,ip,upload,download)
-		SELECT ?1,?2,?3,?4,?5,?6 WHERE `+sameDeviceHistory+` ON CONFLICT(mac) DO NOTHING`,
-		c.MAC, c.LastSeen, c.Hostname, c.IP, c.Upload, c.Download))
+	return deviceChanged(s.db.ExecContext(ctx, `INSERT INTO device_cleanups(mac,last_seen,hostname,ip,upload,download,proxy_revision)
+		SELECT ?1,?2,?3,?4,?5,?6,?7 WHERE `+sameDeviceHistory+` ON CONFLICT(mac) DO NOTHING`,
+		c.MAC, c.LastSeen, c.Hostname, c.IP, c.Upload, c.Download, c.ProxyRevision))
 }
 
 // AdvanceDeviceCleanup 仅清空已核对的配置项. 重试时核对剩余原值和连接历史, 保护管理端的后续修改.
@@ -89,13 +91,14 @@ func (s *Store) AdvanceDeviceCleanup(ctx context.Context, before, after DeviceCl
 		after.Hostname != "" && after.Hostname != before.Hostname ||
 		after.IP != "" && after.IP != before.IP ||
 		after.Upload != 0 && after.Upload != before.Upload ||
-		after.Download != 0 && after.Download != before.Download {
+		after.Download != 0 && after.Download != before.Download ||
+		after.ProxyRevision != "" && after.ProxyRevision != before.ProxyRevision {
 		return false, errDeviceCleanup
 	}
-	return deviceChanged(s.db.ExecContext(ctx, `UPDATE device_cleanups SET hostname=?7,ip=?8,upload=?9,download=?10
+	return deviceChanged(s.db.ExecContext(ctx, `UPDATE device_cleanups SET hostname=?8,ip=?9,upload=?10,download=?11,proxy_revision=?12
 		WHERE `+sameDeviceCleanup+` AND `+sameDeviceHistory,
-		before.MAC, before.LastSeen, before.Hostname, before.IP, before.Upload, before.Download,
-		after.Hostname, after.IP, after.Upload, after.Download))
+		before.MAC, before.LastSeen, before.Hostname, before.IP, before.Upload, before.Download, before.ProxyRevision,
+		after.Hostname, after.IP, after.Upload, after.Download, after.ProxyRevision))
 }
 
 // FinishDeviceCleanup 成功时在同一事务里移除任务和原历史. 重连, 拉黑或配置冲突时仅取消匹配的任务.
@@ -109,7 +112,7 @@ func (s *Store) FinishDeviceCleanup(ctx context.Context, c DeviceCleanup, forget
 	}
 	defer tx.Rollback()
 	ok, err := deviceChanged(tx.ExecContext(ctx, `DELETE FROM device_cleanups WHERE `+sameDeviceCleanup+`
-		AND (?7=0 OR `+sameDeviceHistory+`)`, c.MAC, c.LastSeen, c.Hostname, c.IP, c.Upload, c.Download, forget))
+		AND (?8=0 OR `+sameDeviceHistory+`)`, c.MAC, c.LastSeen, c.Hostname, c.IP, c.Upload, c.Download, c.ProxyRevision, forget))
 	if err != nil || !ok {
 		return false, err
 	}

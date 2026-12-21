@@ -7,6 +7,7 @@ import (
 
 	"capybara/internal/diagnostics"
 	"capybara/internal/openwrt"
+	"capybara/internal/proxy"
 	"capybara/internal/store"
 )
 
@@ -18,7 +19,7 @@ var (
 )
 
 func configured(c store.DeviceCleanup) bool {
-	return c.Hostname != "" || c.IP != "" || c.Upload != 0 || c.Download != 0
+	return c.Hostname != "" || c.IP != "" || c.Upload != 0 || c.Download != 0 || c.ProxyRevision != ""
 }
 
 // 仅自动清理有真实在线记录的设备. 受保护名单, 最新快照和过期条件在同一把锁内核对.
@@ -129,7 +130,7 @@ func cleanupResult(ok bool, err error) error {
 }
 
 func isCleanupConflict(err error) bool {
-	return errors.Is(err, errDeviceChanged) ||
+	return errors.Is(err, proxy.ErrChanged) || errors.Is(err, proxy.ErrConflict) || errors.Is(err, errDeviceChanged) ||
 		errors.Is(err, openwrt.ErrDeviceHostnameBlocked) || errors.Is(err, openwrt.ErrDeviceIPBlocked) ||
 		errors.Is(err, openwrt.ErrDeviceHostnameUnsupported) || errors.Is(err, openwrt.ErrDeviceIPUnsupported) ||
 		errors.Is(err, openwrt.ErrHostsPending) || errors.Is(err, openwrt.ErrHostnameChanged) ||

@@ -124,5 +124,22 @@ func (a *api) deviceViews(ctx context.Context, cleanup bool) (map[string]deviceV
 			IP: cfg.FixedIP, Upload: cfg.LimitUpload, Download: cfg.LimitDownload}
 		views[cfg.MAC] = v
 	}
+	// 代理配置可以独立于 DHCP 保留. 读取失败仅暂停可能误删设置的清理.
+	if a.proxy != nil {
+		rows, err := a.proxy.Devices()
+		if err != nil && cleanup {
+			return nil, "", errDeviceConfig
+		}
+		for _, d := range rows {
+			v, ok := views[d.MAC]
+			if !ok {
+				v.row = openwrt.Device{MAC: d.MAC, Connection: "unknown"}
+				v.plan.MAC = d.MAC
+			}
+			v.row.ProxyConfigured = true
+			v.plan.ProxyRevision = openwrt.Revision(d)
+			views[d.MAC] = v
+		}
+	}
 	return views, inventory.Zone, nil
 }

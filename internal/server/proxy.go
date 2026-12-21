@@ -1,0 +1,245 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"capybara/internal/openwrt"
+	"capybara/internal/proxy"
+)
+
+const proxyPath = sessionPath + "/proxy"
+
+type proxyManager interface {
+	State(context.Context) (proxy.State, error)
+	Devices() ([]proxy.Device, error)
+	Check(proxy.Command) error
+	Execute(context.Context, proxy.Command, io.Reader, func(string)) error
+	Recover(context.Context) error
+	Pending() bool
+}
+
+func proxyError(w http.ResponseWriter, err error) {
+	code := http.StatusBadRequest
+	switch {
+	case errors.Is(err, proxy.ErrChanged):
+		code = http.StatusPreconditionFailed
+	case errors.Is(err, proxy.ErrConflict), errors.Is(err, proxy.ErrReferenced), errors.Is(err, proxy.ErrOffline):
+		code = http.StatusConflict
+	case errors.Is(err, proxy.ErrBusy):
+		code = http.StatusLocked
+	case errors.Is(err, proxy.ErrStorage), errors.Is(err, context.DeadlineExceeded):
+		code = http.StatusServiceUnavailable
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": proxyMessage(err)})
+}
+
+func proxyMessage(err error) string {
+	var path *os.PathError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		return "操作超时或中断, 请稍后重试"
+	case errors.As(err, &path):
+		return proxy.ErrStorage.Error()
+	}
+	return err.Error()
+}
+
+// 成员只接受来源 ID 和节点名, 与外层命令共用字段检查.
+type proxyMembers []proxy.Member
+
+func (rows *proxyMembers) UnmarshalJSON(data []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if start, err := dec.Token(); err != nil || start != json.Delim('[') {
+		return proxy.ErrInvalid
+	}
+	*rows = proxyMembers{}
+	for dec.More() {
+		var m proxy.Member
+		if !decodeFields(dec, map[string]any{"subscription": &m.Subscription, "node": &m.Node}) || m.Subscription == "" || m.Node == "" {
+			return proxy.ErrInvalid
+		}
+		*rows = append(*rows, m)
+	}
+	if end, err := dec.Token(); err != nil || end != json.Delim(']') {
+		return proxy.ErrInvalid
+	}
+	return nil
+}
+
+// 分动作列出允许的字段. 缺失, 重复, 额外字段在进入系统写锁前拒绝.
+func readProxyCommand(w http.ResponseWriter, r *http.Request) (proxy.Command, bool) {
+	var q proxy.Command
+	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if kind != "application/json" {
+		w.WriteHeader(http.StatusUnsupportedMediaType)
+		return q, false
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
+	var head struct {
+		Action string `json:"action"`
+	}
+	if err != nil || json.Unmarshal(data, &head) != nil {
+		w.WriteHeader(400)
+		return q, false
+	}
+	var revision *string
+	fields := map[string]any{"action": &q.Action, "revision": &revision}
+	switch head.Action {
+	case "subscription":
+		fields["id"] = &optionalField{&q.ID}
+		fields["name"] = &q.Name
+		fields["url"] = &optionalField{&q.URL}
+		fields["autoUpdate"] = &optionalField{&q.AutoUpdate}
+	case "group":
+		fields["id"] = &optionalField{&q.ID}
+		fields["name"] = &q.Name
+		fields["strategy"] = &q.Strategy
+		fields["members"] = (*proxyMembers)(&q.Members)
+	case "device":
+		fields["mac"] = &q.MAC
+		fields["mode"] = &q.Mode
+		fields["target"] = &q.Target
+	case "rules":
+		fields["direct"] = &q.Direct
+		fields["proxy"] = &q.Proxy
+	case "delete", "refresh", "test":
+		fields["id"] = &q.ID
+	case "install", "start", "repair", "stop", "uninstall", "rollback", "refresh-rules":
+	default:
+		w.WriteHeader(400)
+		return q, false
+	}
+	if !decodeFields(json.NewDecoder(bytes.NewReader(data)), fields) || revision == nil || (*revision != "" && !openwrt.ValidRevision(*revision)) {
+		w.WriteHeader(400)
+		return q, false
+	}
+	q.Revision = *revision
+	return q, true
+}
+
+func (a *api) proxyRequest(w http.ResponseWriter, r *http.Request) {
+	if !a.authorizeUpdate(w, r) {
+		return
+	}
+	if r.Method == http.MethodGet {
+		a.writeProxyState(w, r, 200)
+		return
+	}
+	q, ok := readProxyCommand(w, r)
+	if !ok {
+		return
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(95 * time.Second))
+	switch q.Action {
+	case "subscription", "group", "device", "delete", "rules":
+		finish := a.beginActivity(w, sharedChange)
+		if finish == nil {
+			proxyError(w, proxy.ErrBusy)
+			return
+		}
+		err := a.saveProxy(r.Context(), q)
+		finish()
+		if err != nil {
+			proxyError(w, err)
+			return
+		}
+		a.writeProxyState(w, r, 200)
+	default:
+		a.startProxy(w, r, q, nil)
+	}
+}
+
+func (a *api) saveProxy(ctx context.Context, q proxy.Command) error {
+	if q.Action == "device" {
+		a.history.edits.RLock()
+		defer a.history.edits.RUnlock()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
+	defer cancel()
+	err := a.proxy.Execute(ctx, q, nil, func(string) {})
+	a.proxyResult(err)
+	return err
+}
+
+func (a *api) writeProxyState(w http.ResponseWriter, r *http.Request, status int) {
+	// 先取任务状态, 避免较慢的内核查询把旧配置与刚完成的任务一起返回.
+	task := a.proxyTask.current()
+	s, err := a.proxy.State(r.Context())
+	if err != nil {
+		proxyError(w, err)
+		return
+	}
+	s.Task = task
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(s)
+}
+
+// 原样接收固定大小的官方压缩包, 私有临时文件在交给后台任务之前解除目录引用.
+func (a *api) proxyUpload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		w.WriteHeader(405)
+		return
+	}
+	auth := r.Clone(r.Context())
+	auth.URL.RawQuery = ""
+	if !a.authorizeUpdate(w, auth) {
+		return
+	}
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	rev := query.Get("revision")
+	if err != nil || len(query) != 1 || len(query["revision"]) != 1 || !openwrt.ValidRevision(rev) {
+		w.WriteHeader(400)
+		return
+	}
+	if !strings.EqualFold(r.Header.Get("Content-Type"), "application/octet-stream") {
+		w.WriteHeader(415)
+		return
+	}
+	if r.ContentLength != proxy.UploadSize {
+		proxyError(w, proxy.ErrPackage)
+		return
+	}
+	if !a.proxyTask.uploading.CompareAndSwap(false, true) {
+		proxyError(w, proxy.ErrBusy)
+		return
+	}
+	defer a.proxyTask.uploading.Store(false)
+	ctrl := http.NewResponseController(w)
+	_ = ctrl.SetReadDeadline(time.Now().Add(175 * time.Second))
+	_ = ctrl.SetWriteDeadline(time.Now().Add(185 * time.Second))
+	f, err := os.CreateTemp("", "capybara-mihomo-")
+	if err != nil {
+		proxyError(w, proxy.ErrStorage)
+		return
+	}
+	if os.Remove(f.Name()) != nil {
+		f.Close()
+		proxyError(w, proxy.ErrStorage)
+		return
+	}
+	if n, err := io.Copy(f, http.MaxBytesReader(w, r.Body, proxy.UploadSize)); err != nil || n != proxy.UploadSize {
+		f.Close()
+		proxyError(w, proxy.ErrPackage)
+		return
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		f.Close()
+		proxyError(w, proxy.ErrStorage)
+		return
+	}
+	a.startProxy(w, r, proxy.Command{Action: "upload", Revision: rev}, f)
+}

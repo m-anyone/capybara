@@ -11,6 +11,7 @@ type Device struct {
 	Online           bool     `json:"online"`
 	LastSeen         int64    `json:"lastSeen,omitempty"`
 	LastAddresses    []string `json:"lastAddresses,omitempty"`
+	ProxyConfigured  bool     `json:"proxyConfigured,omitempty"`
 	ForgetRevision   string   `json:"forgetRevision,omitempty"`
 	Addresses        []string `json:"addresses"`
 	FixedIP          string   `json:"fixedIp,omitempty"`

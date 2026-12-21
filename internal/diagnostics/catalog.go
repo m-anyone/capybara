@@ -2,6 +2,7 @@ package diagnostics
 
 // 动作和原因使用固定代码. 展示文本由服务端生成, 读取系统日志时也使用相同的白名单.
 var actions = map[string]string{
+	"proxy.read": "读取代理状态", "proxy.edit": "管理代理", "proxy.upload": "上传代理内核", "proxy.task": "代理后台操作",
 	"service.settings": "读取服务设置", "service.port": "修改运行端口",
 	"service.updates": "查询更新进度", "service.update": "更新服务", "service.check": "检查更新",
 	"service.download": "下载更新", "service.restart": "重启服务",

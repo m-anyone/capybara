@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"capybara/internal/openwrt"
+	"capybara/internal/proxy"
 	"capybara/internal/store"
 )
 
@@ -12,6 +13,8 @@ import (
 // 只需确认该步骤已生效. 先前已经清空的字段再次出现时视为外部修改.
 func cleanupStep(c store.DeviceCleanup) store.DeviceCleanup {
 	switch {
+	case c.ProxyRevision != "":
+		c.ProxyRevision = ""
 	case c.Hostname != "":
 		c.Hostname = ""
 	case c.IP != "":
@@ -70,6 +73,14 @@ func (a *api) checkDeviceCleanup(ctx context.Context, job, next store.DeviceClea
 // 复用单项编辑的写锁, 原值校验, 运行状态确认和回滚. 只处理目标 MAC 的设备配置.
 func (a *api) clearDeviceField(ctx context.Context, job store.DeviceCleanup, committed bool) error {
 	switch {
+	case job.ProxyRevision != "":
+		if committed {
+			return a.proxy.Recover(ctx)
+		}
+		// 调用方已独占设备编辑锁, 与普通设置共用版本核对和恢复操作.
+		err := a.proxy.Execute(ctx, proxy.Command{Action: "device", MAC: job.MAC, Revision: job.ProxyRevision, Mode: "direct"}, nil, func(string) {})
+		a.proxyResult(err)
+		return err
 	case job.Hostname != "":
 		if committed {
 			return a.router.RecoverDeviceHostname(ctx)

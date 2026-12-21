@@ -70,6 +70,16 @@ func migrate(tx *sql.Tx) error {
 	if _, err := tx.Exec(deviceHistorySchema + deviceCleanupSchema); err != nil {
 		return err
 	}
+	// 只在待清理任务中记录设备代理的原版本, 代理配置由独立服务持有.
+	var hasProxy bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('device_cleanups') WHERE name='proxy_revision')").Scan(&hasProxy); err != nil {
+		return err
+	}
+	if !hasProxy {
+		if _, err := tx.Exec("ALTER TABLE device_cleanups ADD COLUMN proxy_revision TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
 	_, err := settings(context.Background(), tx)
 	return err
 }
