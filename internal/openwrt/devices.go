@@ -8,6 +8,10 @@ import (
 type Device struct {
 	MAC              string   `json:"mac"`
 	Hostname         string   `json:"hostname"`
+	Online           bool     `json:"online"`
+	LastSeen         int64    `json:"lastSeen,omitempty"`
+	LastAddresses    []string `json:"lastAddresses,omitempty"`
+	ForgetRevision   string   `json:"forgetRevision,omitempty"`
 	Addresses        []string `json:"addresses"`
 	FixedIP          string   `json:"fixedIp,omitempty"`
 	Connection       string   `json:"connection"`
@@ -16,6 +20,23 @@ type Device struct {
 	Band             string   `json:"band,omitempty"`
 	Signal           *int     `json:"signal"`
 	ConnectedSeconds *uint64  `json:"connectedSeconds"`
+
+	// 清理时核对实际配置. 限速与黑名单详情通过各自的接口展示.
+	LimitUpload   int  `json:"-"`
+	LimitDownload int  `json:"-"`
+	Blocked       bool `json:"blocked"`
+	ConfigError   bool `json:"-"`
+
+	// DHCP 覆盖显示名时保留原始识别结果, 包括尚未识别到名称的情况.
+	autoName *string
+}
+
+// AutoHostname 用于记录连接历史, 人工名称始终从当前 DHCP 配置读取.
+func (d Device) AutoHostname() string {
+	if d.autoName != nil {
+		return *d.autoName
+	}
+	return d.Hostname
 }
 
 // DeviceMAC 只接受冒号分隔的单播设备地址, 统一小写以合并不同来源的同一台设备.

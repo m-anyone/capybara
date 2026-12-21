@@ -12,8 +12,15 @@ function ownsHostField(s, mac, field) {
         if (substr(key, 0, 1) !== "." && index(["mac",field,"capybara"], key) < 0) return false;
     return true;
 }
+function wildcardHostMatches(pattern, target) {
+    let parts = split(pattern, ":"), bytes = split(target, ":");
+    if (length(parts) !== 6) return false;
+    for (let i, part in parts)
+        if (part !== "*" && part !== bytes[i]) return false;
+    return true;
+}
 function deviceHostRecords(config, target) {
-    let records = {}, unsupported = {kind:"unsupported", hostname:""};
+    let records = {}, unsupported = {kind:"unsupported", hostname:""}, wildcards = [];
     config.foreach("dhcp", "host", function(s) {
         if (!s.mac) return;
         let value = type(s.mac) == "array" ? join(" ", s.mac) : s.mac;
@@ -21,12 +28,9 @@ function deviceHostRecords(config, target) {
         for (let raw in macs) {
             let mac = replace(raw, /-/g, ":");
             // 通配规则可能覆盖多个设备. 编辑前单独核对它是否匹配目标 MAC.
-            if (target && index(mac, "*") >= 0) {
-                let parts = split(mac, ":"), bytes = split(target, ":");
-                let matches = length(parts) === 6;
-                for (let i, part in parts)
-                    if (part !== "*" && part !== bytes[i]) matches = false;
-                if (matches) records[target] = unsupported;
+            if (index(mac, "*") >= 0) {
+                if (!target) push(wildcards, mac);
+                else if (wildcardHostMatches(mac, target)) records[target] = unsupported;
                 continue;
             }
             if (!match(mac, /^([a-f0-9]{2}:){5}[a-f0-9]{2}$/) || (target && mac !== target)) continue;
@@ -41,6 +45,10 @@ function deviceHostRecords(config, target) {
                 {kind:managed ? "managed" : "existing", hostname:s.name || "", ip:s.ip, id:s[".name"]};
         }
     });
+    // 清理和单台设备编辑使用同一归属判断. 列表仍可展示有明确 MAC 的记录.
+    for (let pattern in wildcards)
+        for (let mac, record in records)
+            if (wildcardHostMatches(pattern, mac)) record.ambiguous = true;
     return records;
 }
 `

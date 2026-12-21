@@ -13,18 +13,27 @@ const (
 	LimitConfigPath = "/etc/config/capybara"
 )
 
+// 设备列表与限速编辑按相同规则读取 UCI 中的带宽值.
+const deviceLimitHelpers = `
+function deviceLimit(s) {
+    if (type(s.mac) !== "string" || type(s.upload) !== "string" || type(s.download) !== "string" ||
+        !match(s.upload, /^(0|[1-9][0-9]{0,7})$/) || !match(s.download, /^(0|[1-9][0-9]{0,7})$/)) return null;
+    return {mac:s.mac, upload:int(s.upload), download:int(s.download)};
+}
+`
+
 // 配置以 OpenWrt UCI 为准, 仅在用户首次保存限速时创建专用配置文件.
-const limitsCursor = `
+const limitsCursor = deviceLimitHelpers + `
 let fs = require("fs"), uci = require("uci"), cfg = uci.cursor();
 let path = "/etc/config/capybara", rows = [], ids = [];
 let source = fs.readfile(path);
 if (source != null) {
     if (!cfg.load(path)) exit(1);
     cfg.foreach("capybara", "device_limit", function(s) {
-        if (!match(s.upload || "", /^(0|[1-9][0-9]{0,7})$/) ||
-            !match(s.download || "", /^(0|[1-9][0-9]{0,7})$/)) exit(1);
+        let row = deviceLimit(s);
+        if (!row) exit(1);
         push(ids, s[".name"]);
-        push(rows, {mac:s.mac, upload:int(s.upload), download:int(s.download)});
+        push(rows, row);
     });
     sort(rows, (a, b) => a.mac < b.mac ? -1 : a.mac > b.mac ? 1 : 0);
 } else if (fs.lstat(path)) exit(1);

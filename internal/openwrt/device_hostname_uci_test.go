@@ -169,8 +169,8 @@ config host
 	}
 }
 
-func TestDeviceHostnameUCIList(t *testing.T) {
-	// 保留旧的反向查询和租约名称. 设备列表应立即显示正式配置, 清空后按原来的顺序回退.
+func isolatedDeviceList(t *testing.T, config string) (*Client, string) {
+	t.Helper()
 	const bus = `{
     list: function() { return ["hostapd.ap0"]; },
     call: function(obj, method) {
@@ -182,14 +182,14 @@ func TestDeviceHostnameUCIList(t *testing.T) {
         return {};
     }
 }`
-	c, _ := isolatedDeviceHostname(t, "config dnsmasq 'main'\nconfig host\n list mac '"+leaseMAC+"'\n option ip '192.168.1.72'\n")
+	c, dir := isolatedDeviceIP(t, config)
 	run := c.run
 	c.run = func(cmd *exec.Cmd) error {
-		if cmd.Path == "/usr/bin/ucode" && cmd.Args[2] == devicesCode {
+		if cmd.Path == "/usr/bin/ucode" && (cmd.Args[2] == devicesCode || cmd.Args[2] == deviceInventoryCode) {
 			script := strings.NewReplacer(
 				`require("ubus").connect(null, 1)`, bus,
 				`fs.popen("/sbin/ip -4 neigh show; /sbin/ip -6 neigh show", "r")`, "null",
-			).Replace(devicesCode)
+			).Replace(cmd.Args[2])
 			if strings.Contains(script, "fs.popen") || strings.Contains(script, `require("ubus")`) {
 				t.Fatal("unisolated device data")
 			}
@@ -197,6 +197,12 @@ func TestDeviceHostnameUCIList(t *testing.T) {
 		}
 		return run(cmd)
 	}
+	return c, dir
+}
+
+func TestDeviceHostnameUCIList(t *testing.T) {
+	// 保留旧的反向查询和租约名称. 设备列表应立即显示正式配置, 清空后按原来的顺序回退.
+	c, _ := isolatedDeviceList(t, "config dnsmasq 'main'\nconfig host\n list mac '"+leaseMAC+"'\n option ip '192.168.1.72'\n")
 	ctx := t.Context()
 	state, err := c.DeviceHostname(ctx, leaseMAC)
 	if err != nil {
@@ -211,7 +217,7 @@ func TestDeviceHostnameUCIList(t *testing.T) {
 		if want == "" {
 			want = "Mac.lan"
 		}
-		if devices, err := c.Devices(ctx); err != nil || len(devices) != 1 || devices[0].Hostname != want ||
+		if devices, err := c.Devices(ctx); err != nil || len(devices) != 1 || devices[0].Hostname != want || devices[0].AutoHostname() != "Mac.lan" ||
 			devices[0].FixedIP != "192.168.1.72" || len(devices[0].Addresses) != 1 || devices[0].Addresses[0] != "192.168.1.71" {
 			t.Fatal(want, devices, err)
 		}

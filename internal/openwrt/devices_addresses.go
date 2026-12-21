@@ -53,8 +53,10 @@ func (s deviceSnapshot) addresses(live map[string]*Device, blocked map[string]bo
 			add(f[0], mac, 1)
 		}
 	}
+	// 主机提示和租约都可能回显人工名称. 只把独立识别到的名称作为历史记录的候选.
 	for raw, name := range s.Hints {
-		if d := live[DeviceMAC(raw)]; d != nil && name != "*" {
+		mac := DeviceMAC(raw)
+		if d := live[mac]; d != nil && s.Settings[mac].automatic(name) {
 			d.Hostname = name
 		}
 	}
@@ -63,7 +65,7 @@ func (s deviceSnapshot) addresses(live map[string]*Device, blocked map[string]bo
 		if blocked[mac] {
 			continue
 		}
-		if d := live[mac]; d != nil && d.Hostname == "" && l.Name != "*" {
+		if d := live[mac]; d != nil && d.Hostname == "" && s.Settings[mac].automatic(l.Name) {
 			d.Hostname = l.Name
 		}
 		add(l.IP, mac, 2)
