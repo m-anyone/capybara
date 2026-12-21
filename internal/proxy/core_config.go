@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -18,12 +19,16 @@ func providerPath(s Subscription) string {
 	return fmt.Sprintf("providers/%s-%x.yaml", s.ID, key[:8])
 }
 
-func providerConfig(s Subscription) coreMap {
+func providerConfig(s Subscription) (coreMap, error) {
+	u, err := parseSubscriptionURL(s.URL)
+	if err != nil {
+		return nil, err
+	}
 	interval := 0
 	if s.AutoUpdate {
 		interval = dailyInterval
 	}
-	return coreMap{
+	provider := coreMap{
 		"type": "http", "proxy": "DIRECT", "url": s.URL, "path": "./" + providerPath(s),
 		"interval": interval, "size-limit": 4 << 20,
 		// 只引入节点, 每个节点带来源 ID 以区分不同订阅内的同名节点.
@@ -34,6 +39,15 @@ func providerConfig(s Subscription) coreMap {
 			"enable": true, "url": coreHealthURL, "interval": 60, "timeout": 5000, "lazy": true, "expected-status": "204",
 		},
 	}
+	if u.User != nil {
+		// 凭据仅用于此订阅的下载请求. 缓存路径仍按原始链接计算, 更换账号时隔离旧节点.
+		password, _ := u.User.Password()
+		token := base64.StdEncoding.EncodeToString([]byte(u.User.Username() + ":" + password))
+		u.User = nil
+		provider["url"] = u.String()
+		provider["header"] = map[string][]string{"Authorization": {"Basic " + token}}
+	}
+	return provider, nil
 }
 
 // Mihomo 按反引号分隔多个过滤式, 过滤式的先后顺序决定跨订阅的回退优先级.
@@ -74,7 +88,11 @@ func buildConfig(c Config) ([]byte, error) {
 	groups := make([]coreMap, 0, len(c.Groups)+len(c.Subscriptions))
 	for _, s := range c.Subscriptions {
 		id := "src-" + s.ID
-		providers[id] = providerConfig(s)
+		provider, err := providerConfig(s)
+		if err != nil {
+			return nil, err
+		}
+		providers[id] = provider
 		groups = append(groups, coreMap{"name": s.ID, "type": "url-test", "use": []string{id}, "empty-fallback": "REJECT"})
 		addCoreTarget(subs, s.ID, direct, proxy)
 	}

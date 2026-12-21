@@ -54,7 +54,7 @@ SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/
 
 | action | 版本来源 | 其他字段 |
 | --- | --- | --- |
-| `subscription` | 订阅 | `name`, `url`, 可选 `id` 和 `autoUpdate` (默认 true). 编辑时留空或省略 `url` 沿用原地址. |
+| `subscription` | 订阅 | `name`, `url`, 可选 `id` 和 `autoUpdate` (默认 true). `url` 支持[带 HTTP Basic Auth 的链接](proxy.md#使用-http-basic-auth-订阅). 编辑时留空或省略 `url` 沿用原地址及凭据. |
 | `group` | 分组 | `name`, `strategy` (`url-test` 或 `fallback`), 有序 `members` 数组, 可选 `id`. 每项含订阅 ID `subscription` 和节点名 `node`. |
 | `device` | 同一 MAC 的设备 | `mac`, `mode` 和 `target`. `smart` 或 `global` 的目标为订阅或分组 ID, `direct` 的目标为空字符串. |
 | `rules` | `rules` | `direct` 和 `proxy` 两个字符串数组, 一次提交两份完整列表. |

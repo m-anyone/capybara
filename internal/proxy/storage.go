@@ -134,7 +134,7 @@ func loadConfig(data []byte) (Config, error) {
 		}
 	}
 	for _, s := range c.Subscriptions {
-		if !idPattern.MatchString(s.ID) || !validURL(s.URL) {
+		if _, err := parseSubscriptionURL(s.URL); err != nil || !idPattern.MatchString(s.ID) {
 			return c, ErrConflict
 		}
 	}

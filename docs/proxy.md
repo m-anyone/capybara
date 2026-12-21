@@ -11,6 +11,12 @@
 
 最多保存 32 个订阅, 64 个分组和 256 台代理设备. 每个分组最多 256 个成员. 代理出口的公网 IP 随所用节点和服务商的分配变化.
 
+## 使用 HTTP Basic Auth 订阅
+
+在 "订阅地址" 直接粘贴 `https://user:password@example.com/sub`. 支持 HTTP 和 HTTPS, 建议使用 HTTPS 保护凭据. 用户名和密码里的特殊字符按 URL 编码, 例如密码 `p@ss#1` 写成 `p%40ss%231`. [Basic Auth](https://www.rfc-editor.org/rfc/rfc7617.html#section-2) 使用第一个冒号分隔用户名和密码, 冒号只能出现在密码中.
+
+卡皮巴拉把账号和密码转换为该订阅专用的 [Mihomo 请求头](https://wiki.metacubex.one/config/proxy-providers/#header). 首次下载, 手动更新和定时更新共用这份认证信息. 编辑时地址留空沿用原链接和凭据, 更换密码时填入完整的新链接. 路由器上的私有配置和备份包含凭据, 请妥善保管.
+
 ## 分流与更新
 
 | 模式 | 处理方式 |

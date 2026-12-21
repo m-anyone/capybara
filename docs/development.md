@@ -87,7 +87,7 @@ chmod u+x build/mihomo
 CAPYBARA_TEST_MIHOMO="$PWD/build/mihomo" go test -race ./internal/proxy -run '^TestCore' -count=1 -v
 ```
 
-确认 [`TestCoreMihomo`](../internal/proxy/core_integration_test.go) 标记为 `PASS`. 它在临时目录和回环端口运行真实内核与模拟订阅, 验证首次启动, 热重载, 智能分流, 全局代理, 故障转移和分组变空后的直连. 省略环境变量时跳过真实内核测试.
+确认 [`TestCoreMihomo`](../internal/proxy/core_integration_test.go) 和 [`TestCoreMihomoSubscriptionAuth`](../internal/proxy/core_auth_test.go) 均标记为 `PASS`. 前者在临时目录和回环端口运行真实内核与模拟订阅, 验证首次启动, 热重载, 智能分流, 全局代理, 故障转移和分组变空后的直连. 后者验证 HTTP Basic Auth 订阅的首次下载, 定时更新, 手动刷新和认证失败后保留节点. 省略环境变量时跳过真实内核测试.
 
 在隔离的 OpenWrt 测试机上, 按[环境要求](proxy.md#openwrt-环境与排查)安装并启用服务. 用两台 LAN 客户端分别选择全局代理和直连, 对同一公网 HTTP 目标建立新连接, 核对上游代理收到的请求. 停止卡皮巴拉主服务, 重载 fw4, 让设备重新获取地址, 再重启路由器, 每步复查出口和策略路由. 停用代理后确认两台设备均直连.
 
