@@ -2,8 +2,37 @@ package openwrt
 
 import (
 	"context"
+	"os/exec"
 	"time"
 )
+
+// SaveTrafficForUpgrade 在备份前保存受管目录中仍在内存的计数. 固件安装已独占配置锁.
+func (c *Client) SaveTrafficForUpgrade(ctx context.Context) error {
+	return c.saveTrafficForUpgrade(ctx, persistentTrafficFS)
+}
+
+func (c *Client) saveTrafficForUpgrade(ctx context.Context, persistent func(string) bool) error {
+	if c.nlbwExecutable(nlbwPath) != nil || c.nlbwExecutable(nlbwService) != nil || c.nlbwSocketStatus() != nil {
+		return ctx.Err()
+	}
+	before, err := c.activeNLBW(ctx)
+	if err != nil || !managedTrafficDir(before.Dir) || !persistent(before.Dir) {
+		return ctx.Err()
+	}
+	check, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if c.run(exec.CommandContext(check, nlbwService, "enabled")) != nil {
+		return ctx.Err()
+	}
+	if _, err := c.readNLBW(ctx, "-c", "commit"); err != nil {
+		return err
+	}
+	// 统计服务可由管理员独立重载, 交接前确认提交的是同一实例的历史.
+	if after, err := c.activeNLBW(ctx); err != nil || after != before {
+		return ErrTrafficConfig
+	}
+	return ctx.Err()
+}
 
 // CommitTraffic 请求守护进程保存本期共享数据. 目标设备的计数经文件核验后才可用作重置基准.
 func (c *Client) CommitTraffic(ctx context.Context, day, mac string, baseline Traffic) error {
