@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -127,12 +128,18 @@ func TestDeviceCleanupReconnect(t *testing.T) {
 	a := DeviceCleanup{MAC: seen.MAC, LastSeen: seen.LastSeen, Hostname: "desk"}
 	b := DeviceCleanup{MAC: "02:11:22:33:44:56", IP: "192.168.1.3"}
 	for _, c := range []DeviceCleanup{a, b} {
+		if _, err := db.SetDeviceAlias(ctx, c.MAC, "", "电脑"); err != nil {
+			t.Fatal(err)
+		}
 		if ok, err := db.BeginDeviceCleanup(ctx, c); err != nil || !ok {
 			t.Fatalf("begin: %+v, %v, %v", c, ok, err)
 		}
+		if _, err := other.SetDeviceAlias(ctx, c.MAC, "电脑", "书房电脑"); !errors.Is(err, ErrDeviceAliasPending) {
+			t.Fatalf("edit during cleanup: %v", err)
+		}
 	}
 	checkDeviceCleanups(t, db, a, b)
-	if ok, err := other.DeleteDeviceHistory(ctx, a.MAC, seen.LastSeen); err != nil || ok {
+	if ok, err := other.DeleteDeviceRecord(ctx, a.MAC, seen.LastSeen, "电脑"); err != nil || ok {
 		t.Fatalf("direct deletion bypassed cleanup: %v, %v", ok, err)
 	}
 	seen.LastSeen++
@@ -152,6 +159,7 @@ func TestDeviceCleanupReconnect(t *testing.T) {
 	if ok, err := db.FinishDeviceCleanup(ctx, b, true); err != nil || !ok {
 		t.Fatalf("finish config-only device: %v, %v", ok, err)
 	}
+	checkDeviceAliases(t, db, map[string]string{a.MAC: "电脑"})
 	checkDeviceHistory(t, db, seen)
 	checkDeviceCleanups(t, db)
 }

@@ -22,7 +22,7 @@ SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/
 
 提交时带上打开编辑器时读取的原值或版本. 服务端先处理待恢复的变更, 再在写锁或事务中核对当前配置. 客户端遇到版本冲突时重新读取配置, 等待用户确认后再提交.
 
-- 设备主机名, 固定 IP, 拉黑状态, 限速和流量重置按 MAC 地址分别核对. 日常流量增长或其他设备的配置变动后, 当前编辑仍然有效.
+- 设备别名, 主机名, 固定 IP, 拉黑状态, 限速和流量重置按 MAC 地址分别核对. 日常流量增长或其他设备的配置变动后, 当前编辑仍然有效.
 - 双频 WiFi 的两个频段共用一个热点版本, 包括密码和访问权限. 连接设备数量变化时版本保持有效. 服务重启后需重新获取热点版本.
 - 安装, 启动或修复流量统计服务前会再次核对服务状态. 需要的操作发生变化时, 客户端重新获取状态并等待确认.
 
@@ -36,9 +36,10 @@ SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/
 
 ## 设备管理
 
-- `GET /api/session/devices` 返回 `devices` 数组. 每台设备提供 `mac`, `online`, `blocked`, `hostname`, `connection`, `interface`, `ssid` 和当前地址 `addresses`. 有固定 IPv4 时另带 `fixedIp`. 在线设备排在前面, 离线设备按 `lastSeen` (最后确认在线的 Unix 秒数) 从近到远排列.
+- `GET /api/session/devices` 返回 `devices` 数组. 每台设备提供 `mac`, `online`, `blocked`, `hostname`, `connection`, `interface`, `ssid` 和当前地址 `addresses`. 已设置别名时另带 `alias`, 有固定 IPv4 时另带 `fixedIp`. 在线设备排在前面, 离线设备按 `lastSeen` (最后确认在线的 Unix 秒数) 从近到远排列.
+- `PUT /api/session/device-alias` 提交 `mac`, 新别名 `alias` 和列表原值 `expectedAlias` (未设置时传空字符串). 别名支持单行文本, 去除首尾空格后最多 64 个 Unicode 码点, 空字符串表示清除. HTTP 200 和 412 均返回 `mac` 与当前 `alias`, 412 需核对后重新确认. 404 表示首次设置时设备已移除, 424 表示该设备有待恢复的清理任务.
 - 离线时 `addresses` 为空数组, `signal` 和 `connectedSeconds` 为 null. 最近的连接方式, 接口, WiFi 和频段沿用原字段, 上次地址通过 `lastAddresses` 提供. 只有配置的设备可省略 `lastSeen`. 有离线历史时, 顶层 `routerTime` 提供路由器当前时间和偏移, `timeZone` 提供已配置的时区名称. 优先按时区名称换算历史时间, 其次使用当前偏移或浏览器时间.
-- 配置了[设备代理](#设备代理)时带有 `proxyConfigured: true`. 支持忘记的离线设备提供 `forgetRevision`, 覆盖该 MAC 的最后在线时间, 已设置的名称, 固定 IP, 双向限速和代理. `POST /api/session/device-forget` 提交 `mac` 和 `revision` (原 `forgetRevision`). HTTP 204 表示清理完成, 412 表示设备已重连, 拉黑或配置有变, 422 表示需核对 OpenWrt 配置, 424 表示已记录待恢复的清理任务. 系统恢复页的任务 ID 为 `device-cleanup`.
+- 配置了[设备代理](#设备代理)时带有 `proxyConfigured: true`. 支持忘记的离线设备提供 `forgetRevision`, 覆盖该 MAC 的最后在线时间, 别名, 已设置的主机名, 固定 IP, 双向限速和代理. `POST /api/session/device-forget` 提交 `mac` 和 `revision` (原 `forgetRevision`). HTTP 204 表示清理完成, 412 表示设备已重连, 拉黑或配置有变, 422 表示需核对 OpenWrt 配置, 424 表示已记录待恢复的清理任务. 系统恢复页的任务 ID 为 `device-cleanup`.
 - `/api/session/device-blocks` 的 GET 读取 WiFi 黑名单和备注, PUT 提交 `mac`, `expectedBlocked` 和 `blocked`. 拉黑时可附加 `note`, 解除时携带原备注 `expectedNote`. HTTP 412 返回最新名单供核对.
 - `GET /api/session/device-hostname?mac=...` 读取设备的 `mac`, 已配置的 `hostname` 和 `revision`. 自动识别时 `hostname` 为空字符串. `PUT /api/session/device-hostname` 提交同一 MAC, 新主机名和原版本. HTTP 409 表示名称占用, 412 返回最新配置供重新确认, 422 表示需核对租约, 423 表示 DHCP 有暂存修改, 424 表示上次变更待恢复.
 - `GET /api/session/device-ip?mac=...` 读取设备的 `mac`, 固定 IPv4 `ip`, `revision` 和可用网段 `subnets` (含 `cidr` 和 `gateway`). `PUT /api/session/device-ip` 提交 `mac`, `ip` 和原 `revision`. 空地址表示取消固定. HTTP 409 表示地址占用, 412 返回最新状态供核对, 416 表示当前网段无法使用该地址, 422 表示租约需在 LuCI 中核对, 423 表示有暂存修改, 424 表示上次变更待恢复.
