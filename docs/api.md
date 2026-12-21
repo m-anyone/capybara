@@ -34,9 +34,12 @@ SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/
 - `GET /api/session/reboot-plan` 读取定时重启计划. `PUT /api/session/reboot-plan` 提交目标计划的 `enabled`, `time` 和 `days`, 并在 `expected` 对象中提供读取时的这三个字段. 收到 HTTP 412 后重新读取计划, 核对后再提交. HTTP 409 表示 cron 任务表存在冲突.
 - `GET /api/session/power-history` 查询开关机记录, `POST /api/session/reboot` 请求立即重启.
 
-## 连接设备
+## 设备管理
 
-- `GET /api/session/devices` 读取连接设备列表, 有固定 IPv4 的设备另带 `fixedIp`.
+- `GET /api/session/devices` 返回 `devices` 数组. 每台设备提供 `mac`, `online`, `blocked`, `hostname`, `connection`, `interface`, `ssid` 和当前地址 `addresses`. 有固定 IPv4 时另带 `fixedIp`. 在线设备排在前面, 离线设备按 `lastSeen` (最后确认在线的 Unix 秒数) 从近到远排列.
+- 离线时 `addresses` 为空数组, `signal` 和 `connectedSeconds` 为 null. 最近的连接方式, 接口, WiFi 和频段沿用原字段, 上次地址通过 `lastAddresses` 提供. 只有配置的设备可省略 `lastSeen`. 有离线历史时, 顶层 `routerTime` 提供路由器当前时间和偏移, `timeZone` 提供已配置的时区名称. 优先按时区名称换算历史时间, 其次使用当前偏移或浏览器时间.
+- 支持忘记的离线设备提供 `forgetRevision`, 覆盖该 MAC 的最后在线时间, 已设置的名称, 固定 IP 和双向限速. `POST /api/session/device-forget` 提交 `mac` 和 `revision` (原 `forgetRevision`). HTTP 204 表示清理完成, 412 表示设备已重连, 拉黑或配置有变, 422 表示需核对 OpenWrt 配置, 424 表示已记录待恢复的清理任务. 系统恢复页的任务 ID 为 `device-cleanup`.
+- `/api/session/device-blocks` 的 GET 读取 WiFi 黑名单和备注, PUT 提交 `mac`, `expectedBlocked` 和 `blocked`. 拉黑时可附加 `note`, 解除时携带原备注 `expectedNote`. HTTP 412 返回最新名单供核对.
 - `GET /api/session/device-hostname?mac=...` 读取设备的 `mac`, 已配置的 `hostname` 和 `revision`. 自动识别时 `hostname` 为空字符串. `PUT /api/session/device-hostname` 提交同一 MAC, 新主机名和原版本. HTTP 409 表示名称占用, 412 返回最新配置供重新确认, 422 表示需核对租约, 423 表示 DHCP 有暂存修改, 424 表示上次变更待恢复.
 - `GET /api/session/device-ip?mac=...` 读取设备的 `mac`, 固定 IPv4 `ip`, `revision` 和可用网段 `subnets` (含 `cidr` 和 `gateway`). `PUT /api/session/device-ip` 提交 `mac`, `ip` 和原 `revision`. 空地址表示取消固定. HTTP 409 表示地址占用, 412 返回最新状态供核对, 416 表示当前网段无法使用该地址, 422 表示租约需在 LuCI 中核对, 423 表示有暂存修改, 424 表示上次变更待恢复.
 - `/api/session/device-limits` 通过 GET 查询限速列表及生效状态. PUT 提交 `mac`, `upload`, `download` 和 `expected` 对象. `expected` 包含读取时该设备的 `upload` 和 `download`, 原来无限速时两项均填 0. 速率使用整数 Kbps. HTTP 412 表示原值已变化, 请重新读取并确认. HTTP 409 表示限速生效状态待确认, 由系统自动重试.

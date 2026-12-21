@@ -39,6 +39,10 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 	if a.refreshDeviceLimits(check) {
 		a.scheduleRecovery(recoverLimits)
 	}
+	// 跨服务清理在确认单项配置后恢复, 逐步检查目标设备是否重连或被拉黑.
+	if a.recoverDeviceCleanups(check) {
+		a.scheduleRecovery(recoverDeviceCleanup)
+	}
 	a.scheduleTraffic(ctx)
 	// 防火墙核验前已进行首轮 WiFi 恢复, 后台接手尚未完成的网段.
 	a.checkWiFiRecovery()
