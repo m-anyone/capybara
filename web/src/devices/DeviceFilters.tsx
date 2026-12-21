@@ -27,7 +27,7 @@ export function DeviceFilters({ value, result, onChange }: Props) {
         onChange={search => onChange({ ...value, search })}>
         <InputGroup fullWidth>
           <InputGroup.Prefix><Icon name="search" /></InputGroup.Prefix>
-          <InputGroup.Input type="search" placeholder="设备名, IP, MAC" autoComplete="off" />
+          <InputGroup.Input type="search" placeholder="别名, 设备名, IP, MAC" autoComplete="off" />
         </InputGroup>
       </TextField>
     </div>

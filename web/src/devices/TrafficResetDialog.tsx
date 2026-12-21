@@ -4,6 +4,7 @@ import type { Device } from "../api/devices";
 import { message, SessionError } from "../api/session";
 import { useSetting } from "../hooks/useSetting";
 import { loadResetRevision, resetTraffic } from "../api/traffic";
+import { DeviceLabel } from "./DeviceLabel";
 import type { SessionExpired } from "./useDeviceList";
 
 interface Props {
@@ -51,7 +52,7 @@ export function TrafficResetDialog({ device, onClose, onRefresh, onMismatch, onC
         <Modal.Dialog>
           <Modal.Header><Modal.Heading>重置流量统计</Modal.Heading></Modal.Header>
           <Modal.Body className="flex flex-col gap-3">
-            <p className="wrap-anywhere font-medium">{device.hostname && device.hostname + " · "}{device.mac.toUpperCase()}</p>
+            <p className="font-medium"><DeviceLabel device={device} /></p>
             {phase === "pending" && <p>已收到重置请求. 当天数据损坏, 将在下一次有效采样保存成功后重新计数.</p>}
             {!finished && (
               <>

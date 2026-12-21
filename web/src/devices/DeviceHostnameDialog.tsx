@@ -4,6 +4,7 @@ import { DeviceHostnameChanged, deviceHostnameError, loadDeviceHostname, saveDev
 import type { Device } from "../api/devices";
 import { message } from "../api/session";
 import { useSetting } from "../hooks/useSetting";
+import { DeviceLabel } from "./DeviceLabel";
 import type { SessionExpired } from "./useDeviceList";
 
 interface Props {
@@ -56,7 +57,7 @@ export function DeviceHostnameDialog({ device, onClose, onRefresh, onChange }: P
           <Form onSubmit={submit}>
             <Modal.Header><Modal.Heading>修改设备名</Modal.Heading></Modal.Header>
             <Modal.Body className="flex flex-col gap-3">
-              <p className="wrap-anywhere">{device.hostname && device.hostname + " · "}{device.mac.toUpperCase()}</p>
+              <DeviceLabel device={device} />
               {current ? (
                 <TextField aria-label="设备名" autoFocus fullWidth value={value} isReadOnly={busy}
                   isInvalid={!!invalid} onChange={name => { setDraft(name); setFailure(""); }}>

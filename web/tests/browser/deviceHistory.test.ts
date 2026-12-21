@@ -165,7 +165,7 @@ test("拉黑设备永久保留, 菜单可查看名单及修改配置", async t =
   await rows.getByText("最后在线 103 天前").waitFor();
   await button("更多").tap();
   await page.getByRole("menu").waitFor();
-  assert.deepEqual(await page.getByRole("menuitem").allTextContents(), ["修改设备名", "设置固定 IP", "查看黑名单"]);
+  assert.deepEqual(await page.getByRole("menuitem").allTextContents(), ["设置设备别名", "修改设备名", "设置固定 IP", "查看黑名单"]);
   await page.getByRole("menuitem", { name: "查看黑名单" }).tap();
   await page.getByRole("dialog", { name: "黑名单" }).getByText(/拉黑期间永久保留/).waitFor();
   await page.getByText("禁止访问").waitFor();

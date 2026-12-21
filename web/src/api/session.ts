@@ -1,5 +1,6 @@
 import type { HostList } from "./hosts";
 import type { HostnameUpdate } from "./hostname";
+import type { DeviceAliasUpdate } from "./deviceAlias";
 import type { DeviceBlockUpdate } from "./deviceBlocks";
 import type { DeviceHostname } from "./deviceHostname";
 import type { DeviceIPUpdate } from "./deviceIP";
@@ -48,7 +49,7 @@ export interface Session {
 }
 
 type Action = "session" | "proxy" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
-  | "hosts" | "saveHosts" | "devices" | "deviceBlocks" | "deviceHostname" | "deviceIP" | "deviceForget"
+  | "hosts" | "saveHosts" | "devices" | "deviceAlias" | "deviceBlocks" | "deviceHostname" | "deviceIP" | "deviceForget"
   | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
   | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered" | "wifiHealth"
   | "limits" | "logs" | "settings" | "update" | "firmware" | "firmwareRecovery" | "firmwareUpdate" | "recovery";
@@ -64,7 +65,7 @@ type SystemSettings = {
 type Endpoint = "/api/session" | "/api/session/proxy" | keyof SystemSettings
   | "/api/session/reboot" | "/api/session/power-history"
   | `/api/session/device-hostname?mac=${string}` | `/api/session/device-ip?mac=${string}`
-  | "/api/session/devices" | "/api/session/device-forget"
+  | "/api/session/devices" | "/api/session/device-alias" | "/api/session/device-forget"
   | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup" | "/api/session/traffic-archive"
   | "/api/session/traffic-reset" | `/api/session/traffic-reset?mac=${string}`
   | "/api/session/recovery" | "/api/session/wifi" | "/api/session/wifi-health" | "/api/session/device-limits"
@@ -174,6 +175,14 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     503: "主机记录保存失败, 请稍后重试",
   },
   devices: { 502: "设备列表响应异常, 请重新加载", 503: "设备列表加载失败, 请稍后重试" },
+  deviceAlias: {
+    0: "设备别名响应异常, 请刷新设备列表",
+    400: "MAC 地址或设备别名无效",
+    404: "设备已移除, 请刷新设备列表",
+    412: "设备别名已变化, 请核对后再次确认",
+    424: "设备清理待恢复, 请到设置页查看进度",
+    503: "设备别名保存失败, 请稍后重试",
+  },
   deviceForget: {
     0: "清除结果待确认, 请刷新设备列表",
     400: "设备信息无效, 请刷新设备列表",
@@ -322,7 +331,7 @@ export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | SystemSettings[keyof SystemSettings]
-    | { mac: string; revision: string } | { expected: string } | RecoveryCommand | FirmwareCommand | ProxyCommand
+    | DeviceAliasUpdate | { mac: string; revision: string } | { expected: string } | RecoveryCommand | FirmwareCommand | ProxyCommand
     | DeviceLimitUpdate | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {

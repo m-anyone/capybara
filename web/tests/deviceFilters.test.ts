@@ -10,6 +10,13 @@ const rows: Device[] = ["Home", "home", "", "Home", "all"].map((ssid, i) => ({
 }));
 const home: Filters = { ...allDevices, connection: "wifi:Home" };
 
+test("按别名或原设备名搜索, 保留在线和离线设备的连接筛选", () => {
+  const named = rows.map(row => ({ ...row, alias: row.online ? "客厅 TV" : "卧室 TV" }));
+  assert.deepEqual(filterDevices(named, { ...home, search: "客厅" }).visible, [named[0]]);
+  assert.deepEqual(filterDevices(named, { ...home, search: "卧室 tv" }).visible, [named[3]]);
+  assert.deepEqual(filterDevices(named, { ...home, search: "tablet-3" }).visible, [named[3]]);
+});
+
 test("WiFi 按原始 SSID 区分, 同名双频和上次接入同一热点的设备归入同一分组", () => {
   const { networks, visible } = filterDevices(rows, home);
   assert.deepEqual(visible, [rows[0], rows[3]]);
