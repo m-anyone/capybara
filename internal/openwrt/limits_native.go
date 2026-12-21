@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -41,7 +42,7 @@ CAPYBARA_LIMITS
 
 func ValidLimitAsset(path string, content []byte) bool {
 	return path == LimitHookPath && string(content) == limitHook ||
-		path == LimitKeepPath && string(content) == limitKeep
+		path == LimitKeepPath && (string(content) == limitKeep || string(content) == hookKeep(limitKeep))
 }
 
 // 与 fw4 和热插拔共用文件锁, 避免旧的接口事件在保存后覆盖新规则.
@@ -78,7 +79,14 @@ func trustedLimitFile(path, name string) bool {
 }
 
 func checkLimitAsset(path, name string, mode managedRead) error {
-	_, err := readManagedFile(path, mode, maxResponse, func(data []byte) bool { return ValidLimitAsset(name, data) })
+	h, err := hookFor(strings.TrimSuffix(path, name), name)
+	if err != nil {
+		return err
+	}
+	data, err := h.read(mode)
+	if err == nil && name == LimitKeepPath && data != h.content(limitKeep) {
+		return os.ErrInvalid
+	}
 	return err
 }
 
