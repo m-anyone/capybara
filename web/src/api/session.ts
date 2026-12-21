@@ -15,6 +15,8 @@ export interface NetworkInterface {
   protocol: string;
   device: string;
   uptime: number;
+  // WAN 接口两次采样之间的平均字节数/秒.
+  rate?: { download: number; upload: number };
 }
 
 export interface Session {
@@ -36,6 +38,8 @@ export interface Session {
     memoryAvailable: number;
     // 根文件系统容量, 和内存一样以字节为单位.
     disk?: { used: number; total: number };
+    wifiCount?: number;
+    deviceCount?: number;
     lan: NetworkInterface;
     wan: NetworkInterface;
   };

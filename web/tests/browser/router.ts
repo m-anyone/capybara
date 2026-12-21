@@ -13,7 +13,9 @@ export const session = {
     target: "mediatek/filogic", uptime: 1234567, cpuUsage: 12.5, cpuCores: 2,
     memoryTotal: 1073741824, memoryAvailable: 768606208, memoryFree: 536870912,
     disk: { total: 901256 * 1024, used: 44084 * 1024 },
-    lan: link, wan: { ...link, device: "eth1", protocol: "dhcp", address: "10.1.2.3" },
+    wifiCount: 2, deviceCount: 2,
+    lan: link, wan: { ...link, device: "eth1", protocol: "dhcp", address: "10.1.2.3",
+      rate: { download: 13107200, upload: 655360 } },
   },
 };
 

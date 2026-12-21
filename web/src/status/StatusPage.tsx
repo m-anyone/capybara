@@ -13,9 +13,9 @@ export function StatusPage({ system }: { system: Session["system"] }) {
         <p><Icon name="clock" />运行时间 <strong>{clockDuration(system.uptime)}</strong></p>
       </Card>
       <div className="status-grid">
+        <NetworkCard name="WAN" system={system} />
+        <NetworkCard name="LAN" system={system} />
         <SystemCards system={system} />
-        <NetworkCard name="WAN" info={system.wan} />
-        <NetworkCard name="LAN" info={system.lan} />
       </div>
     </div>
   );

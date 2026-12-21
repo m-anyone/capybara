@@ -21,6 +21,41 @@ function button(page: Page, name: string) {
   return page.getByRole("button", { name, exact: true });
 }
 
+test("状态页刷新公网速率和网络数量, 离线和读数缺失时保留其它有效指标", async t => {
+  const page = await phone(t, 320, 844);
+  const metrics = page.locator(".network-metrics");
+  await metrics.first().waitFor();
+  await page.getByText("自动刷新", { exact: true }).tap();
+  assert.deepEqual(await metrics.locator("dt").allTextContents(), ["实时下载", "实时上传", "WiFi 网络", "连接设备"]);
+  const values = metrics.locator("dd");
+  assert.deepEqual(await values.allTextContents(), ["12.5 MB/s", "640 KB/s", "2 个", "2 台"]);
+
+  // 只刷新状态接口, 分别覆盖空闲读数, 接口断开和较长的速率文本.
+  const { system } = session;
+  async function refresh(wan: typeof system.wan, wifiCount?: number, deviceCount?: number) {
+    await page.route("**/api/session", route => route.fulfill({ json: {
+      ...session, system: { ...system, wan, wifiCount, deviceCount },
+    } }), { times: 1 });
+    await button(page, "刷新").tap();
+  }
+  await refresh({ ...system.wan, rate: { download: 0, upload: -1 } }, 0);
+  await metrics.getByText("0 B/s").waitFor();
+  assert.deepEqual(await values.allTextContents(), ["0 B/s", "—", "0 个", "—"]);
+  await refresh({ ...system.wan, up: false }, -1, 0);
+  await metrics.getByText("0 台").waitFor();
+  assert.deepEqual(await values.allTextContents(), ["—", "—", "—", "0 台"]);
+  await refresh({ ...system.wan, rate: { download: 1023.75 * 1024 ** 2, upload: 1024 } }, 12, 123);
+  await metrics.getByText("123 台").waitFor();
+  assert.deepEqual(await values.allTextContents(), ["1023.75 MB/s", "1 KB/s", "12 个", "123 台"]);
+  for (const width of [320, 390, 741, 981, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await checkAlignment(page, ".network-metrics > div", "dt", "dt svg");
+    assert.ok(await values.evaluateAll(items => items.every(item =>
+      item.scrollWidth <= item.clientWidth + 1 && item.clientHeight <= parseFloat(getComputedStyle(item).lineHeight) + 1
+    )), `${width}px 网络指标换行或溢出`);
+  }
+});
+
 test("CPU 使用率与在线核心数随状态刷新, 区分采样失败和空闲", async t => {
   const page = await phone(t, 320, 844);
   const cpu = page.getByRole("meter", { name: "CPU 使用率" });

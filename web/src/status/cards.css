@@ -21,6 +21,14 @@
 .details dt { flex: none; }
 .details dd { font-weight: 550; overflow-wrap: anywhere; text-align: right; }
 .network .details div:first-child dd { color: var(--accent); font-weight: 650; }
+.network-metrics {
+  @apply grid grid-cols-2 rounded-xl bg-background py-3 text-center;
+  margin: 4px 0 8px;
+}
+.network-metrics div + div { border-left: 1px solid var(--separator); }
+.network-metrics dt { @apply flex items-center justify-center gap-1.5 text-sm; }
+.network-metrics svg { @apply size-4; }
+.network-metrics dd { @apply mt-1 text-lg font-semibold tabular-nums; overflow-wrap: anywhere; }
 .resource-heading {
   grid-column: 1 / -1;
   align-items: baseline;
@@ -34,6 +42,7 @@
 @media (max-width: 830px) {
   .status-card { padding: 18px 16px 14px; }
   .status-card .card__title { margin-bottom: 8px; }
+  .network-metrics dd { @apply text-base; }
 }
 @media (max-width: 740px) {
   .status-grid { grid-template-columns: minmax(0, 1fr); }
