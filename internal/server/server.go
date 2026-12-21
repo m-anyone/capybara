@@ -127,6 +127,7 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/devices", origin.Handler(http.HandlerFunc(a.devices)))
 	mux.Handle(sessionPath+"/device-forget", origin.Handler(a.setting(a.forgetDevice)))
 	mux.Handle(sessionPath+"/device-blocks", origin.Handler(a.deviceSetting(a.deviceBlocks)))
+	mux.Handle(sessionPath+"/device-alias", origin.Handler(a.deviceSetting(a.deviceAlias)))
 	mux.Handle(sessionPath+"/device-hostname", origin.Handler(a.deviceSetting(a.deviceHostname)))
 	mux.Handle(sessionPath+"/device-ip", origin.Handler(a.deviceSetting(a.deviceIP)))
 	mux.Handle(sessionPath+"/device-limits", origin.Handler(a.deviceSetting(a.deviceLimits)))

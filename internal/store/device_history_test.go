@@ -79,14 +79,14 @@ func TestDeviceHistoryDelete(t *testing.T) {
 	if err := other.RecordDeviceHistory(ctx, []DeviceHistory{a}); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := db.DeleteDeviceHistory(ctx, a.MAC, before); err != nil || ok {
+	if ok, err := db.DeleteDeviceRecord(ctx, a.MAC, before, ""); err != nil || ok {
 		t.Fatalf("forgot reconnected device: %v, %v", ok, err)
 	}
-	if ok, err := db.DeleteDeviceHistory(ctx, b.MAC, b.LastSeen); err != nil || !ok {
+	if ok, err := db.DeleteDeviceRecord(ctx, b.MAC, b.LastSeen, ""); err != nil || !ok {
 		t.Fatalf("forget unrelated device: %v, %v", ok, err)
 	}
 	checkDeviceHistory(t, db, a)
-	if ok, err := db.DeleteDeviceHistory(ctx, a.MAC, a.LastSeen); err != nil || !ok {
+	if ok, err := db.DeleteDeviceRecord(ctx, a.MAC, a.LastSeen, ""); err != nil || !ok {
 		t.Fatalf("forget after confirmation: %v, %v", ok, err)
 	}
 	checkDeviceHistory(t, db)

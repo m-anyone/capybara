@@ -113,12 +113,3 @@ func (s *Store) DeviceHistory(ctx context.Context) ([]DeviceHistory, error) {
 	}
 	return history, rows.Err()
 }
-
-// DeleteDeviceHistory 仅直接清理无待处理任务且最后在线时间仍匹配的设备.
-func (s *Store) DeleteDeviceHistory(ctx context.Context, mac string, lastSeen int64) (bool, error) {
-	if !validDeviceMAC(mac) || lastSeen <= 0 {
-		return false, errDeviceHistory
-	}
-	return deviceChanged(s.db.ExecContext(ctx, `DELETE FROM device_history WHERE mac=?1 AND last_seen=?2
-		AND NOT EXISTS(SELECT 1 FROM device_cleanups WHERE mac=?1)`, mac, lastSeen))
-}

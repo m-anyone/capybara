@@ -101,7 +101,7 @@ func (s *Store) AdvanceDeviceCleanup(ctx context.Context, before, after DeviceCl
 		after.Hostname, after.IP, after.Upload, after.Download, after.ProxyRevision))
 }
 
-// FinishDeviceCleanup 成功时在同一事务里移除任务和原历史. 重连, 拉黑或配置冲突时仅取消匹配的任务.
+// FinishDeviceCleanup 成功时在同一事务里移除任务, 原历史和别名. 重连, 拉黑或配置冲突时仅取消匹配的任务.
 func (s *Store) FinishDeviceCleanup(ctx context.Context, c DeviceCleanup, forget bool) (bool, error) {
 	if !c.valid() {
 		return false, errDeviceCleanup
@@ -116,11 +116,8 @@ func (s *Store) FinishDeviceCleanup(ctx context.Context, c DeviceCleanup, forget
 	if err != nil || !ok {
 		return false, err
 	}
-	if forget && c.LastSeen > 0 {
-		ok, err = deviceChanged(tx.ExecContext(ctx, "DELETE FROM device_history WHERE mac=? AND last_seen=?", c.MAC, c.LastSeen))
-		if err != nil || !ok {
-			return false, err
-		}
+	if forget {
+		return commitDeviceDeletion(ctx, tx, c.MAC, c.LastSeen)
 	}
 	if err := tx.Commit(); err != nil {
 		return false, err

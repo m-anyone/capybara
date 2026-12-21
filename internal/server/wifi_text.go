@@ -9,7 +9,7 @@ import (
 	"capybara/internal/openwrt"
 )
 
-// WiFi 设置和拉黑备注共用严格的字符串解码, 空白和长度由各自的字段校验处理.
+// WiFi 设置, 设备别名和拉黑备注共用严格的字符串解码, 空白和长度由各自的字段校验处理.
 type wifiText string
 
 func (s *wifiText) UnmarshalJSON(data []byte) error {

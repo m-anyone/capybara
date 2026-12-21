@@ -47,7 +47,7 @@ func (a *api) expireDevices(ctx context.Context) bool {
 			continue
 		}
 		if !configured(v.plan) {
-			if _, err := a.db.DeleteDeviceHistory(ctx, d.MAC, d.LastSeen); err != nil {
+			if _, err := a.db.DeleteDeviceRecord(ctx, d.MAC, d.LastSeen, d.Alias); err != nil {
 				return false
 			}
 			continue
@@ -81,7 +81,7 @@ func (a *api) confirmDeviceCleanup(ctx context.Context, mac, revision string) er
 	return nil
 }
 
-// 纯历史记录在锁内直接删除. 涉及系统配置时, 在第一个写入前登记待清理的原值.
+// 连接历史和别名在同一事务内删除. 涉及系统配置时, 在第一个写入前登记待清理的原值.
 func (a *api) prepareDeviceCleanup(ctx context.Context, mac, revision string) (*store.DeviceCleanup, error) {
 	a.history.mu.Lock()
 	defer a.history.mu.Unlock()
@@ -90,7 +90,7 @@ func (a *api) prepareDeviceCleanup(ctx context.Context, mac, revision string) (*
 		return nil, err
 	}
 	v, found := views[mac]
-	if !found || v.row.Online || v.row.Blocked || openwrt.Revision(v.plan) != revision {
+	if !found || v.row.Online || v.row.Blocked || v.forgetRevision() != revision {
 		return nil, errDeviceChanged
 	}
 	if v.row.ConfigError {
@@ -117,7 +117,7 @@ func (a *api) prepareDeviceCleanup(ctx context.Context, mac, revision string) (*
 		a.scheduleRecovery(recoverDeviceCleanup)
 	}
 	if !configured(v.plan) {
-		return nil, cleanupResult(a.db.DeleteDeviceHistory(ctx, mac, v.plan.LastSeen))
+		return nil, cleanupResult(a.db.DeleteDeviceRecord(ctx, mac, v.plan.LastSeen, v.row.Alias))
 	}
 	return &v.plan, cleanupResult(a.db.BeginDeviceCleanup(ctx, v.plan))
 }

@@ -24,6 +24,7 @@ var actions = map[string]string{
 	"system.uci": "执行 UCI 脚本", "system.rollback_hostname": "还原设备名",
 	"devices.list": "读取设备列表", "devices.limits": "查询设备限速", "devices.limit": "设置设备限速", "devices.refresh": "同步限速规则",
 	"devices.cleanup": "清理离线设备配置", "devices.history": "维护设备连接历史", "devices.forget": "忘记设备",
+	"devices.alias":         "设置设备别名",
 	"devices.hostname_read": "读取连接设备主机名", "devices.hostname": "修改连接设备主机名", "devices.hostname_recovery": "连接设备主机名配置",
 	"devices.ip_read": "读取设备固定 IP", "devices.ip": "设置设备固定 IP", "devices.ip_recovery": "设备固定 IP 配置",
 	"devices.blocks": "读取黑名单", "devices.block": "拉黑设备", "devices.unblock": "取消拉黑设备",
