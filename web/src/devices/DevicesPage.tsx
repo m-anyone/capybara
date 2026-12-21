@@ -1,23 +1,36 @@
-import { Button, ButtonGroup, Card, InputGroup, Spinner, TextField } from "@heroui/react";
+import { Button, Card, Modal } from "@heroui/react";
 import { useState } from "react";
 import type { Device } from "../api/devices";
 import { Icon } from "../components/Icon";
 import { DeviceBlocksDialog } from "./DeviceBlocksDialog";
+import { DeviceForgetDialog } from "./DeviceForgetDialog";
 import { DeviceHostnameDialog } from "./DeviceHostnameDialog";
 import { DeviceIPDialog } from "./DeviceIPDialog";
-import { DeviceRow } from "./DeviceRow";
+import type { DeviceAction } from "./DeviceRow";
+import { DeviceTable } from "./DeviceTable";
 import type { DeviceList, SessionExpired } from "./useDeviceList";
 
 const time = new Intl.DateTimeFormat("zh-CN", { timeStyle: "medium", hourCycle: "h23" });
-const filters = [["all", "全部"], ["wifi", "WiFi"], ["wired", "有线"]] as const;
+
+function DeviceTools({ list }: { list: DeviceList }) {
+  return (
+    <div className="device-tools">
+      <Button variant="secondary" aria-haspopup="dialog" onPress={() => list.setOfflineOpen(true)}>
+        <Icon name="clock" />离线设备
+        {list.offline && <small>{list.offline.length}</small>}
+      </Button>
+      <Button variant="secondary" aria-haspopup="dialog" onPress={() => list.showBlocks("list")}>
+        <Icon name="block" />黑名单
+      </Button>
+    </div>
+  );
+}
 
 export function DeviceActions({ list }: { list: DeviceList }) {
   return (
     <div className="status-actions">
       {list.updated && <time dateTime={list.updated.toISOString()}>{time.format(list.updated)} 更新</time>}
-      <Button variant="secondary" className="device-block-list" aria-haspopup="dialog" onPress={() => list.showBlocks("list")}>
-        <Icon name="block" />黑名单
-      </Button>
+      <DeviceTools list={list} />
       <Button variant="secondary" aria-label="刷新" isPending={list.busy} onPress={() => { list.refresh(); list.blocks.retry(); }}>
         <Icon name="refresh" /><span>刷新</span>
       </Button>
@@ -26,63 +39,43 @@ export function DeviceActions({ list }: { list: DeviceList }) {
 }
 
 export function DevicesPage({ list, onChange }: { list: DeviceList; onChange: SessionExpired }) {
-  const [filter, setFilter] = useState<string>("all");
-  const [search, setSearch] = useState("");
-  const [expanded, setExpanded] = useState("");
-  const [editing, setEditing] = useState<{ device: Device; field: "hostname" | "ip" }>();
-  const { rows, error } = list;
-
-  const term = search.trim().toLowerCase();
-  const visible = rows?.filter(row =>
-    (filter === "all" || row.connection === filter) &&
-    [row.hostname, row.mac, row.ssid, row.interface, row.fixedIp ?? "", ...row.addresses]
-      .some(text => text.toLowerCase().includes(term)),
-  );
-
+  const [editing, setEditing] = useState<{ device: Device; field: DeviceAction }>();
+  const table = { list, onChange, edit: (device: Device, field: DeviceAction) => setEditing({ device, field }) };
   return (
-    <Card className="device-list">
-      {!rows && !error && <Spinner className="mx-auto my-10" />}
-      {error && <p className="text-danger">{error}</p>}
-      {rows && (
-        <Card.Header>
-          <ButtonGroup size="sm" aria-label="连接方式" className="device-filters">
-            {filters.map(([key, name]) => (
-              <Button key={key} variant={filter === key ? "primary" : "secondary"}
-                aria-pressed={filter === key} onPress={() => setFilter(key)}>
-                {name} <span>{key === "all" ? rows.length : rows.filter(d => d.connection === key).length}</span>
-              </Button>
-            ))}
-          </ButtonGroup>
-          <TextField aria-label="搜索设备" className="device-search" value={search} onChange={setSearch}>
-            <InputGroup fullWidth>
-              <InputGroup.Prefix><Icon name="search" /></InputGroup.Prefix>
-              <InputGroup.Input type="search" placeholder="设备名, IP, MAC" autoComplete="off" />
-            </InputGroup>
-          </TextField>
-        </Card.Header>
+    <>
+      <Card className="device-list">
+        <DeviceTools list={list} />
+        <DeviceTable {...table} rows={list.online} />
+      </Card>
+      {/* 离线弹窗保持挂载, 二级操作结束后保留搜索条件和展开的详情. */}
+      {list.offlineOpen && (
+        <Modal.Backdrop isOpen onOpenChange={list.setOfflineOpen}>
+          <Modal.Container placement="center" size="lg" scroll="inside">
+            <Modal.Dialog className="offline-devices">
+              <Modal.Header><Modal.Heading>离线设备</Modal.Heading></Modal.Header>
+              <Modal.Body className="text-foreground">
+                <div className="device-list">
+                  <DeviceTable {...table} rows={list.offline} offline />
+                  <p className="text-xs text-muted">
+                    距最后在线超过 90 天后, 自动清除连接记录, 设备名, 固定 IP, 代理设置和限速. 拉黑期间永久保留设备记录和配置. 流量统计单独保留.
+                  </p>
+                </div>
+              </Modal.Body>
+              <Modal.Footer>
+                <Button variant="secondary" isPending={list.busy} onPress={list.refresh}>刷新</Button>
+                <Button onPress={() => list.setOfflineOpen(false)}>关闭</Button>
+              </Modal.Footer>
+            </Modal.Dialog>
+          </Modal.Container>
+        </Modal.Backdrop>
       )}
-      {visible && (visible.length ? (
-        <div className="device-rows">
-          <div className="device-columns device-line">
-            <span>设备</span><span>连接方式</span><span>IP 地址</span><span>操作</span>
-          </div>
-          {visible.map(row => (
-            <DeviceRow key={row.mac} device={row} expanded={expanded === row.mac}
-              blocked={list.blocks.saved?.has(row.mac) ?? false} showBlocks={list.showBlocks}
-              toggle={() => setExpanded(expanded === row.mac ? "" : row.mac)}
-              edit={field => setEditing({ device: row, field })} onChange={onChange} />
-          ))}
-        </div>
-      ) : (
-        <div className="device-empty">
-          <Icon name="devices" />{rows?.length ? "没有匹配的设备" : "暂无连接设备"}
-        </div>
-      ))}
       {editing?.field === "hostname" && <DeviceHostnameDialog device={editing.device} onRefresh={list.refresh} onChange={onChange}
         onClose={() => setEditing(undefined)} />}
       {editing?.field === "ip" && <DeviceIPDialog device={editing.device} onRefresh={list.refresh} onChange={onChange}
         onClose={() => setEditing(undefined)} />}
+      {editing?.field === "forget" && <DeviceForgetDialog device={editing.device} list={list} onChange={onChange}
+        onClose={() => setEditing(undefined)} />}
       {list.blockTarget && <DeviceBlocksDialog list={list} target={list.blockTarget} />}
-    </Card>
+    </>
   );
 }

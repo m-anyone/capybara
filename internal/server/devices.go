@@ -1,9 +1,14 @@
 package server
 
 import (
+	"cmp"
+	"context"
 	"net/http"
+	"slices"
+	"time"
 
 	"capybara/internal/openwrt"
+	"capybara/internal/store"
 )
 
 func (a *api) devices(w http.ResponseWriter, r *http.Request) {
@@ -15,22 +20,126 @@ func (a *api) devices(w http.ResponseWriter, r *http.Request) {
 	if !a.authorized(w, r, sessionID(r)) {
 		return
 	}
-	devices, err := a.router.Devices(r.Context())
+	rows, zone, err := a.deviceList(r.Context())
 	if err != nil {
 		failure(w, err)
 		return
 	}
-
-	// 列表和地址始终使用数组, 包括刚接入还未获得地址的设备.
-	if devices == nil {
-		devices = []openwrt.Device{}
-	}
-	for i := range devices {
-		if devices[i].Addresses == nil {
-			devices[i].Addresses = []string{}
+	// 时间读取独立于设备列表. 有离线历史时才查询 OpenWrt 当前时区.
+	var routerTime string
+	for _, row := range rows {
+		if !row.Online && row.LastSeen != 0 {
+			if local, err := a.router.LocalTime(r.Context()); err == nil {
+				routerTime = local.Format(time.RFC3339)
+			}
+			break
 		}
 	}
 	writeJSON(w, struct {
-		Devices []openwrt.Device `json:"devices"`
-	}{devices})
+		Devices    []openwrt.Device `json:"devices"`
+		RouterTime string           `json:"routerTime,omitempty"`
+		TimeZone   string           `json:"timeZone,omitempty"`
+	}{rows, routerTime, zone})
+}
+
+// 读取列表与清理共用同一份 MAC 视图. 自动识别的设备名仅用于展示.
+type deviceView struct {
+	row  openwrt.Device
+	plan store.DeviceCleanup
+}
+
+func (a *api) deviceList(ctx context.Context) ([]openwrt.Device, string, error) {
+	a.history.mu.Lock()
+	views, zone, err := a.deviceViews(ctx, false)
+	a.history.mu.Unlock()
+	if err != nil {
+		return nil, "", err
+	}
+	devices := make([]openwrt.Device, 0, len(views))
+	for _, view := range views {
+		d := view.row
+		if d.Addresses == nil {
+			d.Addresses = []string{}
+		}
+		if !d.Online && !d.Blocked && !d.ConfigError {
+			d.ForgetRevision = openwrt.Revision(view.plan)
+		}
+		devices = append(devices, d)
+	}
+	slices.SortFunc(devices, func(a, b openwrt.Device) int {
+		if a.Online != b.Online {
+			if a.Online {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(cmp.Compare(b.LastSeen, a.LastSeen), cmp.Compare(a.MAC, b.MAC))
+	})
+	return devices, zone, nil
+}
+
+// 调用方持有 history.mu. 写入故障期间仍展示现有数据, 清理须等所有观测值落盘.
+func (a *api) deviceViews(ctx context.Context, cleanup bool) (map[string]deviceView, string, error) {
+	inventory, err := a.router.DeviceInventory(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	now := time.Now()
+	if err := a.history.observe(ctx, a.db, inventory.Online, now); cleanup && err != nil {
+		return nil, "", err
+	}
+	if cleanup && inventory.ConfigError {
+		return nil, "", errDeviceConfig
+	}
+	rows, err := a.db.DeviceHistory(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	views := make(map[string]deviceView, len(rows))
+	for _, row := range rows {
+		views[row.MAC] = deviceView{
+			row: openwrt.Device{
+				MAC: row.MAC, Hostname: row.Hostname, LastAddresses: row.Addresses,
+				Connection: row.Connection, Interface: row.Interface, SSID: row.SSID,
+				Band: row.Band, LastSeen: row.LastSeen, ConfigError: inventory.ConfigError,
+			},
+			plan: store.DeviceCleanup{MAC: row.MAC, LastSeen: row.LastSeen},
+		}
+	}
+	for _, d := range inventory.Online {
+		d.Online, d.LastSeen = true, now.Unix()
+		views[d.MAC] = deviceView{row: d}
+	}
+	for _, cfg := range inventory.Configured {
+		v, exists := views[cfg.MAC]
+		if !exists {
+			v.row = openwrt.Device{MAC: cfg.MAC, Connection: "unknown"}
+		}
+		if cfg.Hostname != "" {
+			v.row.Hostname = cfg.Hostname
+		}
+		v.row.FixedIP = cfg.FixedIP
+		v.row.Blocked, v.row.ConfigError = cfg.Blocked, cfg.ConfigError || inventory.ConfigError
+		v.plan = store.DeviceCleanup{MAC: cfg.MAC, LastSeen: v.row.LastSeen, Hostname: cfg.Hostname,
+			IP: cfg.FixedIP, Upload: cfg.LimitUpload, Download: cfg.LimitDownload}
+		views[cfg.MAC] = v
+	}
+	// 代理配置可以独立于 DHCP 保留. 读取失败仅暂停可能误删设置的清理.
+	if a.proxy != nil {
+		rows, err := a.proxy.Devices()
+		if err != nil && cleanup {
+			return nil, "", errDeviceConfig
+		}
+		for _, d := range rows {
+			v, ok := views[d.MAC]
+			if !ok {
+				v.row = openwrt.Device{MAC: d.MAC, Connection: "unknown"}
+				v.plan.MAC = d.MAC
+			}
+			v.row.ProxyConfigured = true
+			v.plan.ProxyRevision = openwrt.Revision(d)
+			views[d.MAC] = v
+		}
+	}
+	return views, inventory.Zone, nil
 }

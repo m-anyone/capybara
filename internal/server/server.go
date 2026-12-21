@@ -11,6 +11,7 @@ import (
 
 	"capybara/internal/diagnostics"
 	"capybara/internal/openwrt"
+	"capybara/internal/proxy"
 	"capybara/internal/store"
 	"capybara/internal/traffic"
 )
@@ -31,6 +32,7 @@ type router interface {
 	SetTimezone(context.Context, string, string) error
 	RecoverTimezone(context.Context) error
 	Devices(context.Context) ([]openwrt.Device, error)
+	DeviceInventory(context.Context) (openwrt.DeviceInventory, error)
 	DeviceBlocks(context.Context) ([]openwrt.DeviceBlock, error)
 	SetDeviceBlocked(context.Context, openwrt.DeviceBlock, bool, bool) ([]openwrt.DeviceBlock, error)
 	DeviceHostname(context.Context, string) (openwrt.DeviceHostnameState, error)
@@ -57,16 +59,20 @@ type router interface {
 }
 
 type api struct {
-	logs     *diagnostics.Service
-	readLogs logReader
-	reading  chan struct{}
-	repeats  repeats
+	proxy        proxyManager
+	proxyTask    proxyTask
+	proxyBlocked atomic.Bool
+	logs         *diagnostics.Service
+	readLogs     logReader
+	reading      chan struct{}
+	repeats      repeats
 	http.Handler
 	runtime           Runtime
 	updates           updateTask
 	firmware          firmwareTask
 	packages          sync.Mutex
 	traffic           traffic.History
+	history           deviceHistory
 	wifiFaults        wifiFaultLog
 	checkingWiFi      atomic.Bool
 	recovery          recoveryQueue
@@ -75,6 +81,7 @@ type api struct {
 	migrationBlocked  atomic.Bool
 	deviceNameBlocked atomic.Bool
 	deviceIPBlocked   atomic.Bool
+	cleanupBlocked    atomic.Bool
 	zonePending       atomic.Uint64
 	limitPending      atomic.Uint64
 	setup             trafficTask
@@ -89,6 +96,7 @@ type Handler interface {
 	http.Handler
 	WaitForSetup()
 	AdoptSystemConfig(context.Context)
+	StartDeviceHistory(context.Context) func()
 }
 
 func New(client router, web fs.FS, db *store.Store) Handler {
@@ -97,7 +105,7 @@ func New(client router, web fs.FS, db *store.Store) Handler {
 
 func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handler {
 	a := &api{
-		runtime: rt,
+		runtime: rt, proxy: proxy.New(),
 		traffic: traffic.History{Resets: db},
 		router:  client, db: db, state: state{attempts: make(map[string][]time.Time)},
 		logs: diagnostics.Default, readLogs: diagnostics.Read, reading: make(chan struct{}, 2),
@@ -114,11 +122,14 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/power-history", origin.Handler(http.HandlerFunc(a.powerHistory)))
 	mux.Handle(sessionPath+"/timezone", origin.Handler(a.setting(a.timezone)))
 	mux.Handle(sessionPath+"/hosts", origin.Handler(a.setting(a.hosts)))
+	mux.Handle(proxyPath, origin.Handler(http.HandlerFunc(a.proxyRequest)))
+	mux.Handle(proxyPath+"/upload", origin.Handler(http.HandlerFunc(a.proxyUpload)))
 	mux.Handle(sessionPath+"/devices", origin.Handler(http.HandlerFunc(a.devices)))
-	mux.Handle(sessionPath+"/device-blocks", origin.Handler(a.setting(a.deviceBlocks)))
-	mux.Handle(sessionPath+"/device-hostname", origin.Handler(a.setting(a.deviceHostname)))
-	mux.Handle(sessionPath+"/device-ip", origin.Handler(a.setting(a.deviceIP)))
-	mux.Handle(sessionPath+"/device-limits", origin.Handler(a.setting(a.deviceLimits)))
+	mux.Handle(sessionPath+"/device-forget", origin.Handler(a.setting(a.forgetDevice)))
+	mux.Handle(sessionPath+"/device-blocks", origin.Handler(a.deviceSetting(a.deviceBlocks)))
+	mux.Handle(sessionPath+"/device-hostname", origin.Handler(a.deviceSetting(a.deviceHostname)))
+	mux.Handle(sessionPath+"/device-ip", origin.Handler(a.deviceSetting(a.deviceIP)))
+	mux.Handle(sessionPath+"/device-limits", origin.Handler(a.deviceSetting(a.deviceLimits)))
 	mux.Handle(sessionPath+"/wifi", origin.Handler(a.setting(a.wifi)))
 	mux.Handle(sessionPath+"/wifi-health", origin.Handler(http.HandlerFunc(a.wifiHealth)))
 	mux.Handle(sessionPath+"/wifi-radio", origin.Handler(a.setting(a.wifiRadio)))

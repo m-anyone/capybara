@@ -1,0 +1,254 @@
+package proxy
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"net/netip"
+	"net/url"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"capybara/internal/openwrt"
+)
+
+var (
+	ErrConflict   = errors.New("代理文件已被修改, 请核对后重试")
+	ErrChanged    = errors.New("代理设置已变化, 请核对最新状态后重新确认")
+	ErrBusy       = errors.New("正在处理代理设置, 请稍后重试")
+	ErrInvalid    = errors.New("请检查代理设置")
+	ErrReferenced = errors.New("仍有设备或本地分组使用此出口, 请先修改相应设置")
+	ErrOffline    = errors.New("请先安装并启动代理服务")
+)
+
+// Command 中的 ID 指向稳定资源, 名称仅用于展示. 新建使用空 ID 和空版本.
+type Command struct {
+	Action     string   `json:"action"`
+	Revision   string   `json:"revision"`
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	URL        string   `json:"url"`
+	AutoUpdate *bool    `json:"autoUpdate"`
+	Strategy   string   `json:"strategy"`
+	Members    []Member `json:"members"`
+	MAC        string   `json:"mac"`
+	Mode       string   `json:"mode"`
+	Target     string   `json:"target"`
+	Direct     []string `json:"direct"`
+	Proxy      []string `json:"proxy"`
+}
+
+func randomHex(n int) string {
+	data := make([]byte, n)
+	rand.Read(data)
+	return hex.EncodeToString(data)
+}
+
+func (c Config) subscription(id string) int {
+	return slices.IndexFunc(c.Subscriptions, func(s Subscription) bool { return s.ID == id })
+}
+func (c Config) group(id string) int {
+	return slices.IndexFunc(c.Groups, func(g Group) bool { return g.ID == id })
+}
+func (c Config) device(mac string) int {
+	return slices.IndexFunc(c.Devices, func(d Device) bool { return d.MAC == mac })
+}
+func (c Config) serviceRevision() string {
+	return openwrt.Revision([]any{c.Version, c.Previous, c.Enabled})
+}
+
+// 各设备独立核对, 订阅定时更新后的节点和延迟等运行值不参与配置版本.
+func (c Config) check(q Command) error {
+	var expected string
+	switch q.Action {
+	case "subscription", "group", "delete", "refresh", "test":
+		if i := c.subscription(q.ID); i >= 0 && q.Action != "group" {
+			expected = openwrt.Revision(c.Subscriptions[i])
+		} else if i := c.group(q.ID); i >= 0 && (q.Action == "group" || q.Action == "delete") {
+			expected = openwrt.Revision(c.Groups[i])
+		} else if q.ID != "" || (q.Action != "group" && q.Action != "subscription") {
+			return ErrChanged
+		}
+	case "device":
+		if i := c.device(openwrt.DeviceMAC(q.MAC)); i >= 0 {
+			expected = openwrt.Revision(c.Devices[i])
+		}
+	case "rules", "refresh-rules":
+		expected = openwrt.Revision(c.Rules)
+	case "install", "upload", "start", "stop", "repair", "rollback", "uninstall":
+		expected = c.serviceRevision()
+	default:
+		return ErrInvalid
+	}
+	if expected != q.Revision {
+		return ErrChanged
+	}
+	return nil
+}
+
+func validText(s string, n int) bool {
+	return strings.TrimSpace(s) != "" && utf8.RuneCountInString(s) <= n && strings.IndexFunc(s, unicode.IsControl) < 0 && !strings.ContainsRune(s, utf8.RuneError)
+}
+
+func validURL(s string) bool {
+	u, err := url.Parse(s)
+	return len(s) <= 4096 && err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil && u.Fragment == "" && !strings.ContainsAny(s, " \t\r\n")
+}
+
+func (c *Config) edit(q Command) error {
+	if err := c.check(q); err != nil {
+		return err
+	}
+	q.Name = strings.TrimSpace(q.Name)
+	if q.Action == "subscription" || q.Action == "group" {
+		if !validText(q.Name, 64) {
+			return ErrInvalid
+		}
+		for _, sub := range c.Subscriptions {
+			if sub.ID != q.ID && strings.EqualFold(sub.Name, q.Name) {
+				return errors.New("代理出口名称已使用")
+			}
+		}
+		for _, group := range c.Groups {
+			if group.ID != q.ID && strings.EqualFold(group.Name, q.Name) {
+				return errors.New("代理出口名称已使用")
+			}
+		}
+	}
+	switch q.Action {
+	case "subscription":
+		s := Subscription{ID: q.ID, Name: q.Name, URL: strings.TrimSpace(q.URL), AutoUpdate: true}
+		if q.AutoUpdate != nil {
+			s.AutoUpdate = *q.AutoUpdate
+		}
+		i := c.subscription(q.ID)
+		if i >= 0 && s.URL == "" {
+			s.URL = c.Subscriptions[i].URL
+		}
+		if !validURL(s.URL) {
+			return errors.New("请填写完整的 HTTP 或 HTTPS 订阅地址")
+		}
+		if i >= 0 {
+			c.Subscriptions[i] = s
+		} else {
+			if len(c.Subscriptions) >= 32 {
+				return errors.New("订阅数量已达到 32 个")
+			}
+			s.ID = "s" + randomHex(8)
+			c.Subscriptions = append(c.Subscriptions, s)
+		}
+	case "group":
+		if q.Strategy != "fallback" && q.Strategy != "url-test" || q.Members == nil || len(q.Members) > 256 {
+			return ErrInvalid
+		}
+		seen := map[Member]bool{}
+		for _, m := range q.Members {
+			if c.subscription(m.Subscription) < 0 {
+				return ErrChanged
+			}
+			if !validText(m.Node, 256) || seen[m] {
+				return ErrInvalid
+			}
+			seen[m] = true
+		}
+		g := Group{ID: q.ID, Name: q.Name, Members: q.Members, Strategy: q.Strategy}
+		if i := c.group(q.ID); i >= 0 {
+			c.Groups[i] = g
+		} else {
+			if len(c.Groups) >= 64 {
+				return errors.New("分组数量已达到 64 个")
+			}
+			g.ID = "g" + randomHex(8)
+			c.Groups = append(c.Groups, g)
+		}
+	case "delete":
+		for _, d := range c.Devices {
+			if d.Target == q.ID {
+				return ErrReferenced
+			}
+		}
+		for _, g := range c.Groups {
+			for _, m := range g.Members {
+				if m.Subscription == q.ID {
+					return ErrReferenced
+				}
+			}
+		}
+		if i := c.subscription(q.ID); i >= 0 {
+			c.Subscriptions = slices.Delete(c.Subscriptions, i, i+1)
+		} else {
+			i := c.group(q.ID)
+			c.Groups = slices.Delete(c.Groups, i, i+1)
+		}
+	case "device":
+		mac := openwrt.DeviceMAC(q.MAC)
+		if mac == "" {
+			return ErrInvalid
+		}
+		i := c.device(mac)
+		if q.Mode == "direct" {
+			if q.Target != "" {
+				return ErrInvalid
+			}
+			if i >= 0 {
+				c.Devices = slices.Delete(c.Devices, i, i+1)
+			}
+			return nil
+		}
+		if q.Mode != "smart" && q.Mode != "global" {
+			return ErrInvalid
+		}
+		if c.subscription(q.Target) < 0 && c.group(q.Target) < 0 {
+			return ErrChanged
+		}
+		d := Device{MAC: mac, Mode: q.Mode, Target: q.Target}
+		if i >= 0 {
+			c.Devices[i] = d
+		} else {
+			if len(c.Devices) >= 256 {
+				return errors.New("代理设备已达到 256 台")
+			}
+			c.Devices = append(c.Devices, d)
+		}
+	case "rules":
+		if q.Direct == nil || q.Proxy == nil || len(q.Direct)+len(q.Proxy) > 512 {
+			return ErrInvalid
+		}
+		seen := map[string]bool{}
+		for _, list := range [][]string{q.Direct, q.Proxy} {
+			for i, v := range list {
+				rule := normalizeRule(v)
+				if rule == "" || seen[rule] {
+					return errors.New("请检查重复或无效的域名, IP 和网段")
+				}
+				seen[rule] = true
+				list[i] = rule
+			}
+		}
+		c.Rules = Rules{Direct: q.Direct, Proxy: q.Proxy}
+	default:
+		return ErrInvalid
+	}
+	return nil
+}
+
+// 仅接受单个域名或地址, 避免把输入中的规则分隔符拼进 Mihomo 配置.
+func normalizeRule(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if p, err := netip.ParsePrefix(s); err == nil && !p.Addr().Is4In6() {
+		if p.IsSingleIP() {
+			return p.Addr().String()
+		}
+		return p.Masked().String()
+	}
+	if addr, err := netip.ParseAddr(s); err == nil && addr.Zone() == "" && !addr.Is4In6() {
+		return addr.String()
+	}
+	s = strings.TrimSuffix(s, ".")
+	if _, err := openwrt.NormalizeHosts([]openwrt.Host{{Name: s, IP: "127.0.0.1"}}); err != nil {
+		return ""
+	}
+	return s
+}

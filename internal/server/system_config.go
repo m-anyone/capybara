@@ -30,6 +30,9 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 	if a.recoverDeviceName(ctx) {
 		a.scheduleRecovery(recoverDeviceName)
 	}
+	if a.recoverProxy(ctx) {
+		a.scheduleRecovery(recoverProxy)
+	}
 	if a.recoverDeviceIP(ctx) {
 		a.scheduleRecovery(recoverDeviceIP)
 	}
@@ -38,6 +41,10 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 	defer cancel()
 	if a.refreshDeviceLimits(check) {
 		a.scheduleRecovery(recoverLimits)
+	}
+	// 跨服务清理在确认单项配置后恢复, 逐步检查目标设备是否重连或被拉黑.
+	if a.recoverDeviceCleanups(check) {
+		a.scheduleRecovery(recoverDeviceCleanup)
 	}
 	a.scheduleTraffic(ctx)
 	// 防火墙核验前已进行首轮 WiFi 恢复, 后台接手尚未完成的网段.

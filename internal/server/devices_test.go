@@ -16,6 +16,33 @@ func (r *fakeRouter) Devices(context.Context) ([]openwrt.Device, error) {
 	return r.devices, r.failure
 }
 
+func (r *fakeRouter) DeviceInventory(ctx context.Context) (openwrt.DeviceInventory, error) {
+	online, err := r.Devices(ctx)
+	config := map[string]openwrt.Device{}
+	for mac, name := range r.deviceNames {
+		if name != "" {
+			config[mac] = openwrt.Device{MAC: mac, Hostname: name}
+		}
+	}
+	for mac, ip := range r.deviceIPs {
+		if ip != "" {
+			d := config[mac]
+			d.MAC, d.FixedIP = mac, ip
+			config[mac] = d
+		}
+	}
+	for _, b := range r.blocked {
+		d := config[b.MAC]
+		d.MAC, d.Blocked = b.MAC, true
+		config[b.MAC] = d
+	}
+	inventory := openwrt.DeviceInventory{Online: online, Zone: r.zone}
+	for _, d := range config {
+		inventory.Configured = append(inventory.Configured, d)
+	}
+	return inventory, err
+}
+
 const devicesPath = sessionPath + "/devices"
 
 func TestDevicesReadOnly(t *testing.T) {
@@ -63,7 +90,8 @@ func TestDevices(t *testing.T) {
 		t.Fatalf("devices: %d %s", w.Code, w.Body)
 	}
 	body := w.Body.String()
-	if !reflect.DeepEqual(got.Devices[0], phone) || got.Devices[1].Addresses == nil ||
+	phone.Online, phone.LastSeen = true, got.Devices[0].LastSeen
+	if phone.LastSeen <= 0 || !reflect.DeepEqual(got.Devices[0], phone) || got.Devices[1].Addresses == nil ||
 		strings.Contains(body, `"note":`) || !strings.Contains(body, `"signal":null`) || !strings.Contains(body, `"connectedSeconds":null`) {
 		t.Fatal(body)
 	}

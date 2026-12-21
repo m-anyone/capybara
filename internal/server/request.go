@@ -38,7 +38,7 @@ func (a *api) authorizeSetting(w http.ResponseWriter, r *http.Request) bool {
 	return a.authorized(w, r, sessionID(r))
 }
 
-// 系统固件和服务升级共用同源校验, GET 仅查询当前任务状态.
+// 任务查询和 POST 操作共用同源校验. 路由可进一步限制允许的方法.
 func (a *api) authorizeUpdate(w http.ResponseWriter, r *http.Request) bool {
 	switch r.Method {
 	case http.MethodGet:

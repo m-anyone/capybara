@@ -8,11 +8,17 @@ const names = {
   wifi: "WiFi", timezone: "系统时区",
   "device-hostname": "连接设备主机名",
   "device-ip": "设备固定 IP",
+  "device-cleanup": "设备清理",
   limits: "设备限速", reboot: "重启计划", archive: "流量归档", update: "更新清理",
   installation: "安装目录迁移",
+  proxy: "代理服务",
 };
 
 function description({ id, state }: RecoveryTask) {
+  if (id === "device-cleanup") {
+    if (state === "blocked") return "设备清理已暂停, 请核对设备状态, DHCP 和限速配置后重新检查.";
+    return state === "running" ? "正在核对设备状态并清理连接记录和配置." : "设备连接记录和配置仍待清理.";
+  }
   if (id === "installation") {
     if (state === "blocked") return "已暂停迁移. 请核对原安装文件和 /opt/capybara 中的文件及链接后重新检查.";
     return state === "running" ? "正在将卡皮巴拉文件迁移到 /opt/capybara." : "卡皮巴拉文件仍待迁移到 /opt/capybara.";
@@ -25,6 +31,7 @@ function description({ id, state }: RecoveryTask) {
   if (state === "running") return "正在核对并恢复配置.";
   switch (id) {
     case "wifi": return "无线网络配置尚未完成, 请查看 WiFi 日志.";
+    case "proxy": return "代理配置仍待核对, 可在代理概览查看服务状态.";
     case "timezone": return "时区或定时任务服务仍待恢复.";
     case "limits": return "限速规则尚未确认生效.";
     case "device-hostname": return "正在等待确认 DHCP 主机名配置和 DNS 服务状态.";

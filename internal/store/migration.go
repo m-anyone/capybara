@@ -62,9 +62,23 @@ func migrate(tx *sql.Tx) error {
 			return err
 		}
 	case legacySchemaVersion, schemaVersion:
-		// 版本 10 包含全部在用的表. 保留其额外表和版本号, 兼容程序回滚.
+		// 保留原库额外的表和版本号, 兼容程序回滚.
 	default:
 		return fmt.Errorf("unsupported schema version %d, expected %d or %d", version, legacySchemaVersion, schemaVersion)
+	}
+	// 新库和已有的 10/11 版库在启动事务内一并初始化连接历史和待恢复的清理任务.
+	if _, err := tx.Exec(deviceHistorySchema + deviceCleanupSchema); err != nil {
+		return err
+	}
+	// 只在待清理任务中记录设备代理的原版本, 代理配置由独立服务持有.
+	var hasProxy bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('device_cleanups') WHERE name='proxy_revision')").Scan(&hasProxy); err != nil {
+		return err
+	}
+	if !hasProxy {
+		if _, err := tx.Exec("ALTER TABLE device_cleanups ADD COLUMN proxy_revision TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
 	}
 	_, err := settings(context.Background(), tx)
 	return err

@@ -79,7 +79,8 @@ export function DeviceIPDialog({ device, onClose, onRefresh, onChange }: Props) 
             <Modal.Body className="flex flex-col gap-3">
               <div className="flex flex-col gap-1 wrap-anywhere">
                 <p>{device.hostname || "未知设备"} · {device.mac.toUpperCase()}</p>
-                <p className="text-sm text-muted">当前 IPv4 {addresses.join(", ") || "暂无"}</p>
+                <p className="text-sm text-muted">{device.online ? "当前 IPv4 " + (addresses.join(", ") || "暂无")
+                  : "上次 IPv4 " + (device.lastAddresses?.filter(validIPv4).join(", ") || "暂无")}</p>
               </div>
               {current ? (
                 <>

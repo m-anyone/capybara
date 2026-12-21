@@ -19,11 +19,11 @@ interface BlockedDevicesProps {
 
 function BlockedDevices({ devices, list, pending, unblock }: BlockedDevicesProps) {
   if (!devices.size) return <p className="py-4 text-center text-muted">暂无拉黑设备</p>;
-  // 离线后仍按名单中的 MAC 和备注展示, 在线设备额外补充主机名.
+  // 优先展示设备列表中的名称, 同时保留黑名单中的 MAC 和备注.
   const names = new Map(list.rows?.map(row => [row.mac, row.hostname]));
   return (
     <>
-      <p>取消拉黑后, 设备仍需符合各 WiFi 的连接规则. 重载 WiFi 时连接可能短暂中断.</p>
+      <p>拉黑期间永久保留设备记录和配置. 取消拉黑后, 设备仍需符合各 WiFi 的连接规则. 重载 WiFi 时连接可能短暂中断.</p>
       <ul className="divide-y divide-separator">
         {Array.from(devices, ([mac, note]) => {
           const name = names.get(mac) || list.blockNames.get(mac);
@@ -66,16 +66,14 @@ export function DeviceBlocksDialog({ list, target }: Props) {
     setConflict("");
     try {
       const result = await toggleDeviceBlock(mac, expectedBlocked, saved.get(mac) ?? note);
-      blocks.apply(result);
+      list.applyBlocks(result);
       if (!result) return;
-      list.refresh();
       if (device) closeBlocks();
     } catch (cause) {
       // 两端操作同一 MAC 时展示最新状态. 无线重载可能中断请求, 先回读名单再允许重试.
       if (cause instanceof DeviceBlockChanged) {
-        blocks.apply(cause.current);
+        list.applyBlocks(cause.current);
         setConflict(message(cause));
-        list.refresh();
       } else {
         blocks.invalidate(cause);
       }

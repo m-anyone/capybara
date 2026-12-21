@@ -1,0 +1,46 @@
+import type { Member, ProxyNode, ProxyState, Subscription, Group } from "../api/proxy.ts";
+
+export type Outlet = Group | Subscription;
+
+export function currentNode(outlet: Outlet, subscriptions: Subscription[]) {
+  if (!outlet.current) return "";
+  const name = "members" in outlet && subscriptions.find(sub => sub.id === outlet.currentSubscription)?.name;
+  return name ? name + " · " + outlet.current : outlet.current;
+}
+
+export function nodeStatus(node: ProxyNode) {
+  if (node.delay > 0 && node.alive) return node.delay + " ms";
+  return node.alive ? "待测速" : "暂不可用";
+}
+
+// 节点名只在同一个订阅内唯一. 用二元组保留名称里的标点和空格.
+export function memberKey(member: Member) {
+  return JSON.stringify([member.subscription, member.node]);
+}
+
+export function inventory({ subscriptions, service }: ProxyState) {
+  const nodes = new Set<string>();
+  const unknown = new Set<string>();
+  const names = new Map<string, string>();
+  for (const sub of subscriptions) {
+    names.set(sub.id, sub.name);
+    if (!service.running || (sub.error && !sub.nodes.length)) unknown.add(sub.id);
+    for (const node of sub.nodes) nodes.add(memberKey({ subscription: sub.id, node: node.name }));
+  }
+  // 服务停用或订阅读取失败时保留原成员, 批量清理只操作明确移除的节点.
+  function missing(m: Member) {
+    return !unknown.has(m.subscription) && !nodes.has(memberKey(m));
+  }
+  function empty(group: Group) {
+    return group.members.every(missing);
+  }
+  return { nodes, names, unknown, missing, empty };
+}
+
+export function date(seconds?: number) {
+  return seconds ? new Date(seconds * 1000).toLocaleString("zh-CN", { hour12: false }) : "暂无";
+}
+
+export function lines(value: string) {
+  return Array.from(new Set(value.split("\n").map(row => row.trim()).filter(Boolean)));
+}

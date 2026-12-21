@@ -171,6 +171,7 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 	handler.AdoptSystemConfig(ctx)
 	s.guard.End()
 	stopSessionCleanup := startSessionCleanup(ctx, db.MaintainSessions)
+	stopDeviceHistory := handler.StartDeviceHistory(ctx)
 	svc.start(listener)
 	tag := version
 	if tag == "" {
@@ -191,6 +192,7 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 	grace, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 	defer cancel()
 	shutdownErr := svc.http.Shutdown(grace)
+	stopDeviceHistory()
 	handler.WaitForSetup()
 	if shutdownErr != nil {
 		diagnostics.Error(ctx, "service.stop", "failed", diagnostics.Reason("timeout"))

@@ -78,6 +78,19 @@ capybara config -session-ttl 72h
 
 运行 `npm --prefix web run test:mobile` 构建并检查手机横竖屏布局, 图标与文字对齐, 菜单导航和表单操作. 首次使用时先在 `web` 目录执行 `npm ci` 和 `npx playwright install chromium`. 测试通过 Playwright 提供本地模拟数据.
 
+### 代理集成测试
+
+从 [Mihomo v1.19.35 官方发布页](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.35)选择与开发机系统和架构匹配的压缩包, 核对摘要后解压到 `build/mihomo`. 在项目根目录执行以下命令.
+
+```sh
+chmod u+x build/mihomo
+CAPYBARA_TEST_MIHOMO="$PWD/build/mihomo" go test -race ./internal/proxy -run '^TestCore' -count=1 -v
+```
+
+确认 [`TestCoreMihomo`](../internal/proxy/core_integration_test.go) 标记为 `PASS`. 它在临时目录和回环端口运行真实内核与模拟订阅, 验证首次启动, 热重载, 智能分流, 全局代理, 故障转移和分组变空后的直连. 省略环境变量时跳过真实内核测试.
+
+在隔离的 OpenWrt 测试机上, 按[环境要求](proxy.md#openwrt-环境与排查)安装并启用服务. 用两台 LAN 客户端分别选择全局代理和直连, 对同一公网 HTTP 目标建立新连接, 核对上游代理收到的请求. 停止卡皮巴拉主服务, 重载 fw4, 让设备重新获取地址, 再重启路由器, 每步复查出口和策略路由. 停用代理后确认两台设备均直连.
+
 ## 发布版本
 
 在 `mebtte/capybara` 仓库为包含源码和[发布工作流](../.github/workflows/release.yml)的提交新建 `x.y.z` 格式的标签, 例如 `1.2.3`. 三段均为十进制数字. GitHub Actions 先审计前端锁文件中的生产和开发依赖. 出现 `critical` 级别的告警或审计失败时, 发布流程会停止. 审计通过后执行 `make test build`, 成功后创建同名 GitHub Release, 自动生成发布说明并附上 `capybara-linux-arm64.tar.gz`. 压缩包根目录只包含 `capybara`, 属主和组为 `root:root` (UID 和 GID 均为 0), 权限为 `0755`. 构建时会核对这些属性和解包后的程序内容.

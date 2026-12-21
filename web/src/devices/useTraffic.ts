@@ -3,7 +3,7 @@ import { message, SessionError } from "../api/session";
 import { loadTraffic, trafficRetryDelay, transferRate, type Bytes, type DeviceTraffic } from "../api/traffic";
 import type { SessionExpired } from "./useDeviceList";
 
-export function useTraffic(mac: string, onChange: SessionExpired, paused: boolean) {
+export function useTraffic(mac: string, onChange: SessionExpired, paused: boolean, online: boolean) {
   const [data, setData] = useState<DeviceTraffic>();
   const [rate, setRate] = useState<Bytes | null>(null);
   const [failure, setFailure] = useState<{ status: number; text: string }>();
@@ -44,13 +44,14 @@ export function useTraffic(mac: string, onChange: SessionExpired, paused: boolea
         if (signal.aborted) return;
         if (!result) return onChange(null);
         const now = performance.now();
-        setRate(previous ? transferRate(previous.data, result, now - previous.time) : null);
+        setRate(online && previous ? transferRate(previous.data, result, now - previous.time) : null);
         previous = { data: result, time: now };
         setData(result);
         setFailure(undefined);
         failures = 0;
-        // 跟随 nlbwmon 的刷新间隔, 慢请求期间保持单次在途.
-        timer = setTimeout(update, Math.max(500, 2000 - (now - start)));
+        // 在线速率和历史加载跟随 nlbwmon 刷新间隔. 离线汇总读取完成后按低频更新.
+        const interval = online || result.states.includes("loading") ? 2000 : 30_000;
+        timer = setTimeout(update, Math.max(500, interval - (now - start)));
       } catch (cause) {
         if (signal.aborted) return;
         const status = reportFailure(cause);
@@ -82,7 +83,7 @@ export function useTraffic(mac: string, onChange: SessionExpired, paused: boolea
       cancel();
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [mac, attempt, onChange, suspended, reportFailure]);
+  }, [mac, attempt, onChange, suspended, reportFailure, online]);
 
   return { data, rate, failure, retry, refresh, reportFailure };
 }

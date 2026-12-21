@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { loadDeviceBlocks } from "../api/deviceBlocks";
-import { loadDevices, type Device } from "../api/devices";
+import { useEffect, useRef, useState } from "react";
+import { loadDeviceBlocks, type DeviceBlocks } from "../api/deviceBlocks";
+import { loadDevices, type Device, type DeviceSnapshot } from "../api/devices";
 import { message } from "../api/session";
 import { useSetting } from "../hooks/useSetting";
 
@@ -8,11 +8,13 @@ export type SessionExpired = (session: null) => void;
 export type DeviceList = ReturnType<typeof useDeviceList>;
 
 export function useDeviceList(active: boolean, onChange: SessionExpired) {
-  const [rows, setRows] = useState<Device[]>();
+  const [snapshot, setSnapshot] = useState<DeviceSnapshot>();
+  const [offlineOpen, setOfflineOpen] = useState(false);
   const [error, setError] = useState("");
   const [updated, setUpdated] = useState<Date>();
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const pending = useRef<AbortController | undefined>(undefined);
   const [blockTarget, setBlockTarget] = useState<Device | "list">();
   const [blockNames, setBlockNames] = useState(new Map<string, string>());
   const blocks = useSetting(loadDeviceBlocks, onChange, active ? 0 : null);
@@ -31,35 +33,35 @@ export function useDeviceList(active: boolean, onChange: SessionExpired) {
 
   useEffect(() => {
     if (!active) {
+      setOfflineOpen(false);
       setBlockTarget(undefined);
       setBlockNames(new Map());
       blocks.clear();
-      setRows(undefined);
+      setSnapshot(undefined);
       setError("");
       setUpdated(undefined);
       return;
     }
-    let pending: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout>;
     let feedback: ReturnType<typeof setTimeout>;
 
     function cancel() {
       clearTimeout(timer);
       clearTimeout(feedback);
-      pending?.abort();
+      pending.current?.abort();
     }
     // 每轮完成后再安排下一轮. 手动刷新或保存配置时中止旧请求.
     async function refresh() {
       cancel();
       if (document.hidden) return;
-      pending = new AbortController();
-      const { signal } = pending;
+      pending.current = new AbortController();
+      const { signal } = pending.current;
       setBusy(true);
       try {
-        const devices = await loadDevices(AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
+        const result = await loadDevices(AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
         if (signal.aborted) return;
-        if (!devices) return onChange(null);
-        setRows(devices);
+        if (!result) return onChange(null);
+        setSnapshot(result);
         setUpdated(new Date());
         setError("");
       } catch (cause) {
@@ -79,9 +81,29 @@ export function useDeviceList(active: boolean, onChange: SessionExpired) {
     };
   }, [active, attempt, onChange]);
 
-  const refresh = () => setAttempt(value => value + 1);
+  function refresh() {
+    pending.current?.abort();
+    setAttempt(value => value + 1);
+  }
+
+  // 以保存后回读的名单立即更新设备行. 解禁后等待刷新取得新的清理版本.
+  function applyBlocks(result: DeviceBlocks | null) {
+    blocks.apply(result);
+    if (!result) return;
+    refresh();
+    setSnapshot(current => current && ({
+      ...current,
+      devices: current.devices.map(row => {
+        if (row.blocked === undefined || row.blocked === result.has(row.mac)) return row;
+        return { ...row, blocked: result.has(row.mac), forgetRevision: undefined };
+      }),
+    }));
+  }
+
   return {
-    rows, updated, error, busy, refresh,
-    blocks, blockTarget, blockNames, rememberBlocked, showBlocks, closeBlocks: () => setBlockTarget(undefined),
+    rows: snapshot?.devices, routerTime: snapshot?.routerTime, timeZone: snapshot?.timeZone, updated, error, busy, refresh,
+    online: snapshot?.devices.filter(row => row.online), offline: snapshot?.devices.filter(row => !row.online),
+    offlineOpen, setOfflineOpen,
+    blocks, blockTarget, blockNames, rememberBlocked, showBlocks, applyBlocks, closeBlocks: () => setBlockTarget(undefined),
   };
 }

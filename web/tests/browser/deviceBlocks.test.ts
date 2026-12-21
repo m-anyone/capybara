@@ -68,7 +68,7 @@ test("桌面和手机拉黑同一设备, 名单保留离线设备, 取消时核�
   await desktop.field.fill("  " + block.note + " ");
   await desktop.button("确认拉黑").click();
   await desktop.dialog.waitFor({ state: "hidden" });
-  await desktop.page.getByText("暂无连接设备").waitFor();
+  await desktop.page.getByText("暂无在线设备").waitFor();
   await phone.button("确认拉黑").tap();
   await phone.dialog.getByRole("alert").getByText(/备注已变化/).waitFor();
   await phone.dialog.getByText(/已在黑名单中/).waitFor();

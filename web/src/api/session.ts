@@ -6,6 +6,7 @@ import type { DeviceIPUpdate } from "./deviceIP";
 import type { DeviceLimitUpdate } from "./limits";
 import type { FirmwareCommand } from "./firmware";
 import type { RecoveryCommand } from "./recovery";
+import type { ProxyCommand } from "./proxy";
 import type { RebootPlan } from "./reboot";
 import type { UpdateCommand } from "./update";
 import type { WiFiAccess, WiFiInput, WiFiRadioInput, WiFiRef, WiFiUpdate } from "./wifi";
@@ -46,8 +47,8 @@ export interface Session {
   };
 }
 
-type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
-  | "hosts" | "saveHosts" | "devices" | "deviceBlocks" | "deviceHostname" | "deviceIP"
+type Action = "session" | "proxy" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
+  | "hosts" | "saveHosts" | "devices" | "deviceBlocks" | "deviceHostname" | "deviceIP" | "deviceForget"
   | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
   | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered" | "wifiHealth"
   | "limits" | "logs" | "settings" | "update" | "firmware" | "firmwareRecovery" | "firmwareUpdate" | "recovery";
@@ -60,10 +61,11 @@ type SystemSettings = {
   "/api/session/timezone": { zone: string; revision: string };
   "/api/session/reboot-plan": RebootPlan & { expected: RebootPlan };
 };
-type Endpoint = "/api/session" | keyof SystemSettings
+type Endpoint = "/api/session" | "/api/session/proxy" | keyof SystemSettings
   | "/api/session/reboot" | "/api/session/power-history"
   | `/api/session/device-hostname?mac=${string}` | `/api/session/device-ip?mac=${string}`
-  | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup" | "/api/session/traffic-archive"
+  | "/api/session/devices" | "/api/session/device-forget"
+  | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup" | "/api/session/traffic-archive"
   | "/api/session/traffic-reset" | `/api/session/traffic-reset?mac=${string}`
   | "/api/session/recovery" | "/api/session/wifi" | "/api/session/wifi-health" | "/api/session/device-limits"
   | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update" | "/api/session/firmware";
@@ -82,6 +84,15 @@ type WiFiBody = (Omit<WiFiInput, "radio" | "secondary"> & WiFiAccess & { radio: 
 const hostErrors = { 400: "主机记录无效, 请检查域名和 IP 地址", 409: "域名与已有 DNS 记录冲突" };
 const trafficMismatch = "nlbwmon 实际使用的统计周期或存储目录与已保存的配置不一致. 修复时将保存当前统计并重启 nlbwmon";
 const errors: Record<Action, Partial<Record<number, string>>> = {
+  proxy: {
+    0: "代理服务响应异常, 请重新加载",
+    400: "代理配置无效, 请检查后重试",
+    409: "代理配置冲突, 请核对后重试",
+    412: "代理配置已变化, 请核对最新状态后重新确认",
+    413: "安装包或配置过大",
+    423: "系统正在处理其他任务, 请稍后重试",
+    503: "代理服务暂时不可用, 请稍后重试",
+  },
   recovery: {
     0: "恢复状态响应异常, 请重新加载",
     400: "恢复请求无效, 请重新加载",
@@ -162,7 +173,15 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     423: "OpenWrt 有待应用的 DHCP 配置, 请先处理这些更改后重试",
     503: "主机记录保存失败, 请稍后重试",
   },
-  devices: { 503: "连接设备加载失败, 请稍后重试" },
+  devices: { 502: "设备列表响应异常, 请重新加载", 503: "设备列表加载失败, 请稍后重试" },
+  deviceForget: {
+    0: "清除结果待确认, 请刷新设备列表",
+    400: "设备信息无效, 请刷新设备列表",
+    412: "设备状态或配置已变化, 请核对最新状态后重新确认",
+    422: "设备配置存在冲突, 请核对 OpenWrt 中的 DHCP 和限速配置",
+    424: "设备清理待恢复, 请到设置页查看进度",
+    503: "暂时无法清理设备, 请稍后重试",
+  },
   deviceBlocks: {
     0: "黑名单响应异常, 请重新加载",
     400: "MAC 地址, 拉黑状态或备注无效",
@@ -303,7 +322,7 @@ export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | SystemSettings[keyof SystemSettings]
-    | { mac: string; revision: string } | { expected: string } | RecoveryCommand | FirmwareCommand
+    | { mac: string; revision: string } | { expected: string } | RecoveryCommand | FirmwareCommand | ProxyCommand
     | DeviceLimitUpdate | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {

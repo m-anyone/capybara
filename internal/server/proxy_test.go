@@ -1,0 +1,197 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"capybara/internal/openwrt"
+	"capybara/internal/proxy"
+)
+
+type proxyFixture struct {
+	devices  []proxy.Device
+	action   func(proxy.Command, io.Reader, func(string)) error
+	pending  bool
+	failures []error
+}
+
+func (f *proxyFixture) State(context.Context) (proxy.State, error) {
+	return proxy.State{Service: proxy.Service{Revision: openwrt.Revision("proxy")}}, nil
+}
+func (f *proxyFixture) Devices() ([]proxy.Device, error) { return f.devices, nil }
+func (f *proxyFixture) Check(q proxy.Command) error {
+	if q.Revision != openwrt.Revision("proxy") {
+		return proxy.ErrChanged
+	}
+	return nil
+}
+func (f *proxyFixture) Execute(_ context.Context, q proxy.Command, r io.Reader, report func(string)) error {
+	return f.action(q, r, report)
+}
+func (f *proxyFixture) Recover(context.Context) error {
+	if len(f.failures) > 0 {
+		err := f.failures[0]
+		f.failures = f.failures[1:]
+		return err
+	}
+	f.pending = false
+	return nil
+}
+func (f *proxyFixture) Pending() bool { return f.pending }
+
+func TestProxyAuthorizationAndInput(t *testing.T) {
+	h, _, c := newCleanupAPI(t)
+	rev := openwrt.Revision("proxy")
+	upload := proxyPath + "/upload?revision=" + rev
+	body := `{"action":"install","revision":"` + rev + `"}`
+	h.proxy = &proxyFixture{action: func(proxy.Command, io.Reader, func(string)) error {
+		t.Error("意外执行代理操作")
+		return proxy.ErrInvalid
+	}}
+	file := func(header http.Header) {
+		archiveHeaders(header)
+		header.Set("Content-Type", "application/octet-stream")
+	}
+	for _, tc := range []struct {
+		path, method, body string
+		cookie             *http.Cookie
+		headers            func(http.Header)
+		want               int
+	}{
+		{proxyPath, "GET", "", nil, nil, 401},
+		{proxyPath, "POST", body, nil, archiveHeaders, 401},
+		{proxyPath, "POST", body, c, nil, 403},
+		{proxyPath, "POST", body, c, func(h http.Header) { archiveHeaders(h); h.Set("Origin", "https://other.invalid") }, 403},
+		{proxyPath, "POST", body, c, file, 415},
+		{proxyPath, "POST", `{"action":"install","revision":""}`, c, archiveHeaders, 412},
+		{proxyPath, "POST", `{"action":"install","revision":"","url":"https://other.invalid"}`, c, archiveHeaders, 400},
+		{proxyPath, "POST", `{"action":"install","revision":null}`, c, archiveHeaders, 400},
+		{proxyPath, "POST", `{"action":"install","action":"stop","revision":""}`, c, archiveHeaders, 400},
+		{proxyPath, "POST", `{"action":"device","mac":"aa","revision":"","mode":"global","node":"one"}`, c, archiveHeaders, 400},
+		{proxyPath, "POST", `{"action":"group","name":"test","revision":"","strategy":"fallback","members":[{"subscription":"s","node":"one","node":"two"}]}`, c, archiveHeaders, 400},
+		{proxyPath, "POST", `{"action":"upload","revision":""}`, c, archiveHeaders, 400},
+		{upload, "GET", "", c, nil, 405},
+		{upload, "POST", "", nil, file, 401},
+		{upload, "POST", "", c, nil, 403},
+		{upload, "POST", "", c, archiveHeaders, 415},
+		{upload, "POST", "short", c, file, 400},
+		{upload + "&revision=" + rev, "POST", "", c, file, 400},
+	} {
+		if w := settingRequest(h, tc.cookie, tc.path, tc.method, tc.body, tc.headers); w.Code != tc.want {
+			t.Errorf("%s %s %s got %d, want %d", tc.method, tc.path, tc.body, w.Code, tc.want)
+		}
+	}
+}
+
+func TestProxyTaskRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _, c := newCleanupAPI(t)
+		resume := make(chan struct{})
+		tries := 0
+		h.proxy = &proxyFixture{action: func(q proxy.Command, r io.Reader, report func(string)) error {
+			tries++
+			if q.Action != "install" || r != nil {
+				t.Error(q)
+			}
+			if tries == 1 {
+				report("正在下载")
+				<-resume
+				return proxy.ErrPackage
+			}
+			return nil
+		}}
+		send := func(want int) {
+			t.Helper()
+			w := settingRequest(h, c, proxyPath, "POST", `{"action":"install","revision":"`+openwrt.Revision("proxy")+`"}`, archiveHeaders)
+			if w.Code != want {
+				t.Errorf("got %d want %d", w.Code, want)
+			}
+		}
+		observe := func(want string) proxy.Task {
+			t.Helper()
+			synctest.Wait()
+			w := settingRequest(h, c, proxyPath, "GET", "", nil)
+			var s proxy.State
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &s) != nil || s.Task.State != want || s.Task.Action != "install" {
+				t.Error(w.Code, w.Body)
+			}
+			return s.Task
+		}
+		send(202)
+		if task := observe("running"); task.Progress != "正在下载" {
+			t.Error(task)
+		}
+		send(423)
+		if h.packages.TryLock() {
+			h.packages.Unlock()
+			t.Error("重复安装进入软件包写锁")
+		}
+		close(resume)
+		if task := observe("failed"); !strings.Contains(task.Reason, "校验") {
+			t.Error(task)
+		}
+		send(202)
+		observe("success")
+		if tries != 2 {
+			t.Fatal(tries)
+		}
+	})
+}
+
+func TestProxyRecoveryReport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _, c := newCleanupAPI(t)
+		f := &proxyFixture{pending: true, failures: []error{proxy.ErrConflict, context.DeadlineExceeded}}
+		h.proxy = f
+		h.AdoptSystemConfig(t.Context())
+		blocked := readRecovery(t, h, c)
+		if len(blocked.Tasks) != 1 || blocked.Tasks[0] != (recoveryTask{"proxy", "blocked"}) {
+			t.Fatal(blocked)
+		}
+		w := settingRequest(h, c, recoveryPath, "POST", `{"id":"proxy","expected":"`+blocked.Revision+`"}`, archiveHeaders)
+		if w.Code != 202 {
+			t.Fatal(w.Code, w.Body)
+		}
+		synctest.Wait()
+		if tasks := readRecovery(t, h, c).Tasks; len(tasks) != 1 || tasks[0].State != "waiting" {
+			t.Fatal(tasks)
+		}
+		time.Sleep(initialRetry)
+		synctest.Wait()
+		if f.pending || len(readRecovery(t, h, c).Tasks) != 0 {
+			t.Fatal("重试未完成")
+		}
+	})
+}
+
+func TestForgetProxyDeviceVersion(t *testing.T) {
+	h, r, c := newCleanupAPI(t)
+	f := &proxyFixture{devices: []proxy.Device{{MAC: deviceNameMAC, Mode: "smart", Target: "s0123456789abcdef"}}}
+	h.proxy = f
+	f.action = func(q proxy.Command, _ io.Reader, _ func(string)) error {
+		if q.Action != "device" || q.Mode != "direct" || q.MAC != deviceNameMAC || q.Revision != openwrt.Revision(f.devices[0]) {
+			t.Fatal(q)
+		}
+		f.devices = nil
+		return nil
+	}
+	first := listDevices(t, h, c)[0]
+	if !first.ProxyConfigured {
+		t.Fatal(first)
+	}
+	f.devices[0].Mode = "global"
+	forget(t, h, c, first, 412)
+	if r.writes != 0 || len(f.devices) != 1 {
+		t.Fatal("过期请求清除了配置")
+	}
+	forget(t, h, c, listDevices(t, h, c)[0], 204)
+	if len(f.devices) != 0 || len(pendingCleanups(t, h)) != 0 || len(listDevices(t, h, c)) != 0 {
+		t.Fatal("代理配置残留")
+	}
+}

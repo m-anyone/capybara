@@ -7,11 +7,13 @@ import (
 
 // 仅使用固定动作名. 请求路径、查询串、正文和 Cookie 都留在业务处理函数内.
 var operations = map[string]string{
+	"GET /proxy": "proxy.read", "POST /proxy": "proxy.edit", "POST /proxy/upload": "proxy.upload",
 	"GET ": "system.status", "POST ": "auth.login", "DELETE ": "auth.logout",
 	"GET /hostname": "system.hostname_read", "PUT /hostname": "system.hostname",
 	"GET /timezone": "system.zones", "PUT /timezone": "system.timezone",
 	"POST /reboot": "reboot.manual", "GET /reboot-plan": "reboot.read", "PUT /reboot-plan": "reboot.save", "GET /power-history": "reboot.history",
 	"GET /hosts": "hosts.list", "PUT /hosts": "hosts.save", "GET /devices": "devices.list",
+	"POST /device-forget":  "devices.forget",
 	"GET /device-hostname": "devices.hostname_read", "PUT /device-hostname": "devices.hostname",
 	"GET /device-ip": "devices.ip_read", "PUT /device-ip": "devices.ip",
 	"GET /device-blocks": "devices.blocks", "PUT /device-blocks": "devices.block",

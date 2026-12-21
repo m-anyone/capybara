@@ -21,6 +21,8 @@ const (
 	recoverInstallation
 	recoverDeviceName
 	recoverDeviceIP
+	recoverDeviceCleanup
+	recoverProxy
 	recoveryCount
 )
 
@@ -28,8 +30,10 @@ var recoveryNames = [recoveryCount]string{
 	recoverWiFi: "wifi", recoverZone: "timezone",
 	recoverLimits: "limits", recoverReboot: "reboot", recoverArchive: "archive",
 	recoverUpdate: "update", recoverInstallation: "installation",
-	recoverDeviceName: "device-hostname",
-	recoverDeviceIP:   "device-ip",
+	recoverDeviceName:    "device-hostname",
+	recoverDeviceIP:      "device-ip",
+	recoverDeviceCleanup: "device-cleanup",
+	recoverProxy:         "proxy",
 }
 
 func (id recoveryKind) mode() activityMode {
@@ -64,6 +68,10 @@ func (a *api) retryRecovery(ctx context.Context, id recoveryKind) bool {
 		return a.recoverDeviceName(ctx)
 	case recoverDeviceIP:
 		return a.recoverDeviceIP(ctx)
+	case recoverDeviceCleanup:
+		return a.recoverDeviceCleanups(ctx)
+	case recoverProxy:
+		return a.recoverProxy(ctx)
 	case recoverReboot:
 		return a.upgradeRebootGuard(ctx)
 	case recoverArchive:

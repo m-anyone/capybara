@@ -34,12 +34,36 @@ SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/
 - `GET /api/session/reboot-plan` 读取定时重启计划. `PUT /api/session/reboot-plan` 提交目标计划的 `enabled`, `time` 和 `days`, 并在 `expected` 对象中提供读取时的这三个字段. 收到 HTTP 412 后重新读取计划, 核对后再提交. HTTP 409 表示 cron 任务表存在冲突.
 - `GET /api/session/power-history` 查询开关机记录, `POST /api/session/reboot` 请求立即重启.
 
-## 连接设备
+## 设备管理
 
-- `GET /api/session/devices` 读取连接设备列表, 有固定 IPv4 的设备另带 `fixedIp`.
+- `GET /api/session/devices` 返回 `devices` 数组. 每台设备提供 `mac`, `online`, `blocked`, `hostname`, `connection`, `interface`, `ssid` 和当前地址 `addresses`. 有固定 IPv4 时另带 `fixedIp`. 在线设备排在前面, 离线设备按 `lastSeen` (最后确认在线的 Unix 秒数) 从近到远排列.
+- 离线时 `addresses` 为空数组, `signal` 和 `connectedSeconds` 为 null. 最近的连接方式, 接口, WiFi 和频段沿用原字段, 上次地址通过 `lastAddresses` 提供. 只有配置的设备可省略 `lastSeen`. 有离线历史时, 顶层 `routerTime` 提供路由器当前时间和偏移, `timeZone` 提供已配置的时区名称. 优先按时区名称换算历史时间, 其次使用当前偏移或浏览器时间.
+- 配置了[设备代理](#设备代理)时带有 `proxyConfigured: true`. 支持忘记的离线设备提供 `forgetRevision`, 覆盖该 MAC 的最后在线时间, 已设置的名称, 固定 IP, 双向限速和代理. `POST /api/session/device-forget` 提交 `mac` 和 `revision` (原 `forgetRevision`). HTTP 204 表示清理完成, 412 表示设备已重连, 拉黑或配置有变, 422 表示需核对 OpenWrt 配置, 424 表示已记录待恢复的清理任务. 系统恢复页的任务 ID 为 `device-cleanup`.
+- `/api/session/device-blocks` 的 GET 读取 WiFi 黑名单和备注, PUT 提交 `mac`, `expectedBlocked` 和 `blocked`. 拉黑时可附加 `note`, 解除时携带原备注 `expectedNote`. HTTP 412 返回最新名单供核对.
 - `GET /api/session/device-hostname?mac=...` 读取设备的 `mac`, 已配置的 `hostname` 和 `revision`. 自动识别时 `hostname` 为空字符串. `PUT /api/session/device-hostname` 提交同一 MAC, 新主机名和原版本. HTTP 409 表示名称占用, 412 返回最新配置供重新确认, 422 表示需核对租约, 423 表示 DHCP 有暂存修改, 424 表示上次变更待恢复.
 - `GET /api/session/device-ip?mac=...` 读取设备的 `mac`, 固定 IPv4 `ip`, `revision` 和可用网段 `subnets` (含 `cidr` 和 `gateway`). `PUT /api/session/device-ip` 提交 `mac`, `ip` 和原 `revision`. 空地址表示取消固定. HTTP 409 表示地址占用, 412 返回最新状态供核对, 416 表示当前网段无法使用该地址, 422 表示租约需在 LuCI 中核对, 423 表示有暂存修改, 424 表示上次变更待恢复.
 - `/api/session/device-limits` 通过 GET 查询限速列表及生效状态. PUT 提交 `mac`, `upload`, `download` 和 `expected` 对象. `expected` 包含读取时该设备的 `upload` 和 `download`, 原来无限速时两项均填 0. 速率使用整数 Kbps. HTTP 412 表示原值已变化, 请重新读取并确认. HTTP 409 表示限速生效状态待确认, 由系统自动重试.
+
+## 设备代理
+
+[代理接口](../internal/server/proxy.go)要求同源请求和已登录的会话 Cookie. POST 另需 `X-Capybara-Request: 1`, 非浏览器客户端应携带与管理页面协议和主机一致的 `Origin`.
+
+- `GET /api/session/proxy` 返回 `service`, `task`, `subscriptions`, `groups`, `devices` 和 `rules`. 订阅地址与控制器口令仅保存在路由器. 时间使用 Unix 秒, 节点延迟使用毫秒, 流量和速率分别使用字节和字节每秒.
+- `POST /api/session/proxy` 提交最多 256 KiB 的 JSON 对象, 包含 `action`, 对应资源的原 `revision` 和下表所列字段. 新建订阅或分组时省略 `id` 并传空字符串版本, 首次设置某个 MAC 也传空字符串版本.
+- `POST /api/session/proxy/upload?revision=...` 携带 `service.revision`, 以 `application/octet-stream` 原样提交 `service.downloadUrl` 对应的压缩包, `Content-Length` 为 `service.size`. 校验通过后安装并启用.
+
+| action | 版本来源 | 其他字段 |
+| --- | --- | --- |
+| `subscription` | 订阅 | `name`, `url`, 可选 `id` 和 `autoUpdate` (默认 true). 编辑时留空或省略 `url` 沿用原地址. |
+| `group` | 分组 | `name`, `strategy` (`url-test` 或 `fallback`), 有序 `members` 数组, 可选 `id`. 每项含订阅 ID `subscription` 和节点名 `node`. |
+| `device` | 同一 MAC 的设备 | `mac`, `mode` 和 `target`. `smart` 或 `global` 的目标为订阅或分组 ID, `direct` 的目标为空字符串. |
+| `rules` | `rules` | `direct` 和 `proxy` 两个字符串数组, 一次提交两份完整列表. |
+| `delete` | 订阅或分组 | 对应的 `id`. |
+| `refresh`, `test` | 订阅 | 订阅 `id`, 分别执行更新和延迟检测. |
+| `refresh-rules` | `rules` | 仅需动作和版本. |
+| `install`, `start`, `repair`, `stop`, `rollback`, `uninstall` | `service` | 仅需动作和版本. |
+
+保存和删除成功返回 HTTP 200 及最新状态. 其余操作含上传返回 202 表示受理, 再用 GET 查看 `task.state` 从 `running` 变为 `success` 或 `failed`, 进度和失败原因见 `progress` 和 `reason`. HTTP 409 表示资源冲突, 出口仍被引用或服务未运行, 412 时重新读取并确认, 423 时等待当前操作完成. 使用方式见[按设备设置代理](proxy.md).
 
 ## 流量统计
 

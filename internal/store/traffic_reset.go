@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"errors"
-	"net"
 	"time"
 )
 
@@ -39,16 +38,11 @@ func (r TrafficReset) valid() bool {
 	return err == nil
 }
 
-func validTrafficMAC(mac string) bool {
-	addr, err := net.ParseMAC(mac)
-	return err == nil && len(addr) == 6 && addr[0]&1 == 0 && mac != "00:00:00:00:00:00" && addr.String() == mac
-}
-
 // SQLite INTEGER 是有符号整数. 以定长大端字节保存计数器, 完整保留 uint64 精度.
 func trafficBytes(n uint64) []byte { return binary.BigEndian.AppendUint64(nil, n) }
 
 func (s *Store) SetTrafficReset(ctx context.Context, mac string, reset TrafficReset) error {
-	if !validTrafficMAC(mac) || !reset.valid() {
+	if !validDeviceMAC(mac) || !reset.valid() {
 		return errTrafficReset
 	}
 	// 和每日归档串行提交, 使重置前已归档和仍待归档的计数都遵循同一个重置时间.
@@ -75,7 +69,7 @@ func (s *Store) SetTrafficReset(ctx context.Context, mac string, reset TrafficRe
 
 // 恢复采样时原子比对全部旧值, 保护用户在查询期间发起的新重置.
 func (s *Store) CompareAndSwapTrafficReset(ctx context.Context, mac string, before, after TrafficReset) (bool, error) {
-	if !validTrafficMAC(mac) || !before.valid() || !after.valid() {
+	if !validDeviceMAC(mac) || !before.valid() || !after.valid() {
 		return false, errTrafficReset
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -115,7 +109,7 @@ func scanTrafficReset(row interface{ Scan(...any) error }) (string, TrafficReset
 	if err := row.Scan(&mac, &reset.At, &reset.Day, &upload, &download, &reset.Pending); err != nil {
 		return "", TrafficReset{}, err
 	}
-	if !validTrafficMAC(mac) || !reset.valid() || len(upload) != 8 || len(download) != 8 {
+	if !validDeviceMAC(mac) || !reset.valid() || len(upload) != 8 || len(download) != 8 {
 		return "", TrafficReset{}, errTrafficReset
 	}
 	reset.Upload = binary.BigEndian.Uint64(upload)
@@ -128,7 +122,7 @@ func (s *Store) TrafficReset(ctx context.Context, mac string) (TrafficReset, err
 }
 
 func trafficReset(ctx context.Context, q queryer, mac string) (TrafficReset, error) {
-	if !validTrafficMAC(mac) {
+	if !validDeviceMAC(mac) {
 		return TrafficReset{}, errTrafficReset
 	}
 	_, reset, err := scanTrafficReset(q.QueryRowContext(ctx, selectTrafficResets+" WHERE mac=?", mac))

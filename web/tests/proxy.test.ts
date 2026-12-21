@@ -1,0 +1,66 @@
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import { changeProxy, loadProxy } from "../src/api/proxy.ts";
+import { SessionError } from "../src/api/session.ts";
+import { currentNode, inventory, lines, memberKey } from "../src/proxy/model.ts";
+import { proxyState } from "./proxyFixture.ts";
+
+test("跨订阅同名节点单独识别, 节点故障和订阅移除采用不同的回退方式", () => {
+  const state = proxyState();
+  const [work, empty] = state.groups;
+  assert.equal(new Set(work.members.map(memberKey)).size, 2);
+  assert.equal(currentNode(work, state.subscriptions), "订阅 B · 香港 01");
+  assert.equal(inventory(state).empty(empty), true);
+  state.subscriptions.forEach(sub => sub.nodes[0].alive = false);
+  assert.equal(inventory(state).empty(work), false);
+  state.subscriptions.forEach(sub => sub.nodes = []);
+  assert.equal(inventory(state).empty(work), true);
+  state.service.running = false;
+  assert.equal(inventory(state).empty(work), false);
+  state.service.running = true;
+  state.subscriptions[0].error = "暂时无法读取订阅";
+  assert.equal(inventory(state).empty(work), false);
+  state.subscriptions[0].nodes = [{ name: "香港 01", alive: true, delay: 38 }];
+  assert.equal(inventory(state).empty(work), false);
+  assert.deepEqual(lines(" example.org\n\n203.0.113.1\r\nexample.org"), ["example.org", "203.0.113.1"]);
+});
+
+test("代理配置和手动上传均按同源接口和原版本请求, 文件原样上传", async t => {
+  const state = proxyState();
+  const command = { action: "device", revision: "", mac: "02:12:34:56:78:9a", mode: "global", target: "g0" } as const;
+  const file = new File(["example"], "example.gz");
+  const api = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(init.method, "POST");
+    assert.equal(init.mode, "same-origin");
+    assert.equal(init.redirect, "error");
+    const headers = new Headers(init.headers);
+    assert.equal(headers.get("X-Capybara-Request"), "1");
+    if (url.endsWith("/proxy")) assert.deepEqual(JSON.parse(String(init.body)), command);
+    else {
+      assert.equal(url, "/api/session/proxy/upload?revision=" + state.service.revision);
+      assert.equal(headers.get("Content-Type"), "application/octet-stream");
+      assert.equal(init.body, file);
+    }
+    return Response.json(state);
+  });
+  assert.deepEqual(await changeProxy(command), state);
+  assert.deepEqual(await changeProxy({ action: "upload", revision: state.service.revision, file }), state);
+  assert.equal(api.mock.callCount(), 2);
+});
+
+test("校验代理版本和手动下载地址, 接受空列表, 提示会话过期和冲突", async t => {
+  const state = proxyState();
+  const api = t.mock.method(globalThis, "fetch", async () => Response.json({ ...state, devices: null }));
+  assert.deepEqual(await loadProxy(), state);
+  for (const data of [null, { ...state, devices: [{}] }, { ...state, groups: [{}] },
+    { ...state, subscriptions: [{ ...state.subscriptions[0], nodes: [null] }] },
+    { ...state, service: { ...state.service, downloadUrl: "https://example.org/file" } }]) {
+    api.mock.mockImplementation(() => Response.json(data));
+    await assert.rejects(loadProxy(), /响应异常/);
+  }
+  api.mock.mockImplementation(() => new Response(null, { status: 401 }));
+  assert.equal(await loadProxy(), null);
+  api.mock.mockImplementation(() => new Response(null, { status: 412 }));
+  await assert.rejects(changeProxy({ action: "start", revision: "a".repeat(32) }),
+    (cause: unknown) => cause instanceof SessionError && cause.status === 412);
+});

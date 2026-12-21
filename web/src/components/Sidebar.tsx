@@ -1,6 +1,7 @@
 import { Button, Drawer, Spinner, Tooltip } from "@heroui/react";
 import { Icon } from "./Icon";
-import { pages, type Page, type useNavigation } from "./navigation";
+import { isProxyPage, pages, type Page, type useNavigation } from "./navigation";
+import { ProxyMenu } from "./ProxyMenu";
 
 const version = import.meta.env.VITE_CAPYBARA_VERSION || "开发版";
 
@@ -36,6 +37,7 @@ export function Sidebar({ navigation, signingOut, onSignOut }: Props) {
       </div>
       <nav aria-label="主菜单" data-slot={narrow ? "drawer-body" : undefined}>
         {(Object.keys(pages) as Page[]).map(key => {
+          if (isProxyPage(key)) return key === "proxy" ? <ProxyMenu key={key} navigation={navigation} /> : null;
           const { title, icon } = pages[key];
           return (
             <Tooltip key={key} isDisabled={!collapsed} delay={250}>

@@ -57,16 +57,17 @@ let f = fs.popen("/sbin/ip -4 neigh show; /sbin/ip -6 neigh show", "r");
 if (f) { neighbors = f.read("all"); f.close(); }
 `
 
-// 仅设备列表需要用主机名和租约补充在线设备的信息.
-const devicesCode = deviceLinksCode + deviceStationsCode + deviceHostHelpers + `
-let hints = {}, fixed = {}, leases = [];
+// 自动识别的名称和 DHCP 正式配置分别返回, 以便清空人工名称后恢复自动识别.
+const deviceDetailsCode = deviceLinksCode + deviceStationsCode + deviceHostHelpers + `
+let hints = {}, settings = {}, leases = [];
 for (let mac, hint in call("luci-rpc", "getHostHints"))
     if (hint.name) hints[lc(mac)] = hint.name;
-// 按 MAC 优先展示正式配置. 旧租约和反向 DNS 结果可能一直保留到客户端续租.
-if (uci.load("/etc/config/dhcp")) {
+let dhcpLoaded = uci.load("/etc/config/dhcp");
+if (dhcpLoaded) {
     for (let mac, record in deviceHostRecords(uci)) {
-        if (record.hostname) hints[mac] = record.hostname;
-        if (type(record.ip) === "string") fixed[mac] = record.ip;
+        let ip = type(record.ip) === "string" ? record.ip : "";
+        let unsupported = record.kind === "unsupported" || !!record.ambiguous || (record.ip != null && !ip);
+        if (record.hostname || ip || unsupported) settings[mac] = {hostname:record.hostname, ip, unsupported};
     }
 }
 let dhcp = call("luci-rpc", "getDHCPLeases");
@@ -77,8 +78,10 @@ for (let list in [dhcp.dhcp_leases, dhcp.dhcp6_leases]) {
     }
 }
 ` + deviceNeighborsCode + `
-printf("%J", {lan, wan, ports, stations, hints, fixed, leases, neighbors});
+let snapshot = {lan, wan, ports, stations, hints, settings, leases, neighbors};
 `
+
+const devicesCode = deviceDetailsCode + `printf("%J", snapshot);`
 
 // 同名 WiFi 可能跨多个频段. 回退到 netifd 时用接口名关联, 并且每次快照最多查询一次.
 const deviceStationsCode = `let stationDetails = true;` + deviceAssociationsCode
@@ -127,6 +130,14 @@ func (c *Client) Devices(ctx context.Context) ([]Device, error) {
 }
 
 func (c *Client) readDevices(ctx context.Context, code string) ([]Device, error) {
+	snapshot, err := c.readDeviceSnapshot(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+	return snapshot.devices(os.DirFS("/sys/class/net")), nil
+}
+
+func (c *Client) readDeviceSnapshot(ctx context.Context, code string) (deviceSnapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/usr/bin/ucode", "-e", code)
@@ -134,16 +145,16 @@ func (c *Client) readDevices(ctx context.Context, code string) ([]Device, error)
 	cmd.Stdout = &buf
 	if err := c.run(cmd); err != nil {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return deviceSnapshot{}, ctx.Err()
 		}
 		if errors.Is(err, errResponse) {
-			return nil, errResponse
+			return deviceSnapshot{}, errResponse
 		}
-		return nil, errUnavailable
+		return deviceSnapshot{}, errUnavailable
 	}
 	var snapshot deviceSnapshot
 	if json.Unmarshal(buf, &snapshot) != nil || len(snapshot.Ports) == 0 {
-		return nil, errResponse
+		return deviceSnapshot{}, errResponse
 	}
-	return snapshot.devices(os.DirFS("/sys/class/net")), nil
+	return snapshot, nil
 }
