@@ -27,6 +27,7 @@ var operations = map[string]string{
 	"GET /settings": "service.settings", "PUT /settings": "service.port",
 	"GET /recovery": "system.recovery_status", "POST /recovery": "system.recovery_retry",
 	"GET /update": "service.updates", "POST /update": "service.update",
+	"GET /firmware": "system.firmware_status", "POST /firmware": "system.firmware_update",
 }
 
 func requestAction(r *http.Request) string {
@@ -95,7 +96,7 @@ func failureReason(action string, status int) string {
 		}
 		return "incompatible"
 	case 423:
-		if action == "reboot.manual" {
+		if action == "reboot.manual" || strings.HasPrefix(action, "system.firmware_") {
 			return "busy"
 		}
 		return "conflict"

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"capybara/internal/diagnostics"
+	"capybara/internal/firmware"
 	"capybara/internal/openwrt"
 	"capybara/internal/rebootlock"
 	"capybara/internal/server"
@@ -132,6 +133,12 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 
 	svc := newService(device.SetManagementPort)
 	rt := server.Runtime{Version: version, Updater: program, UpdateFailure: failure, Port: svc.port}
+	// 默认数据库入口由安装器管理, 升级后由 procd 启动并从同一路径读取备份.
+	if s.cronPath == store.DefaultPath {
+		fw := firmware.New(db.Snapshot)
+		fw.SaveTraffic = device.SaveTrafficForUpgrade
+		rt.Firmware = fw
+	}
 	rt.RetryWiFi = func(ctx context.Context) bool { return device.RetryWiFi(ctx) == openwrt.WiFiRetry }
 	rt.WiFiRecoveryStatus = device.WiFiRecoveryStatus
 	rt.UpgradeRebootGuard = device.UpgradeRebootGuard

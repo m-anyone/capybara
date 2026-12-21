@@ -64,6 +64,8 @@ type api struct {
 	http.Handler
 	runtime           Runtime
 	updates           updateTask
+	firmware          firmwareTask
+	packages          sync.Mutex
 	traffic           traffic.History
 	wifiFaults        wifiFaultLog
 	checkingWiFi      atomic.Bool
@@ -128,6 +130,7 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/settings", origin.Handler(http.HandlerFunc(a.settings)))
 	mux.Handle(sessionPath+"/recovery", origin.Handler(http.HandlerFunc(a.systemRecovery)))
 	mux.Handle(sessionPath+"/update", origin.Handler(http.HandlerFunc(a.serviceUpdate)))
+	mux.Handle(sessionPath+"/firmware", origin.Handler(http.HandlerFunc(a.firmwareUpdate)))
 	mux.HandleFunc("/api/", http.NotFound)
 	files := http.FileServerFS(web)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

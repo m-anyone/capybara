@@ -22,6 +22,7 @@ type Runtime struct {
 	ChangePort         func(ctx context.Context, port int, save func(context.Context) error) error
 	Version            string
 	Updater            Updater
+	Firmware           FirmwareUpdater
 	UpdateFailure      string
 	// MigrateInstallation 在完成升级清理后独占运行, 可由系统恢复任务重新调用.
 	MigrateInstallation func(context.Context) error
