@@ -12,10 +12,12 @@ import (
 	"syscall"
 	"time"
 
+	"capybara/internal/layout"
+
 	_ "modernc.org/sqlite"
 )
 
-const DefaultPath = "/etc/capybara/capybara.db"
+const DefaultPath = layout.DataLink + "/capybara.db"
 
 type Store struct {
 	db       *sql.DB
@@ -32,8 +34,24 @@ func Open(path string) (*Store, error) {
 	return m.Commit()
 }
 
-func connect(path string) (*sql.DB, error) {
+// SQLite 的临时文件和主库共用已核对的真实私有目录.
+func databasePath(root, path string) (string, error) {
 	path, err := filepath.Abs(path)
+	if err != nil || filepath.Dir(path) != filepath.Join(root, layout.DataLink) {
+		return path, err
+	}
+	dir, err := layout.DataDir(root)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, filepath.Base(path)), nil
+}
+
+// DatabasePath 让在线更新的快照和恢复记录也使用同一真实目录.
+func DatabasePath(path string) (string, error) { return databasePath("/", path) }
+
+func connect(path string) (*sql.DB, error) {
+	path, err := DatabasePath(path)
 	if err != nil {
 		return nil, err
 	}
