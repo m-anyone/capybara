@@ -164,7 +164,7 @@ async function checkAlignment(page: Page, rows: string, label: string, ...items:
 
 test("设备, 无线网卡和测速图标对齐主文案, 名称换行时保持首行对齐", async t => {
   const page = await phone(t, 390, 844);
-  await navigate(page, "连接设备");
+  await navigate(page, "设备管理");
   await page.locator(".device-identity").first().tap();
   for (const width of [320, 390, 481, 640, 641, 751, 981, 1280]) {
     await page.setViewportSize({ width, height: 844 });
@@ -193,7 +193,7 @@ test("设备, 无线网卡和测速图标对齐主文案, 名称换行时保持�
 
 test("每行操作集中在更多菜单, 键盘操作后焦点回到原设备并保留展开状态", async t => {
   const page = await phone(t, 320, 844);
-  await navigate(page, "连接设备");
+  await navigate(page, "设备管理");
   const rows = page.locator(".device-summary");
   const first = rows.first().locator(".device-identity");
   await first.tap();
@@ -227,7 +227,7 @@ test("每行操作集中在更多菜单, 键盘操作后焦点回到原设备并
 
 test("限速保存和取消待确认时关闭旧表单, 重新加载后按最新配置编辑", async t => {
   const page = await phone(t, 320, 568);
-  await navigate(page, "连接设备");
+  await navigate(page, "设备管理");
   await page.getByRole("button", { name: /Living-Room/ }).tap();
   await button(page, "修改限速").tap();
   const dialog = page.getByRole("dialog");
@@ -262,7 +262,7 @@ test("限速保存和取消待确认时关闭旧表单, 重新加载后按最新
 
 test("流量计数保存失败可再次确认, 受理重置后仅重新读取统计", async t => {
   const page = await phone(t, 390, 844);
-  await navigate(page, "连接设备");
+  await navigate(page, "设备管理");
   await page.getByRole("button", { name: /Living-Room/ }).tap();
   let resets = 0;
   await page.route("**/api/session/traffic-reset", route => route.fulfill({ status: ++resets === 1 ? 507 : 202 }));
@@ -286,7 +286,7 @@ test("流量计数保存失败可再次确认, 受理重置后仅重新读取统
 
 test("设备重置确认过期时刷新统计, 重新打开后才允许再次重置", async t => {
   const page = await phone(t, 390, 844);
-  await navigate(page, "连接设备");
+  await navigate(page, "设备管理");
   await page.getByRole("button", { name: /Living-Room/ }).tap();
   const writes: string[] = [];
   let reads = 0;
@@ -422,7 +422,7 @@ test("菜单支持遮罩, Esc 和关闭按钮, 返回宽屏保留折叠状态", 
 
 const pages = {
   "状态": ".network",
-  "连接设备": ".device-summary",
+  "设备管理": ".device-summary",
   "WiFi": ".wifi-network",
   "重启计划": ".power-start",
   "自定义 host": ".host-actions",
@@ -438,7 +438,7 @@ for (const [width, height] of [[320, 568], [390, 844], [844, 390]]) {
     for (const [title, content] of Object.entries(pages)) {
       await navigate(page, title);
       await page.locator(content).first().waitFor();
-      if (title === "连接设备") {
+      if (title === "设备管理") {
         await page.getByRole("button", { name: /Living-Room/ }).tap();
         await page.locator(".traffic-values").first().waitFor();
         await button(page, "修改限速").waitFor();

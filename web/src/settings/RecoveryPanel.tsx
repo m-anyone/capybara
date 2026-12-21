@@ -8,11 +8,16 @@ const names = {
   wifi: "WiFi", timezone: "系统时区",
   "device-hostname": "连接设备主机名",
   "device-ip": "设备固定 IP",
+  "device-cleanup": "设备清理",
   limits: "设备限速", reboot: "重启计划", archive: "流量归档", update: "更新清理",
   installation: "安装目录迁移",
 };
 
 function description({ id, state }: RecoveryTask) {
+  if (id === "device-cleanup") {
+    if (state === "blocked") return "设备清理已暂停, 请核对设备状态, DHCP 和限速配置后重新检查.";
+    return state === "running" ? "正在核对设备状态并清理连接记录和配置." : "设备连接记录和配置仍待清理.";
+  }
   if (id === "installation") {
     if (state === "blocked") return "已暂停迁移. 请核对原安装文件和 /opt/capybara 中的文件及链接后重新检查.";
     return state === "running" ? "正在将卡皮巴拉文件迁移到 /opt/capybara." : "卡皮巴拉文件仍待迁移到 /opt/capybara.";

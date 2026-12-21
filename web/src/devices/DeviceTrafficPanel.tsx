@@ -22,7 +22,7 @@ const actions: Record<number, { label: string; expected: TrafficSetupExpectation
 
 export function DeviceTrafficPanel({ device, onChange }: { device: Device; onChange: SessionExpired }) {
   const [confirming, setConfirming] = useState(false);
-  const { rate, data, failure, retry, refresh, reportFailure } = useTraffic(device.mac, onChange, confirming);
+  const { rate, data, failure, retry, refresh, reportFailure } = useTraffic(device.mac, onChange, confirming, device.online);
   const [setupChanged, setSetupChanged] = useState(false);
   const refreshSetup = useCallback((state: "success" | "changed") => {
     setSetupChanged(state === "changed");
@@ -61,14 +61,16 @@ export function DeviceTrafficPanel({ device, onChange }: { device: Device; onCha
   const state = data.states[period];
   return (
     <div className="traffic">
-      <div className="traffic-section">
-        <h3>实时速率</h3>
-        <dl className="traffic-values">
-          <div><dt><Icon name="arrow" />下载</dt><dd>{rate ? formatBytes(rate.download) + "/s" : "采样中"}</dd></div>
-          <div><dt><Icon name="arrow" />上传</dt><dd>{rate ? formatBytes(rate.upload) + "/s" : "采样中"}</dd></div>
-        </dl>
-      </div>
-      <div className="traffic-section">
+      {device.online && (
+        <div className="traffic-section">
+          <h3>实时速率</h3>
+          <dl className="traffic-values">
+            <div><dt><Icon name="arrow" />下载</dt><dd>{rate ? formatBytes(rate.download) + "/s" : "采样中"}</dd></div>
+            <div><dt><Icon name="arrow" />上传</dt><dd>{rate ? formatBytes(rate.upload) + "/s" : "采样中"}</dd></div>
+          </dl>
+        </div>
+      )}
+      <div className="traffic-section traffic-totals">
         <div className="traffic-heading">
           <h3>流量统计</h3>
           <ButtonGroup size="sm" aria-label="统计范围" className="traffic-range">

@@ -2,7 +2,8 @@ import { isRevision } from "./revision.ts";
 import { readJSON, request, responseError, SessionError } from "./session.ts";
 
 const endpoint = "/api/session/recovery";
-const ids = ["wifi", "timezone", "limits", "reboot", "archive", "update", "installation", "device-hostname", "device-ip"] as const;
+const ids = ["wifi", "timezone", "limits", "reboot", "archive", "update", "installation",
+  "device-hostname", "device-ip", "device-cleanup"] as const;
 
 export interface RecoveryTask {
   id: typeof ids[number];

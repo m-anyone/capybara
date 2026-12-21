@@ -1,9 +1,17 @@
-import { readJSON, request, responseError } from "./session.ts";
+import { readJSON, request, responseError, SessionError } from "./session.ts";
 import { validUnicastIPv4 } from "./ipv4.ts";
+import { isRevision } from "./revision.ts";
+import { validRouterTime } from "./time.ts";
 
 export interface Device {
   mac: string;
   hostname: string;
+  online: boolean;
+  blocked?: boolean;
+  // 仅有手动配置的设备可能没有历史快照. 最后在线时间以 Unix 秒计.
+  lastSeen?: number;
+  lastAddresses?: string[];
+  forgetRevision?: string;
   addresses: string[];
   // DHCP 预留地址独立于设备此刻正在使用的地址.
   fixedIp?: string;
@@ -15,7 +23,11 @@ export interface Device {
   connectedSeconds: number | null;
 }
 
-const endpoint = "/api/session/devices";
+export interface DeviceSnapshot {
+  devices: Device[];
+  routerTime?: string;
+  timeZone?: string;
+}
 
 export function validMAC(mac: string): boolean {
   // 以非零单播地址作为设备标识, 首字节最低位为 0.
@@ -23,32 +35,65 @@ export function validMAC(mac: string): boolean {
     && mac !== "00:00:00:00:00:00" && (Number.parseInt(mac.slice(0, 2), 16) & 1) === 0;
 }
 
+function validLastSeen(value: number) {
+  return Number.isSafeInteger(value) && value > 0 && value <= 253402300799;
+}
+
+function validAddresses(value: string[]) {
+  return Array.isArray(value) && value.every(address => typeof address === "string" && address.length > 0);
+}
+
 function readDevice(row: Device, response: Response): Device {
   if (!validMAC(row?.mac)
     || typeof row.hostname !== "string" || typeof row.interface !== "string" || typeof row.ssid !== "string"
     || (row.band !== undefined && typeof row.band !== "string")
     || (row.fixedIp !== undefined && !validUnicastIPv4(row.fixedIp))
-    || !Array.isArray(row.addresses) || !row.addresses.every(value => typeof value === "string" && value.length > 0)
+    || (row.online !== undefined && typeof row.online !== "boolean")
+    || (row.blocked !== undefined && typeof row.blocked !== "boolean")
+    || (row.lastSeen !== undefined && !validLastSeen(row.lastSeen))
+    || (row.lastAddresses !== undefined && !validAddresses(row.lastAddresses))
+    || (row.forgetRevision !== undefined && (row.online !== false || row.blocked || !isRevision(row.forgetRevision)))
+    || !validAddresses(row.addresses)
     || !["wifi", "wired", "unknown"].includes(row.connection)
     || (row.signal !== null && !Number.isSafeInteger(row.signal))
     || (row.connectedSeconds !== null && (!Number.isSafeInteger(row.connectedSeconds) || row.connectedSeconds < 0))) {
     throw responseError(response, "devices", 502);
   }
-  // 只保留当前设备字段, 兼容旧版接口附带的备注.
+  // 旧版接口仅返回在线设备. 离线设备的上次地址只用于展示和搜索.
+  const online = row.online ?? true;
   const device: Device = {
-    mac: row.mac.toLowerCase(), hostname: row.hostname, addresses: row.addresses, connection: row.connection,
-    interface: row.interface, ssid: row.ssid, signal: row.signal, connectedSeconds: row.connectedSeconds,
+    mac: row.mac.toLowerCase(), hostname: row.hostname, addresses: online ? row.addresses : [], connection: row.connection,
+    interface: row.interface, ssid: row.ssid, online, signal: online ? row.signal : null,
+    connectedSeconds: online ? row.connectedSeconds : null,
   };
+  if (row.blocked !== undefined) device.blocked = row.blocked;
+  if (row.lastSeen !== undefined) device.lastSeen = row.lastSeen;
+  if (!online && row.lastAddresses !== undefined) device.lastAddresses = row.lastAddresses;
+  if (row.forgetRevision !== undefined) device.forgetRevision = row.forgetRevision;
   if (row.fixedIp !== undefined) device.fixedIp = row.fixedIp;
   if (row.band !== undefined) device.band = row.band;
   return device;
 }
 
-export async function loadDevices(signal?: AbortSignal): Promise<Device[] | null> {
-  const response = await request(endpoint, "GET", undefined, signal);
+export async function loadDevices(signal?: AbortSignal): Promise<DeviceSnapshot | null> {
+  const response = await request("/api/session/devices", "GET", undefined, signal);
   if (response.status === 401) return null;
   if (!response.ok) throw responseError(response, "devices");
-  const devices = (await readJSON<{ devices: Device[] }>(response, "devices"))?.devices;
-  if (!Array.isArray(devices)) throw responseError(response, "devices", 502);
-  return devices.map(row => readDevice(row, response));
+  const data = await readJSON<DeviceSnapshot>(response, "devices");
+  if (!Array.isArray(data?.devices) || (data.routerTime !== undefined && !validRouterTime(data.routerTime))) {
+    throw responseError(response, "devices", 502);
+  }
+  const snapshot: DeviceSnapshot = { devices: data.devices.map(row => readDevice(row, response)), routerTime: data.routerTime };
+  if (typeof data.timeZone === "string" && data.timeZone.length <= 128) snapshot.timeZone = data.timeZone;
+  return snapshot;
+}
+
+export async function forgetDevice(mac: string, revision: string): Promise<true | null> {
+  if (!validMAC(mac) || !isRevision(revision)) throw new SessionError(400, "deviceForget");
+  // 提交打开确认弹窗时的设备版本, 为 DHCP 和限速规则的应用预留时间.
+  const response = await request("/api/session/device-forget", "POST",
+    { mac: mac.toLowerCase(), revision }, AbortSignal.timeout(120_000));
+  if (response.status === 401) return null;
+  if (response.status !== 204) throw responseError(response, "deviceForget", response.ok ? 0 : response.status);
+  return true;
 }

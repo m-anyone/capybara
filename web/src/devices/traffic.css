@@ -1,5 +1,6 @@
 .traffic { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 24px; }
 .traffic-section + .traffic-section { border-left: 1px solid var(--separator); padding-left: 24px; }
+.traffic-totals:first-child { grid-column: 1 / -1; }
 .traffic-heading { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 .traffic-section h3 { font-weight: 600; font-size: 15px; line-height: 32px; }
 .traffic-range .button { padding-inline: 11px; font-size: 13px; }
@@ -23,7 +24,7 @@
   .traffic-values dd { font-size: 16px; }
 }
 @container (max-width: 345px) {
-  .traffic-section + .traffic-section { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .traffic-totals { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .traffic-heading, .traffic-footer { display: contents; }
   .traffic-reset.button { grid-area: 1 / 2; font-size: 13px; }
   .traffic-caption { grid-column: 1 / -1; min-height: 22px; margin-top: 10px; }

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 export const pages = {
   status: { title: "状态", icon: "activity" },
-  devices: { title: "连接设备", icon: "devices" },
+  devices: { title: "设备管理", icon: "devices" },
   wifi: { title: "WiFi", icon: "wifi" },
   "reboot-plan": { title: "重启计划", icon: "calendar" },
   hosts: { title: "自定义 host", icon: "hosts" },

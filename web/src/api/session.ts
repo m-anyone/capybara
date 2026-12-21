@@ -47,7 +47,7 @@ export interface Session {
 }
 
 type Action = "session" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
-  | "hosts" | "saveHosts" | "devices" | "deviceBlocks" | "deviceHostname" | "deviceIP"
+  | "hosts" | "saveHosts" | "devices" | "deviceBlocks" | "deviceHostname" | "deviceIP" | "deviceForget"
   | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
   | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered" | "wifiHealth"
   | "limits" | "logs" | "settings" | "update" | "firmware" | "firmwareRecovery" | "firmwareUpdate" | "recovery";
@@ -63,7 +63,8 @@ type SystemSettings = {
 type Endpoint = "/api/session" | keyof SystemSettings
   | "/api/session/reboot" | "/api/session/power-history"
   | `/api/session/device-hostname?mac=${string}` | `/api/session/device-ip?mac=${string}`
-  | "/api/session/devices" | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup" | "/api/session/traffic-archive"
+  | "/api/session/devices" | "/api/session/device-forget"
+  | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup" | "/api/session/traffic-archive"
   | "/api/session/traffic-reset" | `/api/session/traffic-reset?mac=${string}`
   | "/api/session/recovery" | "/api/session/wifi" | "/api/session/wifi-health" | "/api/session/device-limits"
   | "/api/session/logs" | "/api/session/wifi-radio" | "/api/session/settings" | "/api/session/update" | "/api/session/firmware";
@@ -162,7 +163,15 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     423: "OpenWrt 有待应用的 DHCP 配置, 请先处理这些更改后重试",
     503: "主机记录保存失败, 请稍后重试",
   },
-  devices: { 503: "连接设备加载失败, 请稍后重试" },
+  devices: { 502: "设备列表响应异常, 请重新加载", 503: "设备列表加载失败, 请稍后重试" },
+  deviceForget: {
+    0: "清除结果待确认, 请刷新设备列表",
+    400: "设备信息无效, 请刷新设备列表",
+    412: "设备状态或配置已变化, 请核对最新状态后重新确认",
+    422: "设备配置存在冲突, 请核对 OpenWrt 中的 DHCP 和限速配置",
+    424: "设备清理待恢复, 请到设置页查看进度",
+    503: "暂时无法清理设备, 请稍后重试",
+  },
   deviceBlocks: {
     0: "黑名单响应异常, 请重新加载",
     400: "MAC 地址, 拉黑状态或备注无效",
