@@ -149,18 +149,11 @@ func (c *Config) edit(q Command) error {
 			c.Subscriptions = append(c.Subscriptions, s)
 		}
 	case "group":
-		if q.Strategy != "fallback" && q.Strategy != "url-test" || q.Members == nil || len(q.Members) > 256 {
+		if q.Strategy != "fallback" && q.Strategy != "url-test" || q.Members == nil {
 			return ErrInvalid
 		}
-		seen := map[Member]bool{}
-		for _, m := range q.Members {
-			if c.subscription(m.Subscription) < 0 {
-				return ErrChanged
-			}
-			if !validText(m.Node, 256) || seen[m] {
-				return ErrInvalid
-			}
-			seen[m] = true
+		if err := c.checkMembers(q.Members); err != nil {
+			return err
 		}
 		g := Group{ID: q.ID, Name: q.Name, Members: q.Members, Strategy: q.Strategy}
 		if i := c.group(q.ID); i >= 0 {

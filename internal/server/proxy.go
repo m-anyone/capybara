@@ -58,7 +58,7 @@ func proxyMessage(err error) string {
 	return err.Error()
 }
 
-// 成员只接受来源 ID 和节点名, 与外层命令共用字段检查.
+// 按来源 ID 选择单个节点或整个订阅, 用显式的 all 区分整订阅和漏填节点名.
 type proxyMembers []proxy.Member
 
 func (rows *proxyMembers) UnmarshalJSON(data []byte) error {
@@ -69,7 +69,19 @@ func (rows *proxyMembers) UnmarshalJSON(data []byte) error {
 	*rows = proxyMembers{}
 	for dec.More() {
 		var m proxy.Member
-		if !decodeFields(dec, map[string]any{"subscription": &m.Subscription, "node": &m.Node}) || m.Subscription == "" || m.Node == "" {
+		var node *string
+		var all *bool
+		if !decodeFields(dec, map[string]any{
+			"subscription": &m.Subscription, "node": &optionalField{&node}, "all": &optionalField{&all},
+		}) || m.Subscription == "" {
+			return proxy.ErrInvalid
+		}
+		switch {
+		case node != nil && *node != "" && all == nil:
+			m.Node = *node
+		case all != nil && *all && node == nil:
+			m.All = true
+		default:
 			return proxy.ErrInvalid
 		}
 		*rows = append(*rows, m)

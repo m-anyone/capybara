@@ -87,7 +87,8 @@ type Node struct {
 }
 type Member struct {
 	Subscription string `json:"subscription"`
-	Node         string `json:"node"`
+	Node         string `json:"node,omitempty"`
+	All          bool   `json:"all,omitempty"`
 }
 type Group struct {
 	ID                  string   `json:"id"`

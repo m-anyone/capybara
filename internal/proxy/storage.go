@@ -154,7 +154,7 @@ func loadConfig(data []byte) (Config, error) {
 		}
 	}
 	for _, g := range c.Groups {
-		if !idPattern.MatchString(g.ID) {
+		if !idPattern.MatchString(g.ID) || c.checkMembers(g.Members) != nil {
 			return c, ErrConflict
 		}
 	}
