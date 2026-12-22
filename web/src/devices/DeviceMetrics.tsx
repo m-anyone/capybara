@@ -28,14 +28,14 @@ export function devicePolicies(device: Device) {
   return policies;
 }
 
-// 紧凑列表只保留最大的两个时间单位. 有线设备以连续观测时长作为下限.
+// 缺少连接时长时, 用 ≈ 标记连续观测得到的估计值.
 export function onlineDuration({ connectedSeconds, observedSeconds }: Device) {
   const seconds = connectedSeconds ?? observedSeconds;
   if (seconds === undefined) return "—";
   const compact = seconds >= 86400
     ? Math.floor(seconds / 86400) + "天" + Math.floor(seconds / 3600) % 24 + "小时"
     : duration(seconds).replaceAll(" ", "").replace("分钟", "分");
-  return (connectedSeconds === null ? "至少" : "") + compact;
+  return (connectedSeconds === null ? "≈" : "") + compact;
 }
 
 function Signal({ dbm }: { dbm: number }) {

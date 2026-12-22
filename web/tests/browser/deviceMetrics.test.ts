@@ -49,7 +49,7 @@ test("设备列表展示接入点, 信号, 速率, 在线时长和已设置的�
   assert.deepEqual(await row.locator(".device-policies .chip").allTextContents(), ["限速", "智能分流"]);
   assert.equal(await row.locator(".device-traffic").innerText(), "2 GB");
   const nas = page.getByRole("button", { name: wired.hostname, exact: true });
-  assert.equal(await nas.locator(".device-duration").innerText(), "至少1天3小时");
+  assert.equal(await nas.locator(".device-duration").innerText(), "≈1天3小时");
   assert.equal(await nas.locator(".device-signal, .device-policies").count(), 0);
   const pending = page.getByRole("button", { name: "tablet", exact: true });
   assert.deepEqual(await pending.locator(".device-policies .chip").allTextContents(), ["限速待确认", "代理待确认"]);
