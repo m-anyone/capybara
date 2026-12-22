@@ -120,6 +120,13 @@ ucode() { python3 -c 'from pathlib import Path; import sys; Path(sys.argv[1]).un
     first = Path("capybara.init").read_text().replace("读取已保存的运行端口", "监听 8080")
     service.write_text(first)
     assert run() == 0 and service.read_text() == first
+    compact = "".join(line for line in first.splitlines(keepends=True) if not line.lstrip().startswith("# "))
+    assert len(compact.encode()) == 477
+    service.write_text(compact.replace("/usr/bin/capybara", "/usr/bin/replaced", 1))
+    program.write_bytes(b"old")
+    assert run() and program.read_bytes() == b"old"
+    service.write_text(compact)
+    assert run() == 0 and service.read_text() == compact
 
     # 模拟迁移后的目录. 开发部署只替换实际程序, 两个入口保留原链接.
     target = program.rename(root / "opt/capybara/capybara")
