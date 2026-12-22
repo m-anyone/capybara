@@ -65,19 +65,20 @@ type Task struct {
 }
 
 type Subscription struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	URL        string `json:"url,omitempty"`
-	Revision   string `json:"revision,omitempty"`
-	AutoUpdate bool   `json:"autoUpdate"`
-	Nodes      []Node `json:"nodes"`
-	Current    string `json:"current,omitempty"`
-	UpdatedAt  int64  `json:"updatedAt,omitempty"`
-	NextAt     int64  `json:"nextAt,omitempty"`
-	ExpiresAt  int64  `json:"expiresAt,omitempty"`
-	Used       uint64 `json:"used,omitempty"`
-	Total      uint64 `json:"total,omitempty"`
-	Error      string `json:"error,omitempty"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	URL         string `json:"url,omitempty"`
+	Revision    string `json:"revision,omitempty"`
+	AutoUpdate  bool   `json:"autoUpdate"`
+	UpdateHours int    `json:"updateHours"`
+	Nodes       []Node `json:"nodes"`
+	Current     string `json:"current,omitempty"`
+	UpdatedAt   int64  `json:"updatedAt,omitempty"`
+	NextAt      int64  `json:"nextAt,omitempty"`
+	ExpiresAt   int64  `json:"expiresAt,omitempty"`
+	Used        uint64 `json:"used,omitempty"`
+	Total       uint64 `json:"total,omitempty"`
+	Error       string `json:"error,omitempty"`
 }
 type Node struct {
 	Name  string `json:"name"`

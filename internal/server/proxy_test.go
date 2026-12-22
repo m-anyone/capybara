@@ -99,6 +99,30 @@ func TestProxyAuthorizationAndInput(t *testing.T) {
 	}
 }
 
+func TestProxySubscriptionUpdateHours(t *testing.T) {
+	h, _, c := newCleanupAPI(t)
+	var got []int
+	h.proxy = &proxyFixture{action: func(q proxy.Command, _ io.Reader, _ func(proxy.Progress)) error {
+		if q.UpdateHours == nil || q.AutoUpdate != nil {
+			t.Fatal(q)
+		}
+		got = append(got, *q.UpdateHours)
+		return nil
+	}}
+	for _, tc := range []struct {
+		input  string
+		status int
+	}{{"0", 200}, {"1", 200}, {"12", 200}, {"24", 200}, {"null", 400}, {"true", 400}, {`"1"`, 400}, {"1.5", 400}, {`12,"updateHours":24`, 400}} {
+		body := `{"action":"subscription","revision":"","name":"订阅","url":"https://example.org/sub","updateHours":` + tc.input + `}`
+		if w := settingRequest(h, c, proxyPath, "POST", body, archiveHeaders); w.Code != tc.status {
+			t.Fatal(tc, w.Code)
+		}
+	}
+	if len(got) != 4 || got[0] != 0 || got[1] != 1 || got[2] != 12 || got[3] != 24 {
+		t.Fatal(got)
+	}
+}
+
 func TestProxyTaskRetry(t *testing.T) {
 	for _, action := range []string{"install", "update"} {
 		t.Run(action, func(t *testing.T) { testProxyTaskRetry(t, action) })

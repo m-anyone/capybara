@@ -30,6 +30,7 @@ type Command struct {
 	Name        string   `json:"name"`
 	URL         string   `json:"url"`
 	AutoUpdate  *bool    `json:"autoUpdate"`
+	UpdateHours *int     `json:"updateHours"`
 	Strategy    string   `json:"strategy"`
 	Members     []Member `json:"members"`
 	MAC         string   `json:"mac"`
@@ -121,15 +122,9 @@ func (c *Config) edit(q Command) error {
 	}
 	switch q.Action {
 	case "subscription":
-		s := Subscription{ID: q.ID, Name: q.Name, URL: strings.TrimSpace(q.URL), AutoUpdate: true}
-		if q.AutoUpdate != nil {
-			s.AutoUpdate = *q.AutoUpdate
-		}
 		i := c.subscription(q.ID)
-		if i >= 0 && s.URL == "" {
-			s.URL = c.Subscriptions[i].URL
-		}
-		if _, err := parseSubscriptionURL(s.URL); err != nil {
+		s, err := c.editedSubscription(q, i)
+		if err != nil {
 			return err
 		}
 		if i >= 0 {

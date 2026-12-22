@@ -104,6 +104,7 @@ func readProxyCommand(w http.ResponseWriter, r *http.Request) (proxy.Command, bo
 		fields["name"] = &q.Name
 		fields["url"] = &optionalField{&q.URL}
 		fields["autoUpdate"] = &optionalField{&q.AutoUpdate}
+		fields["updateHours"] = &optionalField{&q.UpdateHours}
 	case "group":
 		fields["id"] = &optionalField{&q.ID}
 		fields["name"] = &q.Name

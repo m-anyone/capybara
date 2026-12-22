@@ -24,13 +24,9 @@ func providerConfig(s Subscription) (coreMap, error) {
 	if err != nil {
 		return nil, err
 	}
-	interval := 0
-	if s.AutoUpdate {
-		interval = dailyInterval
-	}
 	provider := coreMap{
 		"type": "http", "proxy": "DIRECT", "url": s.URL, "path": "./" + providerPath(s),
-		"interval": interval, "size-limit": 4 << 20,
+		"interval": s.hours() * 3600, "size-limit": 4 << 20,
 		// 只引入节点, 每个节点带来源 ID 以区分不同订阅内的同名节点.
 		"override":     coreMap{"additional-prefix": s.ID + ":", "interface-name": "", "routing-mark": 0, "dialer-proxy": ""},
 		"exclude-type": "direct|reject|reject-drop|pass|dns|rematch",

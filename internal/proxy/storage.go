@@ -143,7 +143,12 @@ func loadConfig(data []byte) (Config, error) {
 		c.Previous != "" && (c.Version == "" || c.Previous == c.Version) {
 		return c, ErrConflict
 	}
-	for _, s := range c.Subscriptions {
+	for i := range c.Subscriptions {
+		s := &c.Subscriptions[i]
+		s.UpdateHours = s.hours()
+		if !validUpdateHours(s.UpdateHours) || s.AutoUpdate != (s.UpdateHours > 0) {
+			return c, ErrConflict
+		}
 		if _, err := parseSubscriptionURL(s.URL); err != nil || !idPattern.MatchString(s.ID) {
 			return c, ErrConflict
 		}
