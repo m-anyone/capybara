@@ -16,13 +16,13 @@ export interface ProxyPanel {
 // 所有操作共用一项后台任务. 页面可见时定期读取, 任务进行中提高刷新频率.
 export function useProxy(onChange: SessionChange, interval: number) {
   const [state, setState] = useState<ProxyState>();
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState<ProxyChange["action"]>();
   const [error, setError] = useState("");
   const [readError, setReadError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const submitted = useRef(false);
   const pending = useRef<AbortController | undefined>(undefined);
-  const busy = sending || state?.task.state === "running";
+  const busy = !!sending || state?.task.state === "running";
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -66,7 +66,7 @@ export function useProxy(onChange: SessionChange, interval: number) {
     // 中止先前的读取, 防止旧请求迟到覆盖刚保存的状态.
     pending.current?.abort();
     submitted.current = true;
-    setSending(true);
+    setSending(command.action);
     setError("");
     try {
       const result = await changeProxy(command);
@@ -83,10 +83,14 @@ export function useProxy(onChange: SessionChange, interval: number) {
       return false;
     } finally {
       submitted.current = false;
-      setSending(false);
+      setSending(undefined);
       retry();
     }
   }
-  const panel = state && { state, onChange, busy, save, error, clearError: () => setError("") };
+  // 请求受理前先显示准备阶段. 保留上次读到的状态, 请求失败后仍可重试.
+  const view: ProxyState | undefined = state && sending === "install"
+    ? { ...state, task: { state: "running", action: sending, progress: "正在准备安装 Mihomo" } }
+    : state;
+  const panel = view && { state: view, onChange, busy, save, error, clearError: () => setError("") };
   return { panel, error: readError || error, retry };
 }

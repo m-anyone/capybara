@@ -52,6 +52,42 @@ async function open(t: TestContext, width: number) {
 }
 
 for (const width of [320, 1280]) {
+  test(width + "px 内核卡片显示下载百分比和容量, 刷新后接续进度, 安装期间显示当前步骤", async t => {
+    const { page, state, button, visit, layout } = await open(t, width);
+    state.service.installed = state.service.running = state.service.enabled = false;
+    state.service.size = 20 * 1024 * 1024;
+    const kernel = page.locator(".proxy-card").filter({ hasText: "Mihomo 内核" });
+    const bar = kernel.getByRole("progressbar");
+    await page.route("**/api/session/proxy", route => {
+      if (route.request().method() !== "POST") return route.fallback();
+      state.task = { state: "running", action: "install", downloaded: 0 };
+      return route.fulfill({ status: 202, json: state });
+    });
+    await visit("proxy");
+    await button("安装并启用").tap();
+    await bar.getByText("0%", { exact: true }).waitFor();
+    state.task.downloaded = 12 * 1024 * 1024;
+    await bar.getByText("60%", { exact: true }).waitFor();
+    assert.equal(await bar.getAttribute("aria-valuenow"), "60");
+    await kernel.getByText("12 MiB / 20 MiB").waitFor();
+    assert.ok(await button("手动上传").isDisabled());
+    await layout();
+    await page.reload();
+    await bar.getByText("60%", { exact: true }).waitFor();
+    state.task.downloaded = state.service.size;
+    await bar.getByText("100%", { exact: true }).waitFor();
+    await layout();
+
+    state.task = { state: "running", action: "install", progress: "正在检查并安装代理组件" };
+    await bar.getByText(state.task.progress).waitFor();
+    assert.equal(await bar.getAttribute("aria-valuenow"), null);
+    assert.equal(await page.getByText(/100%/).count(), 0);
+    state.task = { state: "success", action: "install" };
+    state.service.installed = state.service.running = state.service.enabled = true;
+    await page.getByText("运行中").waitFor();
+    assert.equal(await bar.count(), 0);
+  });
+
   test(width + "px 添加和更换 Basic Auth 订阅地址时保留编码, 编辑留空沿用已保存的地址", async t => {
     const { page, button, dialog, writes, visit, layout } = await open(t, width);
     await visit("proxy-subscriptions");

@@ -48,6 +48,19 @@ test("代理配置和手动上传均按同源接口和原版本请求, 文件原
   assert.equal(api.mock.callCount(), 2);
 });
 
+test("下载进度接受从零到完整包的字节数, 拒绝越界和错误类型", async t => {
+  const state = proxyState();
+  const api = t.mock.method(globalThis, "fetch", async () => Response.json(state));
+  for (const downloaded of [undefined, 0, state.service.size]) {
+    state.task = { state: "running", action: "install", downloaded };
+    assert.equal((await loadProxy())?.task.downloaded, downloaded);
+  }
+  for (const downloaded of [-1, state.service.size + 1, 0.5, "100", null]) {
+    api.mock.mockImplementation(() => Response.json({ ...state, task: { ...state.task, downloaded } }));
+    await assert.rejects(loadProxy(), /响应异常/);
+  }
+});
+
 test("校验代理版本和手动下载地址, 接受空列表, 提示会话过期和冲突", async t => {
   const state = proxyState();
   const api = t.mock.method(globalThis, "fetch", async () => Response.json({ ...state, devices: null }));

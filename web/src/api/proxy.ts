@@ -41,7 +41,13 @@ export type DeviceProxy = { mac: string; revision: string; mode: "smart" | "glob
 export type ProxyRules = { revision: string; direct: string[]; proxy: string[]; updatedAt?: number; error?: string };
 export interface ProxyState {
   service: ProxyService;
-  task: { state: "idle" | "running" | "success" | "failed"; action?: string; progress?: string; reason?: string };
+  task: {
+    state: "idle" | "running" | "success" | "failed";
+    action?: string;
+    progress?: string;
+    downloaded?: number;
+    reason?: string;
+  };
   subscriptions: Subscription[];
   groups: Group[];
   devices: DeviceProxy[];
@@ -79,6 +85,8 @@ function valid(data: ProxyState) {
   const { service, rules, task } = data ?? {};
   if (!service || !rules || !task || !isRevision(service.revision) || !isRevision(rules.revision)
     || !["idle", "running", "failed", "success"].includes(task.state)
+    || (task.downloaded !== undefined && (!Number.isSafeInteger(task.downloaded)
+      || task.downloaded < 0 || task.downloaded > service.size))
     || [task.reason, task.progress, service.reason, rules.error].some(v => v !== undefined && !text(v))
     || ![service.installed, service.enabled, service.running, service.rollback].every(v => typeof v === "boolean")
     || !text(service.version) || !text(service.recommended) || !text(service.downloadUrl)
