@@ -6,14 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
-	"net/http"
 	"os"
 	"runtime"
-	"strings"
-	"time"
 
 	"capybara/internal/atomicfile"
 	"golang.org/x/sys/unix"
@@ -35,6 +31,12 @@ type release struct {
 var releases = map[string]release{
 	recommended: {57344126, "482a2c247334e892356598d956d492067d100cc7cc874145b0e0c96e4529db13"},
 }
+
+type kernelPackage struct {
+	archive, binary release
+}
+
+var officialPackage = kernelPackage{release{UploadSize, archiveDigest}, releases[recommended]}
 var ErrPackage = errors.New("内核校验失败, 请使用下载链接对应的原始 .gz 文件")
 
 func knownVersion(v string) bool { _, ok := releases[v]; return ok }
@@ -109,61 +111,35 @@ func verifyBinary(path, version string) error {
 	return nil
 }
 
+// 单独标记写盘失败, 以便区分 gzip 数据错误和暂存目录故障.
+type kernelWriter struct{ dst io.Writer }
+
+func (w kernelWriter) Write(data []byte) (int, error) {
+	n, err := w.dst.Write(data)
+	if err != nil || n != len(data) {
+		return n, ErrStorage
+	}
+	return n, nil
+}
+
 // 下载, 手动上传使用相同的输入上限和双重校验, gzip 数据与可执行文件都要匹配.
-func unpack(input io.Reader, out io.Writer, limit int64, digest string, want release) error {
+func (p kernelPackage) unpack(input io.Reader, out io.Writer) error {
 	compressed, plain := sha256.New(), sha256.New()
-	src := &io.LimitedReader{R: input, N: limit + 1}
+	src := &io.LimitedReader{R: input, N: p.archive.size + 1}
 	gz, err := gzip.NewReader(io.TeeReader(src, compressed))
 	if err != nil {
 		return ErrPackage
 	}
-	n, err := io.Copy(io.MultiWriter(out, plain), io.LimitReader(gz, want.size+1))
-	if errors.Is(err, unix.ENOSPC) {
+	defer gz.Close()
+	n, err := io.Copy(io.MultiWriter(kernelWriter{out}, plain), io.LimitReader(gz, p.binary.size+1))
+	if errors.Is(err, ErrStorage) {
 		return ErrStorage
 	}
-	if gz.Close() != nil || err != nil || n != want.size || src.N != 1 || hex.EncodeToString(compressed.Sum(nil)) != digest || hex.EncodeToString(plain.Sum(nil)) != want.digest {
+	if err != nil || n != p.binary.size || src.N != 1 ||
+		hex.EncodeToString(compressed.Sum(nil)) != p.archive.digest || hex.EncodeToString(plain.Sum(nil)) != p.binary.digest {
 		return ErrPackage
 	}
 	return nil
-}
-
-type downloadReader struct {
-	io.Reader
-	count  int64
-	report func(string)
-}
-
-func (r *downloadReader) Read(p []byte) (int, error) {
-	n, err := r.Reader.Read(p)
-	last := r.count * 100 / UploadSize
-	r.count += int64(n)
-	if next := r.count * 100 / UploadSize; next > last {
-		r.report(fmt.Sprintf("正在下载 Mihomo, %d%%", next))
-	}
-	return n, err
-}
-
-func download(ctx context.Context) (io.ReadCloser, error) {
-	client := &http.Client{Timeout: 150 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		host := req.URL.Hostname()
-		if len(via) > 4 || req.URL.Scheme != "https" || !(host == "github.com" || strings.HasSuffix(host, ".githubusercontent.com")) {
-			return ErrPackage
-		}
-		return nil
-	}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
-	if err != nil {
-		return nil, ErrPackage
-	}
-	req.Header.Set("Accept-Encoding", "identity")
-	res, err := client.Do(req)
-	if err == nil {
-		if res.StatusCode == 200 && (res.ContentLength < 0 || res.ContentLength == UploadSize) {
-			return res.Body, nil
-		}
-		res.Body.Close()
-	}
-	return nil, errors.New("下载 Mihomo 失败, 请检查网络或手动上传")
 }
 
 func (m *Manager) stage(ctx context.Context, input io.Reader, report func(string), tmp string) error {
@@ -179,7 +155,7 @@ func (m *Manager) stage(ctx context.Context, input io.Reader, report func(string
 		if input == nil {
 			return nil
 		}
-		return unpack(input, io.Discard, UploadSize, archiveDigest, releases[recommended])
+		return officialPackage.unpack(input, io.Discard)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -187,24 +163,20 @@ func (m *Manager) stage(ctx context.Context, input io.Reader, report func(string
 	if unix.Statfs(m.root, &st) != nil || uint64(st.Bavail)*uint64(st.Bsize) < uint64(releases[recommended].size)+(4<<20) {
 		return errors.New("代理安装目录可用空间不足, 请至少预留 60 MiB")
 	}
-	if input == nil {
-		report("正在连接 Mihomo 官方下载地址")
-		body, err := download(ctx)
-		if err != nil {
-			return err
-		}
-		defer body.Close()
-		input = &downloadReader{Reader: body, report: report}
-	} else {
-		report("正在校验上传的内核")
-	}
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return ErrStorage
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	if err := unpack(input, f, UploadSize, archiveDigest, releases[recommended]); err != nil {
+	if input == nil {
+		report("正在连接 Mihomo 官方下载地址")
+		err = officialPackage.download(ctx, downloadClient, f, report)
+	} else {
+		report("正在校验上传的内核")
+		err = officialPackage.unpack(input, f)
+	}
+	if err != nil {
 		return err
 	}
 

@@ -6,17 +6,30 @@ import (
 	"errors"
 	"io"
 	"os"
+	"runtime"
 	"testing"
+	"time"
 )
 
-func TestProxyPackageLimits(t *testing.T) {
+func testKernelPackage(t *testing.T) (kernelPackage, []byte, []byte) {
+	t.Helper()
 	var b bytes.Buffer
 	gz := gzip.NewWriter(&b)
 	payload := []byte("verified executable")
-	gz.Write(payload)
-	gz.Close()
+	if _, err := gz.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
 	data := b.Bytes()
-	r := release{int64(len(payload)), digestOf(payload)}
+	pkg := kernelPackage{release{int64(len(data)), digestOf(data)}, release{int64(len(payload)), digestOf(payload)}}
+	return pkg, data, payload
+}
+
+func TestProxyPackageLimits(t *testing.T) {
+	pkg, data, payload := testKernelPackage(t)
+	r := pkg.binary
 	for _, test := range []struct {
 		input  []byte
 		size   int64
@@ -27,12 +40,14 @@ func TestProxyPackageLimits(t *testing.T) {
 		{data, r.size - 1, r.digest, false}, {data, r.size + 1, r.digest, false}, {data, r.size, "different", false},
 	} {
 		var out bytes.Buffer
-		err := unpack(bytes.NewReader(test.input), &out, int64(len(data)), digestOf(data), release{test.size, test.digest})
+		pkg.binary = release{test.size, test.digest}
+		err := pkg.unpack(bytes.NewReader(test.input), &out)
 		if test.valid && (err != nil || !bytes.Equal(out.Bytes(), payload)) || !test.valid && !errors.Is(err, ErrPackage) {
 			t.Fatal(test.size, err)
 		}
 	}
 }
+
 func TestProxyRelease(t *testing.T) {
 	path := os.Getenv("CAPYBARA_TEST_ARM64_MIHOMO_GZ")
 	if path == "" {
@@ -43,7 +58,23 @@ func TestProxyRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if err := unpack(f, io.Discard, UploadSize, archiveDigest, releases[recommended]); err != nil {
+	if err := officialPackage.unpack(f, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 在 Linux ARM64 调试机上走真实下载和落盘流程, 文件保存在测试私有目录.
+func TestProxyDownloadRelease(t *testing.T) {
+	if os.Getenv("CAPYBARA_TEST_MIHOMO_DOWNLOAD") != "1" || runtime.GOOS != "linux" || runtime.GOARCH != "arm64" {
+		t.Skip("在 Linux ARM64 上设置 CAPYBARA_TEST_MIHOMO_DOWNLOAD=1 核验官方在线安装包")
+	}
+	m := isolated(t)
+	start := time.Now()
+	report := func(message string) { t.Log(time.Since(start).Round(time.Second), message) }
+	if err := m.stage(t.Context(), nil, report, m.path(".kernel-test")); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyBinary(m.versionPath(recommended), recommended); err != nil {
 		t.Fatal(err)
 	}
 }

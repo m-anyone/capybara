@@ -80,7 +80,12 @@ func (a *api) runProxy(ctx context.Context, q proxy.Command, body io.ReadCloser,
 	if body != nil {
 		defer body.Close()
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	timeout := 5 * time.Minute
+	if q.Action == "install" {
+		// 在线安装为内核下载单独留出时间, 下载结束后仍需安装依赖和核验服务.
+		timeout += proxy.DownloadTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	t := &a.proxyTask
 	err := a.proxy.Execute(ctx, q, body, func(message string) {
