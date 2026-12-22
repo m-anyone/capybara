@@ -38,6 +38,26 @@ async function open(t: TestContext, width: number) {
         if (body.revision !== (state.devices[0]?.revision ?? "")) return route.fulfill({ status: 412 });
         state.devices = body.mode === "direct" ? [] : [{ ...body, revision: "d".repeat(32) }];
       }
+      if (body.action === "rule" || body.action === "delete-rule") {
+        // 只替换或移除当前规则. 并发修改其它地址时, 保留另一端的变更.
+        const { original, mode, value, remark } = body;
+        const remarks: Record<string, string> = state.rules.remarks ??= {};
+        const target = mode === "direct" ? state.rules.direct : state.rules.proxy;
+        if (original) {
+          const source = original.mode === "direct" ? state.rules.direct : state.rules.proxy;
+          const index = source.indexOf(original.value);
+          if (index < 0 || remarks[original.value] !== original.remark) return route.fulfill({ status: 412 });
+          delete remarks[original.value];
+          if (body.action === "rule" && source === target) source[index] = value;
+          else source.splice(index, 1);
+        }
+        if (body.action === "rule") {
+          if (original?.mode !== mode) target.push(value);
+          const next = remark ?? original?.remark;
+          if (next) remarks[value] = next;
+        }
+        state.rules.revision = writes.length.toString(16).padStart(32, "0");
+      }
       if (body.action === "rule-update-target") {
         if (body.revision !== state.rules.updateRevision) return route.fulfill({ status: 412 });
         state.rules.updateTarget = body.target;
@@ -48,6 +68,13 @@ async function open(t: TestContext, width: number) {
   });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const tab = (name: string) => page.getByRole("tab", { name, exact: true });
+  async function ruleCounts(direct: number, proxy: number) {
+    for (const [label, count] of Object.entries({ 全部: direct + proxy, 直连: direct, 代理: proxy })) {
+      const badge = tab(label + " " + count + " 条").locator(".rule-count");
+      await badge.waitFor();
+      assert.equal(await badge.innerText(), String(count));
+    }
+  }
   // Select 浮层离场动画也会短暂保留 dialog 角色, 单独等待编辑表单关闭.
   const dialog = page.locator(".modal__dialog:not(.device-dialog)");
   async function layout() {
@@ -58,10 +85,206 @@ async function open(t: TestContext, width: number) {
   async function visit(key: string) {
     await page.evaluate(k => { location.hash = k; }, key);
   }
-  return { page, button, tab, dialog, state, writes, visit, layout };
+  return { page, button, tab, ruleCounts, dialog, state, writes, visit, layout };
 }
 
 for (const width of [320, 1280]) {
+  test(width + "px 全部规则用图标和颜色区分直连与代理, 分类后地址和备注靠左对齐", async t => {
+    const { page, state, tab, visit, layout } = await open(t, width);
+    const direct = state.rules.direct[0], proxy = state.rules.proxy[0];
+    state.rules.remarks = { [direct]: "公司网站", [proxy]: "媒体服务" };
+    const list = page.getByRole("list", { name: "自定义规则" });
+    const badges = list.locator(".rule-mode.chip");
+    await visit("proxy-rules");
+    await list.waitFor();
+    assert.deepEqual(await badges.allTextContents(), ["直连", "代理"]);
+    await badges.nth(0).locator("svg.arrow").waitFor();
+    await badges.nth(1).locator("svg.globe").waitFor();
+    const colors = await badges.evaluateAll(items => items.map(el => getComputedStyle(el).color));
+    assert.notEqual(colors[0], colors[1]);
+    await layout();
+    for (const [mode, value] of [["直连", direct], ["代理", proxy]]) {
+      await tab(mode + " 1 条").tap();
+      const row = list.getByRole("listitem");
+      await row.getByText(value, { exact: true }).waitFor();
+      assert.equal(await badges.count(), 0);
+      assert.equal(await list.getByText(mode, { exact: true }).count(), 0);
+      const note = row.getByText(state.rules.remarks[value], { exact: true });
+      await note.waitFor();
+      const left = await row.evaluate(el => el.getBoundingClientRect().left);
+      for (const field of [row.locator("bdi"), note]) {
+        assert.ok(Math.abs(await field.evaluate(el => el.getBoundingClientRect().left) - left) <= 1);
+      }
+      for (const action of ["编辑", "删除"]) {
+        const control = row.getByRole("button", { name: action + " " + value, exact: true });
+        await control.waitFor();
+        assert.ok(await control.isEnabled());
+      }
+      await layout();
+    }
+  });
+
+  test(width + "px 自定义规则按类型和关键词统计各标签数量, 在代理标签添加规则", async t => {
+    const { page, state, button, tab, ruleCounts, dialog, visit, layout, writes } = await open(t, width);
+    const { direct, proxy, revision } = state.rules;
+    direct.push("2001:db8::1", "192.0.2.0/24");
+    proxy.push("api.example.net", "2001:db8::/32");
+    const search = page.getByRole("searchbox", { name: "筛选规则" });
+    const type = page.getByRole("button", { name: /规则类型/ });
+    const list = page.getByRole("list", { name: "自定义规则" });
+    async function showType(name: string) {
+      await type.tap();
+      await page.getByRole("option", { name, exact: true }).tap();
+    }
+    async function check(...values: string[]) {
+      await list.getByText(values[0], { exact: true }).waitFor();
+      assert.deepEqual(await list.locator("bdi").allTextContents(), values);
+    }
+    await visit("proxy-rules");
+    await page.locator(".proxy-line").getByText("自定义规则", { exact: true }).waitFor();
+    await check(...direct, ...proxy);
+    await ruleCounts(3, 3);
+    assert.equal(await tab("全部 6 条").getAttribute("aria-selected"), "true");
+    await showType("IP 地址");
+    await check("2001:db8::1", "203.0.113.12");
+    await ruleCounts(1, 1);
+    await showType("CIDR 网段");
+    await check("192.0.2.0/24", "2001:db8::/32");
+    await tab("直连 1 条").tap();
+    await check("192.0.2.0/24");
+    await ruleCounts(1, 1);
+    await layout();
+    await tab("全部 2 条").tap();
+    await showType("域名");
+    await check("example.org", "api.example.net");
+    await search.fill("  API.ex  ");
+    await check("api.example.net");
+    await ruleCounts(0, 1);
+    await search.fill("  ExAMple  ");
+    await tab("直连 1 条").tap();
+    await check("example.org");
+    await tab("代理 1 条").tap();
+    await check("api.example.net");
+    await ruleCounts(1, 1);
+    assert.equal((await search.inputValue()).trim().toLowerCase(), "example");
+    await showType("IP 地址");
+    await page.getByText("没有匹配的规则").waitFor();
+    await ruleCounts(0, 0);
+    await layout();
+    await button("清空筛选").tap();
+    assert.equal(await search.inputValue(), "");
+    await ruleCounts(3, 3);
+    assert.equal(await tab("代理 3 条").getAttribute("aria-selected"), "true");
+    await check(...proxy);
+    assert.deepEqual(writes, []);
+
+    await button("添加规则").tap();
+    await dialog.getByRole("button", { name: /处理方式/ }).getByText("代理", { exact: true }).waitFor();
+    await dialog.getByLabel("匹配地址").fill("new.example.net");
+    await dialog.getByLabel("备注").fill("媒体服务");
+    await button("保存").tap();
+    await dialog.waitFor({ state: "hidden" });
+    await list.getByText("媒体服务", { exact: true }).waitFor();
+    await ruleCounts(3, 4);
+    await search.fill("媒体");
+    await check("new.example.net");
+    await ruleCounts(0, 1);
+    assert.deepEqual(writes, [{ action: "rule", revision, mode: "proxy", value: "new.example.net", remark: "媒体服务" }]);
+  });
+
+  test(width + "px 单独修改和清空自定义规则备注, 保存时核对原备注", async t => {
+    const { page, state, button, dialog, visit, layout, writes } = await open(t, width);
+    const rule = { mode: "direct", value: "example.org" };
+    const change = { action: "rule", ...rule };
+    const { revision } = state.rules;
+    state.rules.remarks = { [rule.value]: "旧备注" };
+    const list = page.getByRole("list", { name: "自定义规则" });
+    await visit("proxy-rules");
+    for (const [previous, next] of [["旧备注", "办公服务"], ["办公服务", ""]]) {
+      await list.getByText(previous, { exact: true }).waitFor();
+      await button("编辑 " + rule.value).tap();
+      const remark = dialog.getByLabel("备注");
+      assert.equal(await remark.inputValue(), previous);
+      assert.ok(await button("保存").isDisabled());
+      await remark.fill("字".repeat(129));
+      await dialog.getByRole("alert").waitFor();
+      assert.ok(await button("保存").isDisabled());
+      await remark.fill(next);
+      await layout();
+      await button("保存").tap();
+      await dialog.waitFor({ state: "hidden" });
+      await list.getByText(previous, { exact: true }).waitFor({ state: "hidden" });
+    }
+    assert.deepEqual(await list.locator("bdi").allTextContents(), [rule.value, "203.0.113.12"]);
+    assert.deepEqual(writes, [
+      { ...change, revision, original: { ...rule, remark: "旧备注" }, remark: "办公服务" },
+      { ...change, revision: "1".padStart(32, "0"), original: { ...rule, remark: "办公服务" }, remark: "" },
+    ]);
+  });
+
+  test(width + "px 自定义规则逐条添加, 更换处理方式和确认删除, 保留其它规则", async t => {
+    const { page, state, button, ruleCounts, dialog, visit, layout, writes } = await open(t, width);
+    const { revision, updateRevision } = state.rules;
+    const list = page.getByRole("list", { name: "自定义规则" });
+    const address = dialog.getByRole("textbox", { name: /匹配地址/ });
+    const mode = dialog.getByRole("button", { name: /处理方式/ });
+    const domain = "a".repeat(63) + ".example.org";
+    const network = "2001:db8::/32";
+    await visit("proxy-rules");
+    await list.getByText("example.org", { exact: true }).waitFor();
+    assert.equal(await list.getByRole("listitem").count(), 2);
+    await button("添加规则").tap();
+    await address.waitFor();
+    assert.equal(await address.count(), 1);
+    assert.ok(await button("保存").isDisabled());
+    // 直接模拟带换行的剪贴板, 确认浏览器将多行拼成一个域名前已阻止粘贴.
+    const blocked = await address.evaluate(input => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", "a.example\nb.example");
+      return !input.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    });
+    assert.ok(blocked);
+    await dialog.getByRole("alert").waitFor();
+    assert.equal(await address.inputValue(), "");
+    await address.fill("203.0.113.12");
+    assert.ok(await button("保存").isDisabled());
+    await address.fill(domain);
+    await layout();
+    await button("保存").tap();
+    await dialog.waitFor({ state: "hidden" });
+    await list.getByText(domain, { exact: true }).waitFor();
+    await ruleCounts(2, 1);
+    await layout();
+    await button("编辑 " + domain).tap();
+    assert.equal(await address.inputValue(), domain);
+    assert.ok(await button("保存").isDisabled());
+    await address.fill(network);
+    await mode.tap();
+    await page.getByRole("option", { name: "代理", exact: true }).tap();
+    await layout();
+    await button("保存").tap();
+    await dialog.waitFor({ state: "hidden" });
+    await list.getByRole("listitem").filter({ hasText: network }).getByText("代理", { exact: true }).waitFor();
+    await ruleCounts(1, 2);
+    assert.equal(await list.getByText(domain, { exact: true }).count(), 0);
+    await button("删除 " + network).tap();
+    await dialog.getByText("取消", { exact: true }).tap();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(writes.length, 2);
+    await button("删除 " + network).tap();
+    assert.ok((await dialog.innerText()).includes(network));
+    await dialog.getByRole("button", { name: "删除", exact: true }).tap();
+    await dialog.waitFor({ state: "hidden" });
+    assert.deepEqual(await list.locator("bdi").allTextContents(), ["example.org", "203.0.113.12"]);
+    await ruleCounts(1, 1);
+    assert.equal(state.rules.updateRevision, updateRevision);
+    assert.deepEqual(writes, [
+      { action: "rule", revision, mode: "direct", value: domain },
+      { action: "rule", revision: "1".padStart(32, "0"), mode: "proxy", value: network, original: { mode: "direct", value: domain } },
+      { action: "delete-rule", revision: "2".padStart(32, "0"), original: { mode: "proxy", value: network } },
+    ]);
+  });
+
   test(width + "px 规则库选择更新出口, 提示空分组, 按新版本更新并保护引用", async t => {
     const { page, state, button, tab, dialog, visit, layout, writes } = await open(t, width);
     const revision = state.rules.updateRevision;
@@ -469,6 +692,19 @@ for (const width of [320, 1280]) {
   });
 }
 
+test("320px 三个标签均为三位数时, 图标和数量完整显示在同一行", async t => {
+  const { page, state, ruleCounts, visit, layout } = await open(t, 320);
+  state.rules.direct = Array.from({ length: 256 }, (_, i) => "d" + i + ".example.org");
+  state.rules.proxy = Array.from({ length: 256 }, (_, i) => "p" + i + ".example.org");
+  await visit("proxy-rules");
+  await ruleCounts(256, 256);
+  const tabs = page.getByRole("tablist", { name: "规则处理方式" });
+  assert.ok(await tabs.evaluate(list => list.scrollWidth <= list.parentElement!.clientWidth + 1));
+  assert.ok(await tabs.getByRole("tab").evaluateAll(items =>
+    items.every(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().top === items[0].getBoundingClientRect().top)));
+  await layout();
+});
+
 test("规则库直连更新失败且暂无代理出口时, 引导添加订阅", async t => {
   const { page, state, button, visit, writes, layout } = await open(t, 390);
   state.subscriptions = [];
@@ -563,8 +799,8 @@ test("内核确认弹窗锁定检查结果, 目标变化时重读并重新确认
   assert.deepEqual(writes, ["b", "c"].map(v => ({ action: "update", revision: v.repeat(32) })));
 });
 
-test("折叠侧栏显示代理菜单, 本地上传确认, 自定义分流规则", async t => {
-  const { page, button, visit, state, writes, layout } = await open(t, 1280);
+test("折叠侧栏显示代理菜单, 本地上传确认, 停用时可编辑单条分流规则", async t => {
+  const { page, button, dialog, visit, state, writes, layout } = await open(t, 1280);
   state.service.installed = state.service.running = state.service.enabled = false;
   await button("收起侧边栏").tap();
   await button("代理").tap();
@@ -576,12 +812,68 @@ test("折叠侧栏显示代理菜单, 本地上传确认, 自定义分流规则"
   await button("确认").waitFor();
   await page.getByText("取消", { exact: true }).tap();
   await visit("proxy-rules");
-  await button("编辑规则").tap();
-  await page.getByLabel("指定代理").fill("203.0.113.0/24\nexample.net\n");
+  await button("编辑 203.0.113.12").tap();
+  await dialog.getByLabel("匹配地址").fill("203.0.113.0/24");
+  state.rules.direct.push("example.net");
+  state.rules.revision = "b".repeat(32);
   await layout();
   await button("保存").tap();
-  await page.getByRole("dialog").waitFor({ state: "hidden" });
-  assert.deepEqual(writes, [{ action: "rules", revision: "5".repeat(32), direct: ["example.org"], proxy: ["203.0.113.0/24", "example.net"] }]);
+  await dialog.waitFor({ state: "hidden" });
+  await button("编辑 example.net").waitFor();
+  await button("编辑 203.0.113.0/24").waitFor();
+  assert.deepEqual(writes, [{ action: "rule", revision: "5".repeat(32), mode: "proxy", value: "203.0.113.0/24",
+    original: { mode: "proxy", value: "203.0.113.12" } }]);
+});
+
+test("同一条分流规则被另一端修改时, 核对最新值再保存", async t => {
+  const { page, button, dialog, visit, state, writes } = await open(t, 320);
+  const address = dialog.getByLabel("匹配地址");
+  const change = { action: "rule", mode: "direct", value: "example.net" };
+  await visit("proxy-rules");
+  await button("编辑 example.org").tap();
+  await address.fill(change.value);
+  state.rules.direct = ["other.org"];
+  state.rules.revision = "a".repeat(32);
+  await button("保存").tap();
+  await page.getByText(/代理配置已变化/).waitFor();
+  await dialog.waitFor({ state: "hidden" });
+  await button("编辑 other.org").tap();
+  assert.equal(await address.inputValue(), "other.org");
+  await address.fill(change.value);
+  await button("保存").tap();
+  await dialog.waitFor({ state: "hidden" });
+  await button("编辑 example.net").waitFor();
+  assert.deepEqual(writes, [
+    { ...change, revision: "5".repeat(32), original: { mode: "direct", value: "example.org" } },
+    { ...change, revision: "a".repeat(32), original: { mode: "direct", value: "other.org" } },
+  ]);
+});
+
+test("另一端只修改备注时, 核对最新备注后可重新确认并保留原地址", async t => {
+  const { page, button, dialog, visit, state, writes, layout } = await open(t, 320);
+  const value = "example.org";
+  const remark = dialog.getByLabel("备注");
+  const note = "a".repeat(128);
+  await visit("proxy-rules");
+  await button("编辑 " + value).tap();
+  await remark.fill(note);
+  state.rules.remarks = { [value]: "另一端的备注" };
+  state.rules.revision = "a".repeat(32);
+  await button("保存").tap();
+  await page.getByText(/代理配置已变化/).waitFor();
+  await dialog.waitFor({ state: "hidden" });
+  await button("编辑 " + value).tap();
+  assert.equal(await remark.inputValue(), "另一端的备注");
+  await remark.fill(note);
+  await button("保存").tap();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("list", { name: "自定义规则" }).getByText(note, { exact: true }).waitFor();
+  await layout();
+  const change = { action: "rule", mode: "direct", value, remark: note };
+  assert.deepEqual(writes, [
+    { ...change, revision: "5".repeat(32), original: { mode: "direct", value } },
+    { ...change, revision: "a".repeat(32), original: { mode: "direct", value, remark: "另一端的备注" } },
+  ]);
 });
 
 test("服务停用时保留原有分组成员, 订阅异常时避免误清理", async t => {

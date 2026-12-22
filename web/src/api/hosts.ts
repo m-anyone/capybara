@@ -14,7 +14,7 @@ export interface HostList {
 const endpoint = "/api/session/hosts";
 const limit = 256;
 
-function canonicalName(input: string): string {
+export function canonicalName(input: string): string {
   if (typeof input !== "string") return "";
   const name = input.replace(/\.$/, "");
   if (!name || name.length > 253 || /(?:^|\.)\d+$/.test(name)) return "";

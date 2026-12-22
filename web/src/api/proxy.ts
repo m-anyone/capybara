@@ -48,6 +48,7 @@ export interface ProxyRules {
   revision: string;
   direct: string[];
   proxy: string[];
+  remarks?: Record<string, string>;
   updateTarget?: string;
   updateRevision: string;
   updatedAt?: number;
@@ -75,7 +76,8 @@ export type ProxyCommand = { revision: string } & (
   | { action: "group"; id?: string; name: string; strategy: Group["strategy"]; members: Member[] }
   | { action: "delete" | "refresh" | "test"; id: string }
   | { action: "device"; mac: string; mode: DeviceProxy["mode"] | "direct"; target: string }
-  | { action: "rules"; direct: string[]; proxy: string[] }
+  | ({ action: "rule"; original?: RuleEntry } & RuleEntry)
+  | { action: "delete-rule"; original: RuleEntry }
   | { action: "rule-update-target"; target: string }
 );
 export type ProxyChange = ProxyCommand | { action: "upload"; revision: string; file: File };
@@ -97,6 +99,18 @@ function kernelVersion(value: unknown) {
 function destination(row: Destination) {
   return text(row?.id) && !!row.id && text(row.name) && isRevision(row.revision)
     && (row.current === undefined || text(row.current));
+}
+
+export function validRuleRemark(value: string) {
+  return [...value].length <= 128 && !/[\p{Cc}\uFFFD]/u.test(value);
+}
+
+function validRemarks({ direct, proxy, remarks }: ProxyRules) {
+  if (remarks === undefined) return true;
+  if (!remarks || typeof remarks !== "object" || Array.isArray(remarks)) return false;
+  const addresses = new Set([...direct, ...proxy]);
+  return Object.entries(remarks).every(([address, note]) => addresses.has(address)
+    && text(note) && !!note && note.trim() === note && validRuleRemark(note));
 }
 
 // Go 的空切片可能编码为 null. 校验写入时要引用的 ID 和版本, 以及主动打开的下载地址.
@@ -121,6 +135,7 @@ function valid(data: ProxyState) {
   if (rules.direct === null) rules.direct = [];
   if (rules.proxy === null) rules.proxy = [];
   return [rules.direct, rules.proxy].every(list => Array.isArray(list) && list.every(text))
+    && validRemarks(rules)
     && Array.isArray(data.devices) && data.devices.every(d => validMAC(d?.mac) && isRevision(d.revision)
       && ["smart", "global"].includes(d.mode) && text(d.target))
     && Array.isArray(data.groups) && data.groups.every(group => {

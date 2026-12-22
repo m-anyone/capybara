@@ -2,7 +2,9 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { changeProxy, loadProxy } from "../src/api/proxy.ts";
 import { SessionError } from "../src/api/session.ts";
-import { currentNode, inventory, lines, memberKey } from "../src/proxy/model.ts";
+import { currentNode, inventory, memberKey } from "../src/proxy/model.ts";
+import { ruleAddress } from "../src/proxy/ruleAddress.ts";
+import { visibleRules } from "../src/proxy/ruleRows.ts";
 import { groupRows, subscriptionRows } from "../src/proxy/nodeRows.ts";
 import { proxyState } from "./proxyFixture.ts";
 
@@ -52,7 +54,47 @@ test("跨订阅同名节点单独识别, 节点故障和订阅移除采用不同
   assert.equal(inventory(state).empty(work), false);
   state.subscriptions[0].nodes = [{ name: "香港 01", alive: true, delay: 38 }];
   assert.equal(inventory(state).empty(work), false);
-  assert.deepEqual(lines(" example.org\n\n203.0.113.1\r\nexample.org"), ["example.org", "203.0.113.1"]);
+});
+
+test("单条分流规则校验域名, IP 和 CIDR, 拒绝多条或无效输入", () => {
+  assert.equal(ruleAddress(" Example.ORG. "), "example.org");
+  assert.equal(ruleAddress("203.0.113.1/32"), "203.0.113.1");
+  assert.equal(ruleAddress("2001:db8:0::1/128"), "2001:db8::1");
+  assert.equal(ruleAddress("2001:db8::/48"), "2001:db8::/48");
+  for (const input of ["", "a.org\nb.org", "https://a.org", "a.org/32", "1.1.1.1/33", "::/129", "::/08", "::/0/1"]) {
+    assert.equal(ruleAddress(input), "", input);
+  }
+});
+
+test("自定义规则组合筛选保留顺序, 匹配地址或备注并保留原值", () => {
+  const rules = proxyState().rules;
+  rules.direct = ["constructor", "a.test", "192.0.2.0/24"];
+  rules.proxy = ["api.test", "2001:db8::1"];
+  rules.remarks = { "api.test": "Team 站点", "192.0.2.0/24": "Team 网络" };
+  const matches = visibleRules(rules, "all", " teaM ");
+  assert.deepEqual(matches.all, [
+    { mode: "direct", value: "192.0.2.0/24", remark: "Team 网络" },
+    { mode: "proxy", value: "api.test", remark: "Team 站点" },
+  ]);
+  assert.deepEqual(matches.direct, [matches.all[0]]);
+  assert.deepEqual(matches.proxy, [matches.all[1]]);
+  assert.deepEqual(visibleRules(rules, "domain", "constructor").direct, [{ mode: "direct", value: "constructor" }]);
+  assert.deepEqual(visibleRules(rules, "ip", "DB8").proxy, [{ mode: "proxy", value: "2001:db8::1" }]);
+  assert.deepEqual(visibleRules(rules, "cidr", "站点"), { all: [], direct: [], proxy: [] });
+});
+
+test("规则备注按 Unicode 字符计数并核对所属地址", async t => {
+  const state = proxyState();
+  const address = state.rules.direct[0];
+  const limit = "🌏".repeat(128);
+  state.rules.remarks = { [address]: limit };
+  const api = t.mock.method(globalThis, "fetch", async () => Response.json(state));
+  assert.deepEqual(await loadProxy(), state);
+  for (const remarks of [null, [], { "gone.test": "已删除" }, { [address]: 1 },
+    { [address]: "两\n行" }, { [address]: limit + "字" }]) {
+    api.mock.mockImplementation(() => Response.json({ ...state, rules: { ...state.rules, remarks } }));
+    await assert.rejects(loadProxy(), /响应异常/);
+  }
 });
 
 test("代理配置和手动上传均按同源接口和原版本请求, 文件原样上传", async t => {

@@ -36,11 +36,3 @@ export function inventory({ subscriptions, service }: ProxyState) {
   }
   return { nodes, names, unknown, missing, empty };
 }
-
-export function date(seconds?: number) {
-  return seconds ? new Date(seconds * 1000).toLocaleString("zh-CN", { hour12: false }) : "暂无";
-}
-
-export function lines(value: string) {
-  return Array.from(new Set(value.split("\n").map(row => row.trim()).filter(Boolean)));
-}
