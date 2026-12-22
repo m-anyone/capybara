@@ -27,6 +27,8 @@ var (
 )
 
 type Client struct {
+	eventScope           atomic.Pointer[deviceEventScope]
+	deviceReads          atomic.Int32
 	cpu                  cpuSampler
 	wan                  wanSampler
 	timezoneCronPath     string
