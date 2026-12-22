@@ -38,7 +38,7 @@ func TestPlatformLifecycle(t *testing.T) {
 	const target = "g0123456789abcdef"
 	conf := Config{Relay: strings.Repeat("1", 64), Enabled: true, Version: recommended, Secret: "secret", Devices: []Device{
 		{MAC: "02:00:00:00:00:01", Mode: "smart", Target: target},
-	}, Groups: []Group{{ID: target, Name: "group", Strategy: "fallback"}}}
+	}, Groups: []Group{{ID: target, Name: "group", Strategy: "fallback"}}, Rules: Rules{UpdateTarget: target}}
 	cfg, err := json.Marshal(conf)
 	if err != nil {
 		t.Fatal(err)
@@ -78,6 +78,10 @@ config forwarding 'lan_wan'
 	write("network.uc", []byte(edit.Replace(data)))
 	write("register.uc", []byte(edit.Replace(script("register.uc"))))
 	platformNetTest(t, dir, `
+check_rule_proxy() {
+    ucode -e 'let rules = json(require("fs").readfile("run/config.json"))["rule-providers"];
+    for (let name in ["domain-cn", "ip-cn"]) if (rules[name].proxy != "rule-update") exit(1);'
+}
 ip link set lo up
 nft add table inet fw4
 nft add chain inet fw4 input
@@ -85,6 +89,7 @@ ucode - probe <register.uc
 ucode - on <register.uc
 ucode - check <register.uc
 ucode network.uc start
+check_rule_proxy
 grep -q 'test.lan' run/dns.json
 grep -q '192.168.1.101' run/dns.json
 nft list chain inet capybara_proxy select_device | grep -q 'fib daddr type local'
@@ -105,6 +110,7 @@ nft flush chain inet fw4 input
 ucode network.uc event
 nft list chain inet fw4 input | grep -q cb-proxy-input-v1
 ucode network.uc reload
+check_rule_proxy
 ucode network.uc stop
 test ! -e run/dns.json
 test ! -e run/relay

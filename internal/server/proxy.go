@@ -96,7 +96,7 @@ func readProxyCommand(w http.ResponseWriter, r *http.Request) (proxy.Command, bo
 		w.WriteHeader(400)
 		return q, false
 	}
-	var revision *string
+	var revision, updateTarget *string
 	fields := map[string]any{"action": &q.Action, "revision": &revision}
 	switch head.Action {
 	case "subscription":
@@ -117,6 +117,9 @@ func readProxyCommand(w http.ResponseWriter, r *http.Request) (proxy.Command, bo
 	case "rules":
 		fields["direct"] = &q.Direct
 		fields["proxy"] = &q.Proxy
+	case "rule-update-target":
+		// 明确提交空字符串才切回直连, 区分 JSON null.
+		fields["target"] = &updateTarget
 	case "delete", "refresh", "test":
 		fields["id"] = &q.ID
 	case "install", "check-update", "update", "start", "repair", "stop", "uninstall", "rollback", "refresh-rules":
@@ -129,6 +132,13 @@ func readProxyCommand(w http.ResponseWriter, r *http.Request) (proxy.Command, bo
 		return q, false
 	}
 	q.Revision = *revision
+	if q.Action == "rule-update-target" {
+		if updateTarget == nil {
+			w.WriteHeader(400)
+			return q, false
+		}
+		q.Target = *updateTarget
+	}
 	return q, true
 }
 
@@ -146,7 +156,7 @@ func (a *api) proxyRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(95 * time.Second))
 	switch q.Action {
-	case "subscription", "group", "device", "delete", "rules":
+	case "subscription", "group", "device", "delete", "rules", "rule-update-target":
 		finish := a.beginActivity(w, sharedChange)
 		if finish == nil {
 			proxyError(w, proxy.ErrBusy)

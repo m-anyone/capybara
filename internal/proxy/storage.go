@@ -158,6 +158,9 @@ func loadConfig(data []byte) (Config, error) {
 			return c, ErrConflict
 		}
 	}
+	if id := c.Rules.UpdateTarget; id != "" && !c.hasOutlet(id) {
+		return c, ErrConflict
+	}
 	if len(c.RuleIDs) > 0 {
 		if len(c.RuleIDs) != len(c.Rules.Direct)+len(c.Rules.Proxy) || ValidateSyncRules(c.syncRules()) != nil {
 			return c, ErrConflict

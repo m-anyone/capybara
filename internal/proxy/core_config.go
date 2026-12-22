@@ -79,9 +79,17 @@ func localGroup(g Group, providers coreMap, emptyFallback string) coreMap {
 // 运行时由 OpenWrt 在 rules 前追加已核实来源地址的分派规则.
 // 失去地址映射的报文拒绝处理, 避免意外套用另一台设备的出口.
 func buildConfig(c Config) ([]byte, error) {
-	rules, direct, proxy := coreRules(c.Rules)
+	target := c.Rules.UpdateTarget
+	if target == "" {
+		target = "DIRECT"
+	} else if c.group(target) >= 0 {
+		target = "rule-update"
+	} else if c.subscription(target) < 0 {
+		return nil, ErrInvalid
+	}
+	rules, direct, proxy := coreRules(c.Rules, target)
 	providers, subs := coreMap{}, coreMap{}
-	groups := make([]coreMap, 0, len(c.Groups)+len(c.Subscriptions))
+	groups := make([]coreMap, 0, len(c.Groups)+len(c.Subscriptions)+1)
 	for _, s := range c.Subscriptions {
 		id := "src-" + s.ID
 		provider, err := providerConfig(s)
@@ -95,6 +103,11 @@ func buildConfig(c Config) ([]byte, error) {
 	for _, g := range c.Groups {
 		groups = append(groups, localGroup(g, providers, "DIRECT"))
 		addCoreTarget(subs, g.ID, direct, proxy)
+		if g.ID == c.Rules.UpdateTarget {
+			// 规则下载单独使用相同成员和策略. 分组变空时保留规则缓存, 设备仍按原策略直连.
+			g.ID = target
+			groups = append(groups, localGroup(g, providers, "REJECT"))
+		}
 	}
 	main := coreMap{
 		"mode": "rule", "ipv6": true, "log-level": "silent", "find-process-mode": "off",

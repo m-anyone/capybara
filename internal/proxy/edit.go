@@ -18,7 +18,7 @@ var (
 	ErrChanged    = errors.New("代理设置已变化, 请核对最新状态后重新确认")
 	ErrBusy       = errors.New("正在处理代理设置, 请稍后重试")
 	ErrInvalid    = errors.New("请检查代理设置")
-	ErrReferenced = errors.New("仍有设备或本地分组使用此出口, 请先修改相应设置")
+	ErrReferenced = errors.New("设备, 本地分组或分流规则更新仍在使用此出口, 请先修改相应设置")
 	ErrOffline    = errors.New("请先安装并启动代理服务")
 )
 
@@ -64,6 +64,11 @@ func (c Config) serviceRevision() string {
 	return openwrt.Revision([]any{c.Version, c.Previous, c.Enabled})
 }
 
+// 自定义列表和规则库下载出口分别保存. 手动刷新只需核对用户看到的下载出口.
+func (r Rules) customRevision() string {
+	return openwrt.Revision(Rules{Direct: r.Direct, Proxy: r.Proxy, Remarks: r.Remarks})
+}
+
 // 各设备独立核对, 订阅定时更新后的节点和延迟等运行值不参与配置版本.
 func (c Config) check(q Command) error {
 	var expected string
@@ -80,11 +85,13 @@ func (c Config) check(q Command) error {
 		if i := c.device(openwrt.DeviceMAC(q.MAC)); i >= 0 {
 			expected = openwrt.Revision(c.Devices[i])
 		}
-	case "rules", "refresh-rules":
-		expected = openwrt.Revision(c.Rules)
+	case "rules":
+		expected = c.Rules.customRevision()
 		if q.syncIDs != nil {
 			expected = openwrt.Revision(c.syncRules())
 		}
+	case "rule-update-target", "refresh-rules":
+		expected = openwrt.Revision(c.Rules.UpdateTarget)
 	case "install", "check-update", "start", "stop", "repair", "rollback", "uninstall":
 		expected = c.serviceRevision()
 	default:
@@ -161,6 +168,9 @@ func (c *Config) edit(q Command) error {
 			c.Groups = append(c.Groups, g)
 		}
 	case "delete":
+		if c.Rules.UpdateTarget == q.ID {
+			return ErrReferenced
+		}
 		for _, d := range c.Devices {
 			if d.Target == q.ID {
 				return ErrReferenced
@@ -197,7 +207,7 @@ func (c *Config) edit(q Command) error {
 		if q.Mode != "smart" && q.Mode != "global" {
 			return ErrInvalid
 		}
-		if c.subscription(q.Target) < 0 && c.group(q.Target) < 0 {
+		if !c.hasOutlet(q.Target) {
 			return ErrChanged
 		}
 		d := Device{MAC: mac, Mode: q.Mode, Target: q.Target}
@@ -209,6 +219,11 @@ func (c *Config) edit(q Command) error {
 			}
 			c.Devices = append(c.Devices, d)
 		}
+	case "rule-update-target":
+		if q.Target != "" && !c.hasOutlet(q.Target) {
+			return ErrChanged
+		}
+		c.Rules.UpdateTarget = q.Target
 	case "rules":
 		if q.Direct == nil || q.Proxy == nil || len(q.Direct)+len(q.Proxy) > maxCustomRules {
 			return ErrInvalid

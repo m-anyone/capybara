@@ -105,10 +105,12 @@ type Device struct {
 	Target   string `json:"target"`
 }
 type Rules struct {
-	Revision  string            `json:"revision,omitempty"`
-	Direct    []string          `json:"direct"`
-	Proxy     []string          `json:"proxy"`
-	Remarks   map[string]string `json:"remarks,omitempty"`
-	UpdatedAt int64             `json:"updatedAt,omitempty"`
-	Error     string            `json:"error,omitempty"`
+	Revision       string            `json:"revision,omitempty"`
+	Direct         []string          `json:"direct"`
+	Proxy          []string          `json:"proxy"`
+	Remarks        map[string]string `json:"remarks,omitempty"`
+	UpdateTarget   string            `json:"updateTarget,omitempty"`
+	UpdateRevision string            `json:"updateRevision,omitempty"`
+	UpdatedAt      int64             `json:"updatedAt,omitempty"`
+	Error          string            `json:"error,omitempty"`
 }

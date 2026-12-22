@@ -82,7 +82,8 @@ func (m *Manager) State(ctx context.Context) (State, error) {
 	if s.Devices == nil {
 		s.Devices = []Device{}
 	}
-	s.Rules.Revision = openwrt.Revision(c.Rules)
+	s.Rules.Revision = c.Rules.customRevision()
+	s.Rules.UpdateRevision = openwrt.Revision(c.Rules.UpdateTarget)
 	if s.Rules.Direct == nil {
 		s.Rules.Direct = []string{}
 	}
@@ -209,6 +210,9 @@ func (m *Manager) Execute(ctx context.Context, q Command, upload io.Reader, prog
 	var prepare preparation
 	switch q.Action {
 	case "refresh", "test", "refresh-rules":
+		if q.Action == "refresh-rules" {
+			progress(Progress{Message: "正在更新域名和 IP 规则库"})
+		}
 		return coreAction(ctx, c, q.Action, q.ID)
 	case "install", "upload", "update":
 		if (q.Action == "upload") != (upload != nil) {

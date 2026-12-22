@@ -83,6 +83,12 @@ func TestProxyAuthorizationAndInput(t *testing.T) {
 		{proxyPath, "POST", `{"action":"update","revision":"","version":"v1.0.0"}`, c, archiveHeaders, 400},
 		{proxyPath, "POST", `{"action":"update","revision":"` + openwrt.Revision("old") + `"}`, c, archiveHeaders, 412},
 		{proxyPath, "POST", `{"action":"device","mac":"aa","revision":"","mode":"global","node":"one"}`, c, archiveHeaders, 400},
+		{proxyPath, "POST", `{"action":"rule-update-target","revision":"","target":""}`, nil, archiveHeaders, 401},
+		{proxyPath, "POST", `{"action":"rule-update-target","revision":"","target":""}`, c, nil, 403},
+		{proxyPath, "POST", `{"action":"rule-update-target","revision":""}`, c, archiveHeaders, 400},
+		{proxyPath, "POST", `{"action":"rule-update-target","revision":"","target":null}`, c, archiveHeaders, 400},
+		{proxyPath, "POST", `{"action":"rule-update-target","revision":"","target":"","url":"https://example.org"}`, c, archiveHeaders, 400},
+		{proxyPath, "POST", `{"action":"refresh-rules","revision":"","target":"s1"}`, c, archiveHeaders, 400},
 		{proxyPath, "POST", `{"action":"group","name":"test","revision":"","strategy":"fallback","members":[{"subscription":"s","node":"one","node":"two"}]}`, c, archiveHeaders, 400},
 		{proxyPath, "POST", `{"action":"upload","revision":""}`, c, archiveHeaders, 400},
 		{upload, "GET", "", c, nil, 405},
@@ -120,6 +126,34 @@ func TestProxySubscriptionUpdateHours(t *testing.T) {
 	}
 	if len(got) != 4 || got[0] != 0 || got[1] != 1 || got[2] != 12 || got[3] != 24 {
 		t.Fatal(got)
+	}
+}
+
+func TestProxyRuleUpdateTarget(t *testing.T) {
+	h, _, c := newCleanupAPI(t)
+	rev := openwrt.Revision("proxy")
+	var targets []string
+	h.proxy = &proxyFixture{action: func(q proxy.Command, _ io.Reader, progress func(proxy.Progress)) error {
+		if q.Action != "rule-update-target" || progress != nil {
+			t.Error("应同步保存更新出口", q)
+		}
+		if q.Revision != rev {
+			return proxy.ErrChanged
+		}
+		targets = append(targets, q.Target)
+		return nil
+	}}
+	for _, tc := range []struct {
+		revision, target string
+		status           int
+	}{{rev, "s1", 200}, {openwrt.Revision("old"), "", 412}, {rev, "", 200}} {
+		body := `{"action":"rule-update-target","revision":"` + tc.revision + `","target":"` + tc.target + `"}`
+		if w := settingRequest(h, c, proxyPath, "POST", body, archiveHeaders); w.Code != tc.status {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	if len(targets) != 2 || targets[0] != "s1" || targets[1] != "" {
+		t.Fatal(targets)
 	}
 }
 
