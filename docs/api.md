@@ -34,6 +34,25 @@ SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/
 - `GET /api/session/reboot-plan` 读取定时重启计划. `PUT /api/session/reboot-plan` 提交目标计划的 `enabled`, `time` 和 `days`, 并在 `expected` 对象中提供读取时的这三个字段. 收到 HTTP 412 后重新读取计划, 核对后再提交. HTTP 409 表示 cron 任务表存在冲突.
 - `GET /api/session/power-history` 查询开关机记录, `POST /api/session/reboot` 请求立即重启.
 
+## 自定义定时任务
+
+[任务接口](../internal/server/tasks.go)统一使用 `/api/session/tasks` 前缀, 校验同源和当前登录会话. POST 提交 JSON 并携带 `X-Capybara-Request: 1`. 任务 ID 为 32 位小写十六进制字符串, 版本为 64 位小写十六进制字符串. 时间使用 Unix 秒.
+
+| 方法与路径 | 参数和返回值 |
+| --- | --- |
+| `GET /api/session/tasks` | 返回 `time`, `timezone`, `interpreters` 和任务摘要数组 `tasks`. 已启用计划的 cron 异常时附带 `cronIssue` (`missing` 或 `stopped`). |
+| `POST /detail` | 提交 `id`, 获取任务摘要, 完整脚本 `code` 和时区 `timezone`. |
+| `POST /preview` | 提交 `plans`, 返回 `time`, `timezone` 和去重的接下来 3 次运行时间 `next`. |
+| `POST /save` | 提交 `id`, `revision`, `timezone`, `name`, `code`, `interpreter`, `timeout` (分钟) 和 `plans`. 新建时 ID 和版本均传空串. 返回保存的 `id`. |
+| `POST /run` | 提交 `id` 和 `revision`, 独立执行器登记后返回运行记录. 断线时先查历史再决定是否重新运行. |
+| `POST /delete`, `POST /repair` | 提交 `id` 和 `revision`. 删除任务或恢复已启用计划的 cron 服务, 成功返回 204. |
+| `POST /history` | 提交 `id` 获取单个任务最近 100 条记录. 空串返回全部自定义任务最近 30 条记录. |
+| `POST /output` | 提交任务 `id` 和运行记录 `runId`, 返回合并输出 `output`. |
+
+`interpreter` 可选 `sh`, `bash` 或 `python3`. 每条计划包含 `kind` (`step`, `hour`, `daily`, `week`, `month` 或 `cron`), 布尔值 `enabled` 和[五字段表达式](openwrt.md#自定义任务) `cron`. 仅手动运行可提交空数组.
+
+HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423 表示任务正在运行, 424 表示缺少所需的命令或服务. 发生冲突时重新读取最新配置, 核对后重新确认. 对应的系统恢复任务 ID 为 `tasks`.
+
 ## 设备管理
 
 - `GET /api/session/devices` 返回 `devices` 数组. 每台设备提供 `mac`, `online`, `blocked`, `hostname`, `connection`, `interface`, `ssid` 和当前地址 `addresses`. 已设置别名时另带 `alias`, 有固定 IPv4 时另带 `fixedIp`. 在线设备排在前面, 离线设备按 `lastSeen` (最后确认在线的 Unix 秒数) 从近到远排列.

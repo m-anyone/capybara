@@ -41,6 +41,16 @@ Vite 会在终端显示开发地址, 默认是 [127.0.0.1:5173](http://127.0.0.1
 
 [开发部署脚本](../deploy/install.sh)通过本机 2222 端口连接 UTM. 修改 Go 代码后, 执行 `make deploy-dev` 更新虚拟机中的服务. 修改监听端口时, 同步调整 UTM 的转发目标. [Vite](../web/vite.config.ts) 默认将 API 请求转发到 `http://127.0.0.1:8080`.
 
+## 验证定时任务
+
+在项目根目录用 `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go test -c -o build/openwrt-tasks.test ./internal/openwrt` 编译集成测试. 将测试程序放到调试虚拟机的私有临时目录后执行以下命令.
+
+```sh
+CAPYBARA_TEST_CROND=1 ./openwrt-tasks.test -test.run '^TestTaskNativeCrond$' -test.timeout=160s -test.v
+```
+
+测试使用独立的挂载和 PID 命名空间, 在临时根目录启动 BusyBox crond. 两轮调度各等待一次分钟切换, 中间重启测试用 crond 并确认手动运行回执. 检查两份重合计划每分钟只执行一次, 并从同一份历史库核对输出. 使用 `go test -race ./internal/tasks ./internal/openwrt ./internal/server ./internal/firmware` 验证任务编辑, 运行锁, 中断恢复和升级备份. 前端构建后可在 `web` 目录运行 `node --test tests/browser/tasks.test.ts` 检查桌面端和移动端.
+
 ## 本地调试 WiFi
 
 在项目根目录执行 `nvm use` 和 `make dev-wifi`, 打开 [本机 WiFi 模拟页](http://127.0.0.1:5174/). 开发服务器只监听回环地址. 模拟页与正式页面使用同一套表单和校验, 模拟 MT6000 的 2.4 GHz 和 5 GHz 无线设备, 初始提供双频和单频独立 WiFi, 以及共享 LAN 的 "书房" 热点. 页面顶部可单独切换 5 GHz 的运行状态, 对照查看 2.4 GHz 和 5 GHz 的显示. 可模拟网卡参数修改, 检查受影响的热点和保存后的运行值. 数据只在当前标签页的内存中, 使用测试密码即可. 刷新页面或点击 "重置" 还原示例, "模拟无无线设备" 用于查看空状态.
