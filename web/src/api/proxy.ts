@@ -35,7 +35,8 @@ export interface Subscription extends Destination {
   error?: string;
 }
 
-export type Member = { subscription: string; node: string };
+// 整个订阅按来源引用, 订阅刷新后由内核和节点列表分别展开最新成员.
+export type Member = { subscription: string } & ({ node: string; all?: never } | { all: true; node?: never });
 export interface Group extends Destination {
   strategy: "url-test" | "fallback";
   members: Member[];
@@ -141,7 +142,8 @@ function valid(data: ProxyState) {
     && Array.isArray(data.groups) && data.groups.every(group => {
       if (!destination(group) || !["url-test", "fallback"].includes(group.strategy)) return false;
       if (group.members === null) group.members = [];
-      return Array.isArray(group.members) && group.members.every(m => text(m?.subscription) && text(m.node));
+      return Array.isArray(group.members) && group.members.every(m => text(m?.subscription) && !!m.subscription
+        && (m.all === true ? m.node === undefined : m.all === undefined && text(m.node) && !!m.node.trim()));
     })
     && Array.isArray(data.subscriptions) && data.subscriptions.every(sub => {
       if (!destination(sub) || !subscriptionHours.includes(sub.updateHours) || sub.autoUpdate !== (sub.updateHours > 0)
