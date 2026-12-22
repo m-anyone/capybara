@@ -13,6 +13,26 @@
 
 [安装目录迁移](../internal/layout)在启动检查, 数据库提交和更新文件清理完成后执行. 迁移沿用当前进程, 保留开机自启状态, 配置, 会话和历史记录. `/opt` 需要在开机时可用, 旧文件与目标目录需位于支持原子交换的同一文件系统. 迁移中断后从已完成的步骤继续, 遇到自定义启动脚本或路径冲突时保留现场.
 
+在 "设置" 的 "系统恢复" 中查看迁移暂停的原因和路径. 若旧版仅提示核对安装文件, 可通过 SSH 读取入口和启动脚本摘要.
+
+```sh
+ls -ldn /usr/bin/capybara /etc/init.d/capybara /etc/capybara /etc/rc.d/*capybara
+ls -ldn /opt /opt/capybara /opt/capybara/*
+sha256sum /etc/init.d/capybara
+```
+
+程序和启动脚本由 root 持有, 权限为 0755. 在线迁移按完整内容识别以下启动脚本, 迁移后保留原文件.
+
+| 启动脚本 | SHA-256 |
+| --- | --- |
+| [当前版本](../deploy/capybara.init) | `7ee98036942b395b4773eb24d8b974d279d0fac1a8cc1b2a08beab427510da1c` |
+| 早期版本 | `2fb77b4b9754e4423dc186c6719bfba97eb9bc2f146745fe9047b32659946a4c` |
+| 手动安装版 (477 字节, 省略 4 行说明注释) | `0b8b242ce829ba1aceaef9f1386065fc032b660b2cfa49d3c40b5f595d0a8e95` |
+
+0.0.6 遇到表中的 477 字节脚本时会暂停迁移. 保留现有安装, 在线更新到包含此兼容修复的版本后, 卡皮巴拉会在启动时重新核对并继续迁移.
+
+若脚本有自定义内容, 请先备份并核对差异. 若 `/etc/capybara` 和 `/opt/capybara/data` 同时为实际目录, 请分别备份并确认正在使用的数据库. 处理冲突后点击 "重新检查", 卡皮巴拉会重新读取文件, 校验通过后继续迁移. 迁移完成时该任务从列表中移除.
+
 卸载服务时移除受管的 procd 脚本和开关机链接, 保留程序, 数据和独立脚本. OpenWrt 继续管理 UCI 配置, cron 任务, 系统日志和 `/var/run` 中的临时文件. 系统固件升级的备份清单会同时保留独立网络脚本的入口和对应内容.
 
 [设备代理](proxy.md)单独部署在 `/opt/capybara-proxy`. `/etc/init.d/capybara-proxy` 由 procd 管理, fw4 的 `capybara_proxy` include 和接口, DHCP 热插拔脚本负责重载. `config.json` 和 `template.json` 保存设置和内核模板, `data/` 保存订阅与规则缓存, `/var/run/capybara-proxy/config.json` 包含当前设备地址. `/lib/upgrade/keep.d/capybara-proxy` 登记升级保留项. 这些配置和备份含有订阅凭证, 应限制读取权限.

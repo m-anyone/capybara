@@ -8,13 +8,21 @@ const ids = ["wifi", "timezone", "limits", "reboot", "tasks", "archive", "update
 export interface RecoveryTask {
   id: typeof ids[number];
   state: "waiting" | "running" | "blocked";
+  reason?: string;
+  path?: string;
 }
 
 export type RecoveryStatus = { revision: string; tasks: RecoveryTask[] };
 export type RecoveryCommand = { id: RecoveryTask["id"]; expected: string };
 
 function validTask(task: RecoveryTask) {
-  return ids.includes(task?.id) && ["waiting", "running", "blocked"].includes(task.state);
+  if (!ids.includes(task?.id) || !["waiting", "running", "blocked"].includes(task.state)) return false;
+  if (task.reason === undefined && task.path === undefined) return true;
+  // 迁移暂停时展示服务端核对的安装路径. 新增原因码沿用通用提示.
+  if (task.id !== "installation" || task.state !== "blocked") return false;
+  if (task.reason !== undefined && typeof task.reason !== "string") return false;
+  return task.path === undefined || (typeof task.path === "string" && task.path.startsWith("/")
+    && task.path.slice(1).split("/").every(name => /^[\w.-]+$/.test(name) && name !== "." && name !== ".."));
 }
 
 async function readStatus(response: Response, expected: number) {

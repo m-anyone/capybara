@@ -2,6 +2,7 @@ import { Button, Card } from "@heroui/react";
 import type { RecoveryTask } from "../api/recovery";
 import { Icon } from "../components/Icon";
 import { ServiceSetupButton } from "../components/ServiceSetup";
+import { migrationHint } from "./migrationHint";
 import { useRecovery } from "./useRecovery";
 
 const names = {
@@ -16,13 +17,13 @@ const names = {
   doh: "加密 DNS",
 };
 
-function description({ id, state }: RecoveryTask) {
+function description({ id, state, reason, path }: RecoveryTask) {
   if (id === "device-cleanup") {
     if (state === "blocked") return "设备清理已暂停, 请核对设备状态, DHCP 和限速配置后重新检查.";
     return state === "running" ? "正在核对设备状态并清理连接记录和配置." : "设备连接记录和配置仍待清理.";
   }
   if (id === "installation") {
-    if (state === "blocked") return "已暂停迁移. 请核对原安装文件和 /opt/capybara 中的文件及链接后重新检查.";
+    if (state === "blocked") return `已暂停迁移. ${migrationHint(reason, path)}`;
     return state === "running" ? "正在将卡皮巴拉文件迁移到 /opt/capybara." : "卡皮巴拉文件仍待迁移到 /opt/capybara.";
   }
   if (id === "tasks" && state === "blocked") return "请核对脚本文件和 cron 中的卡皮巴拉自定义任务, 再重新检查.";
