@@ -95,7 +95,9 @@ func TestDeviceTraffic(t *testing.T) {
 		}
 		data := readDeviceTraffic(t, h, c)
 		if data.States != [5]string{"ready", "ready", "ready", "ready", "ready"} ||
-			data.Totals[0].Upload != 12 || data.Totals[1].Download != 224 || data.Totals[4].Upload != 112 {
+			data.Totals[0].Upload != 12 || data.Totals[1].Download != 224 || data.Totals[4].Upload != 112 ||
+			len(data.Daily) != 2 || data.Daily[0].Traffic != data.Totals[0] || data.Daily[0].Date != "2026-12-18" ||
+			data.Daily[1].Date != "2026-12-16" || data.Daily[1].Upload != 100 || data.Daily[1].State != "ready" {
 			t.Fatalf("complete report: %+v", data)
 		}
 	})
@@ -118,7 +120,7 @@ func (r *blockedTrafficRouter) TrafficDay(ctx context.Context, day string) (map[
 		r.current++
 		return map[string]openwrt.Traffic{trafficMAC: {Upload: r.current, Download: 2 * r.current}}, nil
 	case "2026-11-08":
-		// 40 天前的记录只属于累计周期. 控制它先阻塞再报错, 覆盖两个阶段的连续轮询.
+		// 40 天前的记录只属于近 90 天. 控制它先阻塞再报错, 覆盖两个阶段的连续轮询.
 		r.reads++
 		select {
 		case <-r.release:
@@ -192,7 +194,7 @@ func (r *storageRouter) TrafficFiles(context.Context) (openwrt.TrafficFiles, err
 		available = 5 << 20
 		return openwrt.TrafficFiles{Managed: true, Available: &available}, nil
 	}
-	return openwrt.TrafficFiles{Days: []string{"2026-11-18", "2026-11-17"}, Managed: true, Available: &available}, nil
+	return openwrt.TrafficFiles{Days: []string{"2026-12-16", "2026-12-15"}, Managed: true, Available: &available}, nil
 }
 
 func (r *storageRouter) TrafficDevice(context.Context, string) (openwrt.Traffic, bool, error) {
