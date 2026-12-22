@@ -65,16 +65,20 @@ export interface ProxyState {
     reason?: string;
   };
   subscriptions: Subscription[];
+  subscriptionOrderRevision: string;
   groups: Group[];
+  groupOrderRevision: string;
   devices: DeviceProxy[];
   rules: ProxyRules;
 }
 
 export type ServiceAction = "install" | "check-update" | "update" | "start" | "stop" | "repair" | "rollback" | "uninstall";
+export type OrderAction = "subscription-order" | "group-order";
 export type ProxyCommand = { revision: string } & (
   | { action: ServiceAction | "refresh-rules" }
   | { action: "subscription"; id?: string; name: string; updateHours: UpdateHours; url?: string }
   | { action: "group"; id?: string; name: string; strategy: Group["strategy"]; members: Member[] }
+  | { action: OrderAction; ids: string[] }
   | { action: "delete" | "refresh" | "test"; id: string }
   | { action: "device"; mac: string; mode: DeviceProxy["mode"] | "direct"; target: string }
   | ({ action: "rule"; original?: RuleEntry } & RuleEntry)
@@ -118,7 +122,7 @@ function validRemarks({ direct, proxy, remarks }: ProxyRules) {
 function valid(data: ProxyState) {
   const { service, rules, task } = data ?? {};
   if (!service || !rules || !task || !isRevision(service.revision) || !isRevision(rules.revision)
-    || !isRevision(rules.updateRevision)
+    || !isRevision(rules.updateRevision) || !isRevision(data.subscriptionOrderRevision) || !isRevision(data.groupOrderRevision)
     || (service.packageRevision !== undefined && !isRevision(service.packageRevision))
     || !["idle", "running", "failed", "success"].includes(task.state)
     || (task.downloaded !== undefined && (!Number.isSafeInteger(task.downloaded)

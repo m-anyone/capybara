@@ -7,6 +7,7 @@ import { NodeList } from "./NodeList";
 import { groupList } from "./nodeRows";
 import { DeleteOutlet, OutletHeader } from "./Outlets";
 import { OutletTabs } from "./OutletTabs";
+import { useOutletOrder } from "./useOutletOrder";
 import type { ProxyPanel } from "./useProxy";
 
 type Dialog = { edit?: Group } | { remove: Group };
@@ -45,7 +46,8 @@ function GroupEditor({ original, ...props }: DialogProps & { original?: Group })
 export function Groups({ panel }: { panel: ProxyPanel }) {
   const { state, busy } = panel;
   const [dialog, setDialog] = useState<Dialog>();
-  const list = useMemo(() => groupList(state), [state]);
+  const { outlets: groups, order } = useOutletOrder(panel, state.groups, "group-order");
+  const list = useMemo(() => groupList({ ...state, groups }), [state, groups]);
   function open(next: Dialog) { panel.clearError(); setDialog(next); }
   const close = () => setDialog(undefined);
   return (
@@ -53,7 +55,7 @@ export function Groups({ panel }: { panel: ProxyPanel }) {
       <OutletHeader name="分组" count={state.groups.length} busy={busy} add={() => open({})}>
         可添加整个<a href="#proxy-subscriptions">订阅</a>或单个节点. 分组为空时, 关联设备自动直连.
       </OutletHeader>
-      <OutletTabs name="分组" outlets={state.groups}>{group => {
+      <OutletTabs name="分组" outlets={groups} counts={list.counts} order={order}>{group => {
         const rows = list.rows(group);
         const pending = rows.filter(row => row.status === "pending").length;
         const sources = group?.members.filter(m => m.all).map(m => {

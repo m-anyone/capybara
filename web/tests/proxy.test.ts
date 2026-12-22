@@ -77,6 +77,22 @@ test("整订阅和单个节点明确区分", async t => {
   }
 });
 
+test("订阅与分组排序分别提交原版本和出口 ID", async t => {
+  const state = proxyState();
+  const api = t.mock.method(globalThis, "fetch", async () => Response.json(state));
+  for (const command of [
+    { action: "subscription-order" as const, ids: ["s1", "s0"], revision: state.subscriptionOrderRevision },
+    { action: "group-order" as const, ids: ["g1", "g0"], revision: state.groupOrderRevision },
+  ]) {
+    await changeProxy(command);
+    assert.deepEqual(JSON.parse(api.mock.calls.at(-1)!.arguments[1].body), command);
+  }
+  for (const key of ["subscriptionOrderRevision", "groupOrderRevision"]) {
+    api.mock.mockImplementation(() => Response.json({ ...state, [key]: "invalid" }));
+    await assert.rejects(loadProxy(), /响应异常/);
+  }
+});
+
 test("跨订阅同名节点单独识别, 节点故障和订阅移除采用不同的回退方式", () => {
   const state = proxyState();
   const [work, empty] = state.groups;
