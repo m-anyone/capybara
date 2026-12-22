@@ -169,6 +169,9 @@ func (m *Manager) activate(ctx context.Context, from, to image, link string) err
 		return err
 	}
 	if dst.Version != "" {
+		if err := m.ensureRelay(dst.Relay); err != nil {
+			return err
+		}
 		if err := m.switchBinary(old, dst, link); err != nil {
 			return err
 		}
@@ -212,6 +215,11 @@ func (m *Manager) cleanup(old, keep image) error {
 	to, err := loadConfig(keep.Settings)
 	if err != nil {
 		return err
+	}
+	if from.Relay != "" && from.Relay != to.Relay {
+		if err := m.removeRelay(from.Relay); err != nil {
+			return err
+		}
 	}
 	for v, pkg := range map[string]*kernelPackage{from.Version: from.Kernel, from.Previous: from.PreviousKernel} {
 		if v == "" || v == to.Version || v == to.Previous {

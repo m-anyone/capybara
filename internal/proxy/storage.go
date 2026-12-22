@@ -67,6 +67,10 @@ func syncDir(path string) error {
 
 // 文件在同一目录内落盘后替换. 新建文件时防止覆盖另一个进程刚写入的同名文件.
 func atomicWrite(path string, data []byte, create bool) error {
+	return writeMode(path, data, create, 0600)
+}
+
+func writeMode(path string, data []byte, create bool, mode fs.FileMode) error {
 	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, ".proxy-")
 	if err != nil {
@@ -74,6 +78,9 @@ func atomicWrite(path string, data []byte, create bool) error {
 	}
 	defer os.Remove(f.Name())
 	_, err = f.Write(data)
+	if err == nil {
+		err = f.Chmod(mode)
+	}
 	if err == nil {
 		err = f.Sync()
 	}
@@ -126,6 +133,9 @@ func loadConfig(data []byte) (Config, error) {
 		return c, nil
 	}
 	if len(data) > maxConfig || decode(data, &c) != nil || !keyPattern.MatchString(c.Secret) || c.Enabled && c.Version == "" {
+		return c, ErrConflict
+	}
+	if c.Relay != "" && (c.Version == "" || !keyPattern.MatchString(c.Relay)) {
 		return c, ErrConflict
 	}
 	if !loadKernel(c.Version, &c.Kernel) || !loadKernel(c.Previous, &c.PreviousKernel) ||

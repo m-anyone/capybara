@@ -9,6 +9,7 @@ const (
 
 // Config 只在路由器本地持久化. 订阅 URL 可能包含凭证, 对外仅返回脱敏后的 State.
 type Config struct {
+	Relay          string         `json:"relay,omitempty"`
 	Template       string         `json:"template,omitempty"`
 	Secret         string         `json:"secret"`
 	Enabled        bool           `json:"enabled"`

@@ -16,6 +16,9 @@ func platformPreflight(ctx context.Context, c Config) error {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "arm64" {
 		return errors.New("该内核适用于 Linux ARM64 路由器")
 	}
+	if relayDigest() == "" {
+		return errors.New("缺少内嵌 DNS 转发程序, 请使用完整构建包")
+	}
 	for _, f := range platformAssets() {
 		if _, err := f.inspect(); err != nil {
 			return err

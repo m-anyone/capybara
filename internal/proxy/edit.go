@@ -51,6 +51,9 @@ func (c Config) subscription(id string) int {
 func (c Config) group(id string) int {
 	return slices.IndexFunc(c.Groups, func(g Group) bool { return g.ID == id })
 }
+func (c Config) hasOutlet(id string) bool {
+	return c.subscription(id) >= 0 || c.group(id) >= 0
+}
 func (c Config) device(mac string) int {
 	return slices.IndexFunc(c.Devices, func(d Device) bool { return d.MAC == mac })
 }

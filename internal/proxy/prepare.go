@@ -12,7 +12,7 @@ import (
 // 返回 true 表示需要把已校验的临时文件发布到版本路径.
 type preparation func(tmp string, next *Config) (bool, error)
 
-func (m *Manager) prepareImage(before image, next Config) (image, error) {
+func (m *Manager) prepareImage(ctx context.Context, before image, next Config) (image, error) {
 	if next.Previous != "" {
 		// 下载期间管理员可能已移动旧版文件. 确认回退所需的独立版本文件仍可用.
 		old, err := loadConfig(before.Settings)
@@ -24,6 +24,15 @@ func (m *Manager) prepareImage(before image, next Config) (image, error) {
 				return image{}, err
 			}
 		}
+	}
+	// 停用时保留已安装的程序版本. 旧版在下次启用并补齐依赖后再迁移.
+	if next.Version == "" {
+		next.Relay = ""
+	} else if next.Enabled {
+		next.Relay = relayDigest()
+	}
+	if err := m.checkRelayChange(ctx, before, next); err != nil {
+		return image{}, err
 	}
 	return render(next)
 }
@@ -44,7 +53,7 @@ func (m *Manager) begin(ctx context.Context, before image, c Config, prepare pre
 		}
 	}
 	if err == nil {
-		tx.After, err = m.prepareImage(before, c)
+		tx.After, err = m.prepareImage(ctx, before, c)
 	}
 	if err != nil {
 		if prepare != nil {

@@ -112,6 +112,8 @@ func (m *Manager) State(ctx context.Context) (State, error) {
 			s.Service.Reason = "内核文件缺失, 请重新安装"
 		} else if err := m.check(c, true); err != nil {
 			s.Service.Reason = err.Error()
+		} else if c.Enabled && c.Relay != relayDigest() {
+			s.Service.Reason = "代理 DNS 待升级, 请修复并启动"
 		} else if c.Enabled && !s.Service.Running {
 			s.Service.Reason = "代理服务未运行, 请检查配置后重试"
 		}
@@ -140,7 +142,10 @@ func (m *Manager) Recover(ctx context.Context) error {
 		return ErrBusy
 	}
 	defer m.mu.Unlock()
-	return m.recoverLocked(ctx)
+	if err := m.recoverLocked(ctx); err != nil {
+		return err
+	}
+	return m.migrateRelay(ctx)
 }
 
 // 启动耗时任务前先拒绝已过期的版本. Execute 会在恢复现场后持锁复查.
