@@ -85,6 +85,22 @@ func moveServer(t *testing.T, mode string, beforePut func(string)) (Config, func
 	}
 }
 
+func TestProbeMove(t *testing.T) {
+	for _, mode := range []string{"exclusive", "delayed", "overwrite", "blocked"} {
+		t.Run(mode, func(t *testing.T) {
+			c, files := moveServer(t, mode, nil)
+			useMove, err := c.Probe(t.Context())
+			want := mode == "exclusive" || mode == "delayed"
+			if useMove != want || (err == nil) != want {
+				t.Errorf("useMove=%v, err=%v", useMove, err)
+			}
+			if left := files(); len(left) != 0 {
+				t.Errorf("probe files left: %v", left)
+			}
+		})
+	}
+}
+
 func TestLockedWrites(t *testing.T) {
 	const a, b = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	ctx := t.Context()
