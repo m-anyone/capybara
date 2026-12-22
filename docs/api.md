@@ -88,14 +88,16 @@ HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423
 
 [代理接口](../internal/server/proxy.go)要求同源请求和已登录的会话 Cookie. POST 另需 `X-Capybara-Request: 1`, 非浏览器客户端应携带与管理页面协议和主机一致的 `Origin`.
 
-- `GET /api/session/proxy` 返回 `service`, `task`, `subscriptions`, `groups`, `devices` 和 `rules`. 可选的 `rules.remarks` 以 `rules.direct` 或 `rules.proxy` 中的规范地址为键, 仅包含有备注的规则. 订阅地址与控制器口令仅保存在路由器. 时间使用 Unix 秒, 节点延迟使用毫秒, 流量和速率分别使用字节和字节每秒.
+- `GET /api/session/proxy` 返回 `service`, `task`, `subscriptions`, `subscriptionOrderRevision`, `groups`, `groupOrderRevision`, `devices` 和 `rules`. 订阅和分组分别按标签顺序返回, 各自的排序版本仅由对应的 ID 列表及顺序决定. 可选的 `rules.remarks` 以 `rules.direct` 或 `rules.proxy` 中的规范地址为键, 仅包含有备注的规则. 订阅地址与控制器口令仅保存在路由器. 时间使用 Unix 秒, 节点延迟使用毫秒, 流量和速率分别使用字节和字节每秒.
 - `POST /api/session/proxy` 提交最多 256 KiB 的 JSON 对象, 包含 `action`, 对应资源的原 `revision` 和下表所列字段. 新建订阅或分组时省略 `id` 并传空字符串版本, 首次设置某个 MAC 也传空字符串版本.
 - `POST /api/session/proxy/upload?revision=...` 携带 `service.packageRevision`, 以 `application/octet-stream` 原样提交 `service.downloadUrl` 对应的压缩包, `Content-Length` 为 `service.size`. 首次安装或同版本重装后启用, 升级时保留原启停状态.
 
 | action | 版本来源 | 其他字段 |
 | --- | --- | --- |
 | `subscription` | 订阅 | `name`, `url`, 可选 `id` 和 `updateHours` (1, 12, 24 小时或 0 表示手动更新). 新建默认 24, 编辑时省略周期沿用原设置. 旧客户端可用 `autoUpdate` 代替 `updateHours`. `url` 支持[带 HTTP Basic Auth 的链接](proxy.md#使用-http-basic-auth-订阅). 编辑时留空或省略 `url` 沿用原地址及凭据. |
-| `group` | 分组 | `name`, `strategy` (`url-test` 或 `fallback`), 有序 `members` 数组, 可选 `id`. 每项含订阅 ID `subscription` 和节点名 `node`. |
+| `group` | 分组 | `name`, `strategy` (`url-test` 或 `fallback`), 有序 `members` 数组, 可选 `id`. 同一来源可提交一个整订阅 `{"subscription":"订阅 ID","all":true}` 或多个不同的单节点 `{"subscription":"订阅 ID","node":"节点名"}`. 每个整订阅计为一个成员, 按来源顺序动态展开. |
+| `subscription-order` | `subscriptionOrderRevision` | `ids` 按新顺序列出全部订阅 ID, 每个 ID 出现一次. |
+| `group-order` | `groupOrderRevision` | `ids` 按新顺序列出全部分组 ID, 每个 ID 出现一次. |
 | `device` | 同一 MAC 的设备 | `mac`, `mode` 和 `target`. `smart` 或 `global` 的目标为订阅或分组 ID, `direct` 的目标为空字符串. |
 | `rule` | `rules.revision` | 单条保存. `mode` 为 `direct` 或 `proxy`, `value` 为域名, IP 或 CIDR. 可选 `remark` 为最多 128 个字符的单行备注, 省略时沿用, 空字符串清除. 编辑时另传打开弹窗时的 `original: {mode, value, remark?}`, 有原备注时一并传入. 新增时省略 `original`. |
 | `delete-rule` | `rules.revision` | 传入 `original: {mode, value, remark?}` 删除规则及其备注. 单条操作在写锁内核对原值, 原备注和目标地址, 其它条目可独立修改. |
