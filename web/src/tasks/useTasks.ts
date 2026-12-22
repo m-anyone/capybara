@@ -3,7 +3,11 @@ import { message, SessionError } from "../api/session";
 import { loadTasks, taskRequest, type Snapshot, type Summary, type Task } from "../api/tasks";
 import { useSetting } from "../hooks/useSetting";
 import type { Command } from "./Confirm";
-import { changed, edit, type Draft } from "./draft";
+import { changed, edit, sameDefinition, type Draft } from "./draft";
+
+function unknownResult(cause: unknown) {
+  return !(cause instanceof SessionError) || [0, 408, 502, 504].includes(cause.status);
+}
 
 // 运行时轮询, 空闲时在下一次触发后刷新. 切到后台暂停请求.
 function pollAfter({ tasks, time }: Snapshot) {
@@ -57,8 +61,9 @@ export function useTasks(onChange: (session: null) => void) {
     try {
       const current = await taskRequest("detail", { id: task.id });
       if (!current) return onChange(null);
+      if (current.id !== task.id || current.action !== task.action) throw new SessionError(412, "tasks");
       if (run) {
-        if (current.revision !== task.revision) throw new SessionError(412, "tasks");
+        if (current.action || current.revision !== task.revision) throw new SessionError(412, "tasks");
         ask({ action: "run", task: current });
       } else showTask(current);
     } catch (cause) {
@@ -79,15 +84,23 @@ export function useTasks(onChange: (session: null) => void) {
     sending.current = true;
     setFailure("");
     setBusy(true);
-    let confirmed = false;
+    let created = false;
     try {
       const { task } = command;
       if (command.action === "save") {
-        const result = await taskRequest("save", command.task);
+        const submitted = command.task;
+        // 编辑时已有任务编号. 保存断连后只回读该任务, 逐项核对本次提交的内容和时区.
+        const result = await taskRequest("save", submitted).catch(cause => {
+          if (!submitted.id || !unknownResult(cause)) throw cause;
+          return { id: submitted.id };
+        });
         if (!result) return onChange(null);
-        confirmed = true;
+        created = !submitted.id;
         const current = await taskRequest("detail", { id: result.id });
         if (!current) return onChange(null);
+        if (current.id !== (submitted.id || result.id) || current.timezone !== submitted.timezone || !sameDefinition(current, submitted)) {
+          throw new SessionError(412, "tasks");
+        }
         showTask(current);
       } else {
         const result = await taskRequest(command.action, { id: task.id, revision: task.revision });
@@ -96,9 +109,9 @@ export function useTasks(onChange: (session: null) => void) {
         if (result !== true) apply({ ...saved, tasks: saved.tasks.map(t => t.id === task.id ? { ...t, last: result } : t) });
       }
     } catch (cause) {
-      const unknown = !(cause instanceof SessionError) || [0, 408, 502, 504].includes(cause.status);
-      if (confirmed) show();
-      setFailure(confirmed ? "任务已保存, 请从任务列表重新加载详情."
+      const unknown = unknownResult(cause);
+      if (created) show();
+      setFailure(created ? "任务已保存, 请从任务列表重新加载详情."
         : unknown && command.action === "run" ? "脚本可能已经执行. 请核对最近运行记录后再决定是否重试."
         : unknown && command.action === "save" ? "保存结果待确认, 请先核对任务列表." : message(cause));
       window.scrollTo(0, 0);

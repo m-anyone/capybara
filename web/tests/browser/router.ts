@@ -27,7 +27,7 @@ const responses = {
   "proxy/rules-sync": { revision: "a".repeat(32), configured: false, enabled: false, running: false, lastAt: 0, nextAt: 0 },
   "hosts/sync": { revision: "a".repeat(32), configured: false, enabled: false, running: false, lastAt: 0, nextAt: 0 },
   hostname: { hostname: session.system.hostname, configured: session.system.hostname },
-  "reboot-plan": { routerTime, time: "04:00", enabled: true, days: [1, 3, 5] },
+  tasks: { time: Date.parse(routerTime) / 1000, timezone: "Asia/Shanghai", interpreters: ["sh"], tasks: [] },
   "power-history": { history: [{ started: routerTime, stopped: null, current: true }] },
   doh: { revision: "c".repeat(32), state: "missing",
     config: { enabled: false, fallback: true, strategy: "auto", providers: presets } },
@@ -75,6 +75,7 @@ export async function openRouter(page: Page, signedIn = true) {
       }
       return signedIn ? route.fulfill({ json: session }) : route.fulfill({ status: 401 });
     }
+    if (pathname === "/api/session/tasks/history") return route.fulfill({ json: [] });
     if (pathname.startsWith("/api/")) {
       const json = data.get(pathname.slice("/api/session/".length));
       return json && req.method() === "GET" ? route.fulfill({ json }) : route.fulfill({ status: 404 });

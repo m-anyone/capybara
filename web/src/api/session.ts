@@ -9,7 +9,6 @@ import type { DeviceLimitUpdate } from "./limits";
 import type { FirmwareCommand } from "./firmware";
 import type { RecoveryCommand } from "./recovery";
 import type { ProxyCommand } from "./proxy";
-import type { RebootPlan } from "./reboot";
 import type { TaskCommand, TaskEndpoint } from "./tasks";
 import type { TrafficHistory } from "./traffic";
 import type { UpdateCommand } from "./update";
@@ -56,7 +55,7 @@ export interface Session {
   };
 }
 
-type Action = "session" | "proxy" | "webdav" | "tasks" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
+type Action = "session" | "proxy" | "webdav" | "tasks" | "hostname" | "saveHostname" | "rebootNow" | "power" | "timezone" | "saveTimezone"
   | "hosts" | "saveHosts" | "doh" | "devices" | "deviceAlias" | "deviceBlocks" | "deviceHostname" | "deviceIP" | "deviceForget"
   | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
   | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered" | "wifiHealth"
@@ -68,12 +67,11 @@ type SystemSettings = {
   "/api/session/device-ip": DeviceIPUpdate;
   "/api/session/device-blocks": DeviceBlockUpdate;
   "/api/session/timezone": { zone: string; revision: string };
-  "/api/session/reboot-plan": RebootPlan & { expected: RebootPlan };
 };
 type Endpoint = "/api/session" | "/api/session/proxy" | TaskEndpoint | keyof SystemSettings
   | "/api/session/webdav" | "/api/session/proxy/rules-sync" | "/api/session/hosts/sync"
   | "/api/session/doh" | "/api/session/doh/setup" | "/api/session/doh/test"
-  | "/api/session/reboot" | "/api/session/power-history"
+  | "/api/session/reboot" | "/api/session/tasks/reboot" | "/api/session/power-history"
   | `/api/session/device-hostname?mac=${string}` | `/api/session/device-ip?mac=${string}`
   | "/api/session/devices" | "/api/session/device-rates" | "/api/session/device-alias" | "/api/session/device-forget"
   | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup" | "/api/session/traffic-archive"
@@ -97,13 +95,13 @@ const trafficMismatch = "nlbwmon 实际使用的统计周期或存储目录与�
 const errors: Record<Action, Partial<Record<number, string>>> = {
   tasks: {
     0: "定时任务响应异常, 请重新加载",
-    400: "任务参数无效, 请核对脚本和运行计划",
+    400: "任务参数无效, 请核对任务内容和运行计划",
     404: "任务或运行记录已删除",
-    409: "任务配置有冲突, 请核对脚本和 cron 中的卡皮巴拉任务",
+    409: "任务配置有冲突, 请核对任务文件和 cron 中的卡皮巴拉任务",
     412: "任务或系统时区已变化, 请核对后重新确认",
     413: "脚本或运行计划过大",
     423: "任务或系统正在忙, 请稍后重试",
-    424: "缺少运行组件, 请检查脚本解释器和 OpenWrt 的 cron 服务",
+    424: "缺少运行组件, 请检查 cron 服务和任务所需的 ubus 或脚本解释器",
     500: "配置恢复失败, 请到设置页核对系统恢复进度",
     503: "定时任务暂时不可用, 请稍后重试",
   },
@@ -174,15 +172,10 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     423: "OpenWrt 有待应用的系统配置, 请处理后重试",
     503: "设备名保存失败, 请稍后重试",
   },
-  reboot: {
-    400: "重启计划无效",
-    409: "重启计划有冲突, 请检查 /etc/crontabs/root 中的卡皮巴拉任务",
-    424: "重启计划缺少系统组件, 请检查 cron 服务及 BusyBox crond, ucode, logger, date 和 reboot 命令",
-    500: "重启计划回滚失败, 请核对 /etc/crontabs/root 和 cron 服务状态",
-    502: "重启计划响应格式异常, 请重新加载",
-    503: "OpenWrt 重启计划操作失败, 请稍后重试",
-  },
   rebootNow: {
+    409: "重启任务配置有冲突, 请核对任务和 cron 配置",
+    412: "重启任务已变更, 请核对最新任务后重新确认",
+    424: "缺少 ubus, 请核对 OpenWrt 系统组件",
     423: "系统忙, 请稍后重试.",
     429: "已收到重启请求, 请稍后查看路由器状态",
     503: "重启请求失败, 请稍后重试",
@@ -386,7 +379,7 @@ export async function request(
   });
 }
 
-// 时区和重启计划保存时可能需要重载 cron, 为服务重载和结果核对预留时间.
+// 时区保存时可能需要重载 cron, 为服务重载和结果核对预留时间.
 export function saveSystemSetting<K extends keyof SystemSettings>(path: K, body: SystemSettings[K]) {
   const timeout = path === "/api/session/hostname" || path === "/api/session/hosts" ? 35_000 : 60_000;
   return request(path, "PUT", body, AbortSignal.timeout(timeout));

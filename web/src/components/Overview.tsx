@@ -9,7 +9,6 @@ import { useLogs } from "../logs/useLogs";
 import { SystemPage } from "../system/SystemPage";
 import { SettingsPage } from "../settings/SettingsPage";
 import { RebootNow } from "../reboot/RebootNow";
-import { RebootPage } from "../reboot/RebootPage";
 import { SpeedPage } from "../speed/SpeedPage";
 import { StatusActions } from "../status/StatusActions";
 import { StatusPage } from "../status/StatusPage";
@@ -45,7 +44,7 @@ export default function Overview({ session, onChange }: Props) {
           {navigation.page === "devices" && <DeviceActions list={devices} />}
           {navigation.page === "logs" && <LogActions logs={logs} />}
           {navigation.page === "tasks" && <div ref={setTaskActions} />}
-          {navigation.page === "reboot-plan" && <RebootNow onChange={onChange} />}
+          {navigation.page === "system" && <RebootNow onChange={onChange} />}
         </PageHeader>
         <div className="page-width page-content">
           {status.error && <p role="alert" className="page-error">{status.error}</p>}
@@ -68,7 +67,6 @@ export default function Overview({ session, onChange }: Props) {
             <SystemPage session={session} onRename={status.rename} onChange={onChange} />
           )}
           {navigation.page === "settings" && <SettingsPage runtimeUser={session.runtimeUser} onChange={onChange} />}
-          {navigation.page === "reboot-plan" && <RebootPage onChange={onChange} />}
           {navigation.page === "hosts" && (
             <div className="flex flex-col gap-4">
               <Suspense fallback={<Spinner className="mx-auto my-10" />}>

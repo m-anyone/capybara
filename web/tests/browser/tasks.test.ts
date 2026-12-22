@@ -75,6 +75,7 @@ for (const width of [320, 1280]) {
   test(`${width}px 脚本编辑, 预览, 保存, 手动执行及删除`, async t => {
     const { page, button, state } = await open(t, width);
     await button("新建任务").click();
+    await page.getByRole("menuitem", { name: "自定义脚本", exact: true }).click();
     await page.getByLabel("任务名称", { exact: true }).fill("路由器检查");
     const area = page.getByLabel("脚本内容");
     await area.fill("echo '<b>hello</b>'\n");

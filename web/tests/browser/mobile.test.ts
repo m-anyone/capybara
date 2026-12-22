@@ -312,6 +312,93 @@ test("设备重置确认过期时刷新统计, 重新打开后才允许再次重
   assert.deepEqual(writes, ["a".repeat(32), "b".repeat(32)]);
 });
 
+test("旧重启计划入口转到定时任务, 返回系统页可单独确认立即重启", async t => {
+  const page = await phone(t, 1280, 800);
+  await button(page, "系统").click();
+  const reboot = page.locator(".page-header").getByRole("button", { name: "立即重启" });
+  await reboot.waitFor();
+  await page.evaluate(() => { location.hash = "reboot-plan"; });
+  await page.waitForURL("**/#tasks");
+  await button(page, "新建任务").waitFor();
+  assert.equal(await button(page, "定时任务").getAttribute("aria-current"), "page");
+  assert.equal(await button(page, "重启计划").count(), 0);
+  assert.equal(await reboot.count(), 0);
+  await page.goBack();
+  await page.waitForURL("**/#system");
+  const requests: string[] = [];
+  await page.route("**/api/session/reboot", route => {
+    requests.push(route.request().method());
+    return route.fulfill({ status: 423 });
+  });
+  await reboot.click();
+  await page.getByRole("dialog").getByText("取消", { exact: true }).click();
+  assert.deepEqual(requests, []);
+  await reboot.click();
+  await button(page, "确认重启").click();
+  await page.getByText(/系统忙/).waitFor();
+  assert.deepEqual(requests, ["POST"]);
+
+  // 首次从旧书签打开时同样替换地址.
+  await page.goto("http://capybara.test/?bookmark#reboot-plan");
+  await page.waitForURL("**/?bookmark#tasks");
+  await page.getByRole("heading", { name: "定时任务", level: 1 }).waitFor();
+});
+
+test("按需打开开关机记录, 加载失败可重试, 当前时长跟随路由器时钟", async t => {
+  const page = await phone(t, 320, 568);
+  await page.clock.install();
+  const history = [
+    { started: "2026-12-20T08:10:11+08:00", stopped: null, current: true },
+    ...Array.from({ length: 9 }, (_, i) => ({
+      started: `2026-12-${19 - i}T08:10:11+08:00`, stopped: `2026-12-${19 - i}T09:10:11+08:00`, current: false,
+    })),
+  ];
+  let reads = 0;
+  await page.route("**/api/session/power-history", route => ++reads === 1
+    ? route.fulfill({ status: 503 }) : route.fulfill({ json: { history } }));
+  await navigate(page, "系统");
+  const row = page.locator(".system-row").filter({ hasText: "路由器时间" });
+  await row.getByText(/09:10:/).waitFor();
+  await page.clock.fastForward(60_000);
+  await row.getByText(/09:11:/).waitFor();
+  assert.equal(reads, 0);
+  const open = row.getByRole("button", { name: "开关机记录" });
+  await open.tap();
+  const dialog = page.getByRole("dialog", { name: "开关机记录" });
+  await dialog.getByRole("button", { name: "重新加载" }).tap();
+  await dialog.getByText(/^01:01:/).waitFor();
+  await page.clock.fastForward(60_000);
+  await dialog.getByText(/^01:02:/).waitFor();
+  assert.equal(await dialog.locator("tbody tr").count(), 10);
+  for (const [width, height] of [[320, 568], [740, 320], [1280, 800]]) {
+    await page.setViewportSize({ width, height });
+    await dialog.locator("tbody tr").last().scrollIntoViewIfNeeded();
+    assert.ok(await dialog.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      const close = el.querySelector("button[aria-label='关闭']")!.getBoundingClientRect();
+      const last = el.querySelector("tbody tr:last-child")!.getBoundingClientRect();
+      return close.top >= box.top && last.bottom <= box.bottom + 1 && [el, ...el.querySelectorAll(".modal__body,tr")]
+        .every(part => part.scrollWidth <= part.clientWidth + 1);
+    }), `${width}px 开关机记录布局溢出`);
+  }
+  await button(page, "关闭").tap();
+  await dialog.waitFor({ state: "hidden" });
+  await open.tap();
+  await dialog.getByText("本次开机").waitFor();
+  assert.equal(reads, 3);
+});
+
+test("时区加载失败后仍可打开开关机记录", async t => {
+  const page = await phone(t, 320, 568);
+  await page.route("**/api/session/timezone", route => route.fulfill({ status: 503 }));
+  await navigate(page, "系统");
+  await page.getByText(/时区加载失败/).waitFor();
+  await button(page, "开关机记录").tap();
+  const dialog = page.getByRole("dialog", { name: "开关机记录" });
+  await dialog.getByText("本次开机").waitFor();
+  assert.equal(await dialog.locator('td[data-label="运行时长"]').textContent(), "-");
+});
+
 test("时区保存待确认或已回滚时保留所选时区, 手动重试成功后显示最新设置", async t => {
   const page = await phone(t, 390, 844);
   await navigate(page, "系统");
@@ -423,7 +510,7 @@ const pages = {
   "状态": ".network",
   "设备管理": ".device-summary",
   "WiFi": ".wifi-network",
-  "重启计划": ".power-start",
+  "定时任务": ".task-page .card",
   "DNS": ".host-actions",
   "测速": ".speed-metrics",
   "日志": ".log-row",

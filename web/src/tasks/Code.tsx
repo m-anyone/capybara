@@ -2,14 +2,14 @@ import hljs from "highlight.js/lib/core";
 import bash from "highlight.js/lib/languages/bash";
 import python from "highlight.js/lib/languages/python";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Definition } from "../api/tasks";
+import type { Interpreter } from "../api/tasks";
 
 hljs.registerLanguage("bash", bash);
 hljs.registerLanguage("python", python);
 
 interface Props {
   code: string;
-  interpreter: Definition["interpreter"];
+  interpreter: Interpreter;
   change: (code: string) => void;
 }
 

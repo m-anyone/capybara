@@ -1,4 +1,4 @@
-import { Button, Card, Spinner } from "@heroui/react";
+import { Button, Card, Chip, Dropdown, Spinner } from "@heroui/react";
 import { createPortal } from "react-dom";
 import { Icon } from "../components/Icon";
 import { ServiceSetupButton } from "../components/ServiceSetup";
@@ -19,7 +19,7 @@ export default function TasksPage({ actions, onChange }: Props) {
   const id = draft?.base?.id ?? "";
   const sequence = snapshot?.tasks.filter(t => !id || id === t.id)
     .map(t => [t.id, t.last?.id, t.last?.status, t.next[0]].join()).join() ?? "";
-  const active = snapshot?.tasks.find(t => t.plans.some(p => p.enabled));
+  const active = snapshot?.tasks.find(t => !t.missingAction && t.plans.some(p => p.enabled));
   const stopped = snapshot?.cronIssue === "stopped";
   return (
     <div className="task-page">
@@ -35,7 +35,20 @@ export default function TasksPage({ actions, onChange }: Props) {
           {actions && createPortal(draft ? (
             <Button variant="secondary" isDisabled={busy} onPress={leave}><Icon name="back" />任务列表</Button>
           ) : (
-            <Button isDisabled={busy} onPress={() => show(edit(snapshot.timezone))}><Icon name="plus" />新建任务</Button>
+            <Dropdown>
+              <Button isDisabled={busy}><Icon name="plus" />新建任务</Button>
+              <Dropdown.Popover placement="bottom end" className="min-w-52">
+                <Dropdown.Menu aria-label="选择任务类型">
+                  <Dropdown.Item id="reboot" textValue="重启路由器" onAction={() => show(edit(snapshot.timezone, "reboot"))}>
+                    <Icon name="power" />重启路由器
+                    <Chip size="sm" variant="secondary" className="ml-auto" aria-hidden="true">预设</Chip>
+                  </Dropdown.Item>
+                  <Dropdown.Item id="script" textValue="自定义脚本" onAction={() => show(edit(snapshot.timezone))}>
+                    <Icon name="terminal" />自定义脚本
+                  </Dropdown.Item>
+                </Dropdown.Menu>
+              </Dropdown.Popover>
+            </Dropdown>
           ), actions)}
           {active && snapshot.cronIssue && (
             <Card className="task-row">
@@ -46,11 +59,11 @@ export default function TasksPage({ actions, onChange }: Props) {
             </Card>
           )}
           {draft ? (
-            <Editor draft={draft} snapshot={snapshot} busy={busy} change={change} cancel={leave}
+            <Editor draft={draft} snapshot={snapshot} busy={busy} change={change} cancel={leave} refresh={refresh}
               run={task => ask({ action: "run", task })} save={() => ask({ action: "save", task: definition(draft) })}
               onChange={onChange} />
           ) : (
-            <TaskList snapshot={snapshot} busy={busy} edit={detail} run={task => detail(task, true)}
+            <TaskList snapshot={snapshot} busy={busy} onChange={onChange} refresh={refresh} edit={detail} run={task => detail(task, true)}
               remove={task => ask({ action: "delete", task })} />
           )}
           {(!draft || id) && <History key={id} id={id} sequence={sequence} timezone={snapshot.timezone} onChange={onChange} />}

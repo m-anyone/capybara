@@ -23,8 +23,16 @@
 .task-params .select__trigger { justify-content: space-between; }
 .task-plans { container-type: inline-size; }
 .task-rule, .task-preview { @apply grid gap-2 border-t border-separator pt-3; }
-.task-rule .weekdays { margin: 0; gap: 4px; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.task-rule .toggle-button { min-width: 0; }
+.task-rule .weekdays { display: grid; gap: 4px; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.task-rule .toggle-button {
+  --toggle-button-bg-selected: var(--accent);
+  --toggle-button-bg-selected-hover: var(--accent-hover);
+  --toggle-button-bg-selected-pressed: var(--accent-hover);
+  --toggle-button-fg-selected: var(--accent-foreground);
+  min-width: 0;
+  width: 100%;
+  padding-inline: 0;
+}
 .task-times { @apply grid grid-cols-3 gap-2; }
 .task-times time { @apply flex flex-col rounded-xl bg-background p-2 text-center text-xs text-muted; }
 .task-times strong { @apply text-lg font-semibold text-accent; }

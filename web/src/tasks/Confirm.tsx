@@ -1,10 +1,9 @@
 import { Button, Modal, Spinner } from "@heroui/react";
-import { interpreters, type Summary, type Task } from "../api/tasks";
-import type { definition } from "./draft";
+import { interpreters, type ScriptTask, type Summary, type TaskUpdate } from "../api/tasks";
 import { describe } from "./plans";
 
-export type Command = { action: "save"; task: ReturnType<typeof definition> }
-  | { action: "run"; task: Task }
+export type Command = { action: "save"; task: TaskUpdate }
+  | { action: "run"; task: ScriptTask }
   | { action: "delete" | "repair"; task: Summary }
   | { action: "discard" };
 
@@ -31,11 +30,13 @@ export function Confirm({ command, busy, close, submit }: Props) {
           <Modal.Body className="flex flex-col gap-3 wrap-anywhere">
             {command.action === "discard" && <p>返回任务列表将丢弃当前草稿.</p>}
             {command.action === "repair" && <p>启动 cron 并设置开机自启, 路由器上已启用的所有计划将恢复执行.</p>}
-            {command.action === "delete" && <p>确认删除任务 "{command.task.name}" 及其脚本, 运行计划和全部历史记录?</p>}
+            {command.action === "delete" && <p>确认删除任务 "{command.task.name}" 及其{!command.task.action && "脚本, "}运行计划和全部历史记录?</p>}
             {(command.action === "save" || command.action === "run") && (
               <>
                 <p className="font-medium">{command.task.name}</p>
-                <p className="text-sm text-muted">{interpreters[command.task.interpreter]} · 超时 {command.task.timeout} 分钟</p>
+                <p className="text-sm text-muted">
+                  {command.task.action ? "预设 · 重启路由器" : interpreters[command.task.interpreter] + " · 超时 " + command.task.timeout + " 分钟"}
+                </p>
                 {command.action === "save" ? (
                   <>
                     {plans.length ? (
@@ -46,8 +47,14 @@ export function Confirm({ command, busy, close, submit }: Props) {
                     ) : <p>保存后仅手动运行.</p>}
                   </>
                 ) : <p>确认立即执行一次已保存的脚本?</p>}
-                <pre className="task-review">{command.task.code}</pre>
-                <p className="text-sm text-danger">脚本以 root 身份运行, 拥有路由器的完整系统权限.</p>
+                {command.task.action ? (
+                  <p className="break-keep text-sm text-danger">重启期间网络会短暂中断. 系统忙时跳过本次重启.</p>
+                ) : (
+                  <>
+                    <pre className="task-review">{command.task.code}</pre>
+                    <p className="text-sm text-danger">脚本以 root 身份运行, 拥有路由器的完整系统权限.</p>
+                  </>
+                )}
               </>
             )}
           </Modal.Body>

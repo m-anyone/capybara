@@ -1,12 +1,57 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { loadTasks, taskRequest, type Plan, type Snapshot } from "../src/api/tasks.ts";
-import { changed, definition, edit, problem } from "../src/tasks/draft.ts";
+import { loadTasks, taskRequest, type Plan, type Snapshot, type Task } from "../src/api/tasks.ts";
+import { changed, definition, edit, problem, sameDefinition } from "../src/tasks/draft.ts";
 import { decode, describe, encode, newRule, ruleProblem, toggle } from "../src/tasks/plans.ts";
 
 const snapshot: Snapshot = {
   time: 1797918000, timezone: "Asia/Shanghai", interpreters: ["sh"], tasks: [],
 };
+
+const reboot: Task = {
+  id: "a".repeat(32), revision: "b".repeat(64), action: "reboot", name: "周日重启", timezone: snapshot.timezone,
+  plans: [{ kind: "week", cron: "30 4 * * 0", enabled: true }], last: null, next: [],
+};
+
+test("重启预设只提交内置动作和运行计划, 缺少 ubus 时可以保存停用的计划", () => {
+  const fresh = edit(snapshot.timezone, "reboot");
+  const router = { ...snapshot, interpreters: [] };
+  assert.equal(problem(fresh.fields, router), "");
+  assert.deepEqual(definition(fresh), {
+    id: "", revision: "", timezone: snapshot.timezone, action: "reboot", name: "重启路由器",
+    plans: [{ kind: "daily", cron: "0 4 * * *", enabled: false }],
+  });
+  const draft = edit(snapshot.timezone, reboot);
+  assert.equal(changed(draft), false);
+  assert.match(problem({ ...draft.fields, name: " " }, router, reboot), /名称/);
+  const missing = { ...reboot, missingAction: true };
+  assert.match(problem(draft.fields, router, missing), /ubus/);
+  const fields = { ...draft.fields, plans: draft.fields.plans.map(rule => ({ ...rule, enabled: false })) };
+  assert.equal(problem(fields, router, missing), "");
+  assert.equal(changed({ ...draft, fields }), true);
+  assert.equal(sameDefinition(reboot, definition(draft)), true);
+  const paused = definition({ ...draft, fields });
+  assert.equal(sameDefinition(reboot, paused), false);
+  assert.deepEqual(paused, {
+    id: reboot.id, revision: reboot.revision, timezone: snapshot.timezone, name: reboot.name, action: "reboot",
+    plans: [{ kind: "week", cron: "30 4 * * 0", enabled: false }],
+  });
+});
+
+test("任务列表和详情校验重启动作, 拒绝未知动作和混入脚本的预设", async t => {
+  const signal = new AbortController().signal;
+  const task = { ...reboot, missingAction: true };
+  let response: unknown = task;
+  t.mock.method(globalThis, "fetch", async (url: string) =>
+    Response.json(url.endsWith("/detail") ? response : { ...snapshot, tasks: [response] }));
+  assert.deepEqual((await loadTasks(signal))?.tasks, [task]);
+  assert.deepEqual(await taskRequest("detail", { id: task.id }), task);
+  for (const bad of [{ action: "unknown" }, { code: "echo test" }, { timeout: 1 }, { interpreter: "sh" }, { missingAction: 1 }]) {
+    response = { ...reboot, ...bad };
+    await assert.rejects(loadTasks(signal), /响应异常/);
+    await assert.rejects(taskRequest("detail", { id: task.id }), /响应异常/);
+  }
+});
 
 test("各类定时计划可以往返转换, 一周从周一开始, 周日对应 0", () => {
   const examples: [Plan["kind"], string, string][] = [

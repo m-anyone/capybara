@@ -25,7 +25,7 @@ export function PlanEditor({ rules, patch, snapshot, preview }: Props) {
       {!rules.length && (
         <div className="task-empty">
           <strong className="font-medium text-foreground">仅手动运行</strong>
-          <p>保存任务后, 点击"立即运行"执行脚本.</p>
+          <p>添加计划后, 路由器将按设定的时间运行任务.</p>
         </div>
       )}
       {rules.map((rule, i) => (

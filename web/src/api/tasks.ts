@@ -7,13 +7,11 @@ export const statuses = {
 };
 
 export type Plan = { kind: keyof typeof frequencies; enabled: boolean; cron: string };
-export type Definition = {
-  name: string;
-  code: string;
-  interpreter: keyof typeof interpreters;
-  timeout: number;
-  plans: Plan[];
-};
+export type Interpreter = keyof typeof interpreters;
+type Script = { action?: never; interpreter: Interpreter; timeout: number };
+type Preset = { action: "reboot" };
+type Schedule = { name: string; plans: Plan[] };
+export type Definition = Schedule & (Preset | (Script & { code: string }));
 
 export type Run = {
   id: number;
@@ -27,19 +25,22 @@ export type Run = {
 };
 
 export type Target = { id: string; revision: string };
-export type Summary = Omit<Definition, "code"> & Target & { next: number[]; last: Run | null };
-export type Task = Summary & { code: string; timezone: string };
+export type TaskUpdate = Target & Definition & { timezone: string };
+type State = Target & { next: number[]; last: Run | null; missingAction?: boolean };
+export type Summary = State & Schedule & (Script | Preset);
+export type Task = State & TaskUpdate;
+export type ScriptTask = Extract<Task, { code: string }>;
 export type Snapshot = {
   time: number;
   timezone: string;
-  interpreters: Definition["interpreter"][];
+  interpreters: Interpreter[];
   cronIssue?: "missing" | "stopped";
   tasks: Summary[];
 };
 export type Preview = Pick<Snapshot, "time" | "timezone"> & { next: number[] };
 type Requests = {
   detail: { id: string };
-  save: Target & Definition & { timezone: string };
+  save: TaskUpdate;
   delete: Target;
   run: Target;
   repair: Target;
@@ -83,8 +84,11 @@ function validNext(next: number[]) {
 
 function validSummary(task: Summary) {
   return /^[0-9a-f]{32}$/.test(task?.id) && /^[0-9a-f]{64}$/.test(task.revision)
-    && text(task.name) && Object.hasOwn(interpreters, task.interpreter)
-    && Number.isInteger(task.timeout) && validNext(task.next) && (!task.last || validRun(task.last))
+    && text(task.name) && validNext(task.next) && (!task.last || validRun(task.last))
+    && (task.action === "reboot"
+      ? !("code" in task || "interpreter" in task || "timeout" in task)
+        && (task.missingAction === undefined || typeof task.missingAction === "boolean")
+      : task.action === undefined && Object.hasOwn(interpreters, task.interpreter) && Number.isInteger(task.timeout))
     && Array.isArray(task.plans) && task.plans.every(p => Object.hasOwn(frequencies, p?.kind) && typeof p.enabled === "boolean" && text(p.cron));
 }
 
@@ -101,7 +105,7 @@ export async function loadTasks(signal: AbortSignal) {
 }
 
 const valid: { [K in keyof Requests]: (data: Results[K]) => boolean } = {
-  detail: task => validSummary(task) && typeof task.code === "string" && text(task.timezone),
+  detail: task => validSummary(task) && (task.action === "reboot" || typeof task.code === "string") && text(task.timezone),
   save: data => text(data?.id),
   run: validRun,
   repair: result => result === true,

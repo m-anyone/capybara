@@ -103,7 +103,7 @@ for (const width of [320, 1280]) {
     assert.ok(box && box.height >= 32 && box.x >= 0 && box.x + box.width <= width);
     await retry.tap();
     await panel.getByText(/恢复状态已变化/).waitFor();
-    await panel.getByText(/重启计划的保护措施/).waitFor();
+    await panel.getByText(/旧重启计划仍待迁移/).waitFor();
     await panel.getByText("安装目录迁移", { exact: true }).waitFor();
     await panel.getByText(/已暂停迁移.*\/opt\/capybara/).waitFor();
     assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));

@@ -1,6 +1,7 @@
 import { Button, Card, Tooltip } from "@heroui/react";
 import { interpreters, type Snapshot, type Summary } from "../api/tasks";
 import { Icon } from "../components/Icon";
+import { RebootNow } from "../reboot/RebootNow";
 import { describe } from "./plans";
 import { RunStatus } from "./RunStatus";
 import { localTime, RouterTime } from "./Time";
@@ -8,23 +9,25 @@ import { localTime, RouterTime } from "./Time";
 interface Props {
   snapshot: Snapshot;
   busy: boolean;
+  onChange: (session: null) => void;
+  refresh: () => void;
   edit: (task: Summary) => void;
   run: (task: Summary) => void;
   remove: (task: Summary) => void;
 }
 
-export function TaskList({ snapshot, busy, edit, run, remove }: Props) {
+export function TaskList({ snapshot, busy, onChange, refresh, edit, run, remove }: Props) {
   const { tasks, timezone, time } = snapshot;
   return (
     <Card>
       <Card.Header className="task-row">
-        <Card.Title><Icon name="terminal" />任务列表</Card.Title>
+        <Card.Title><Icon name="calendar" />任务列表</Card.Title>
         <RouterTime time={time} timezone={timezone} />
       </Card.Header>
       {!tasks.length ? (
         <div className="task-empty">
           <p className="font-medium text-foreground">暂无定时任务</p>
-          <p>新建任务后可手动运行脚本, 再添加运行计划.</p>
+          <p>点击"新建任务", 选择预设任务或自定义脚本.</p>
         </div>
       ) : (
         <table className="task-table" aria-label="任务列表">
@@ -32,7 +35,7 @@ export function TaskList({ snapshot, busy, edit, run, remove }: Props) {
           <tbody>{tasks.map(task => {
             const active = task.plans.filter(p => p.enabled);
             const running = task.last?.status === "running";
-            const missing = !snapshot.interpreters.includes(task.interpreter);
+            const missing = task.action ? task.missingAction : !snapshot.interpreters.includes(task.interpreter);
             const label = running ? "运行中" : "立即运行";
             return (
               <tr key={task.id}>
@@ -40,7 +43,8 @@ export function TaskList({ snapshot, busy, edit, run, remove }: Props) {
                   <div>
                     <button className="task-name" disabled={busy} onClick={() => edit(task)}>{task.name}</button>
                     <p className={missing ? "text-xs text-danger" : "text-xs text-muted"}>
-                      {missing && "缺少 "}{interpreters[task.interpreter]}
+                      {task.action ? "预设 · 重启路由器" + (missing ? " · 缺少 ubus" : "")
+                        : (missing ? "缺少 " : "") + interpreters[task.interpreter]}
                     </p>
                   </div>
                 </td>
@@ -50,14 +54,18 @@ export function TaskList({ snapshot, busy, edit, run, remove }: Props) {
                   )) : "仅手动"}</div>
                 </td>
                 <td data-label="下次运行">
-                  {active.length && snapshot.cronIssue ? "待恢复" : task.next.length
+                  {active.length && (snapshot.cronIssue || missing) ? "待恢复" : task.next.length
                     ? localTime(task.next[0], timezone).replace(/:(\d\d)( UTC)?$/, "$2") : "-"}
                 </td>
                 <td data-label="最近结果"><RunStatus run={task.last} /></td>
                 <td data-label="操作">
                   <div className="task-actions">
-                    <Button size="sm" variant="secondary" aria-label={label + " " + task.name}
-                      isDisabled={busy || running || missing} onPress={() => run(task)}><Icon name="play" />{label}</Button>
+                    {task.action ? (
+                      <RebootNow task={task} size="sm" isDisabled={busy || running || missing} onChange={onChange} onStale={refresh} />
+                    ) : (
+                      <Button size="sm" variant="secondary" aria-label={label + " " + task.name}
+                        isDisabled={busy || running || missing} onPress={() => run(task)}><Icon name="play" />{label}</Button>
+                    )}
                     <Tooltip delay={400}>
                       <Button size="sm" isIconOnly variant="ghost" aria-label={"编辑 " + task.name}
                         isDisabled={busy} onPress={() => edit(task)}><Icon name="edit" /></Button>

@@ -19,9 +19,9 @@ export function Conflict({ draft, latest, timezone, change, onChange }: Conflict
     ? taskRequest("detail", { id }, signal) : Promise.resolve(undefined), [id]);
   const { saved, error, retry } = useSetting(read, onChange);
   const removed = draft.base && !latest;
-  // 重载脚本后才允许保留草稿并重新确认, 新的保存请求携带本次核对的版本.
-  const ready = !latest || (saved && saved.revision === latest.revision && saved.timezone === timezone);
-  const refreshed = edit(timezone, saved);
+  // 重载详情后才允许保留草稿并重新确认, 新的保存请求携带本次核对的版本.
+  const ready = !latest || (saved && saved.id === latest.id && saved.revision === latest.revision && saved.timezone === timezone);
+  const refreshed = edit(timezone, saved ?? draft.fields.action);
   return (
     <Alert status="warning" className="task-conflict">
       <Alert.Indicator />
@@ -30,9 +30,11 @@ export function Conflict({ draft, latest, timezone, change, onChange }: Conflict
         <Alert.Description>当前时区 {timezone}. {removed ? "可将草稿另存为新任务." : "请核对最新设置, 再确认保存草稿."}</Alert.Description>
         {latest && (
           <details>
-            <summary className="cursor-pointer">当前任务 {latest.name} · {latest.timeout} 分钟</summary>
+            <summary className="cursor-pointer">
+              当前任务 {latest.name} · {latest.action ? "重启路由器" : latest.timeout + " 分钟"}
+            </summary>
             {latest.plans.map((p, i) => <p key={i}>{p.enabled ? "已启用" : "已停用"} · {describe(p)}</p>)}
-            {saved && <pre>{saved.code}</pre>}
+            {saved && !saved.action && <pre>{saved.code}</pre>}
           </details>
         )}
         {error && <p role="alert" className="text-danger">{error}</p>}
