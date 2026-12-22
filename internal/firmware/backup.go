@@ -46,7 +46,7 @@ func buildBackup(ctx context.Context, root, dir, native string, snapshot func(co
 	// 路由器依次解包. 在体积较大的程序之前还原网络和登录配置.
 	err = copyNative(ctx, tw, root, native, history)
 	if err == nil {
-		err = addInstallation(tw, root, db)
+		err = addInstallation(ctx, tw, root, db)
 	}
 	if err == nil {
 		err = history.write(ctx, tw, root)
@@ -65,12 +65,17 @@ func replacedBySnapshot(name string) bool {
 		return true
 	}
 	for _, dir := range []string{layout.Data, layout.DataLink} {
-		switch strings.TrimPrefix(name, dir+"/") {
+		base, ok := strings.CutPrefix(name, dir+"/")
+		if !ok {
+			continue
+		}
+		switch base {
 		case "capybara.db", "capybara.db-journal", "capybara.db-shm", "capybara.db-wal":
 			return true
 		}
+		return taskData.MatchString(base)
 	}
-	return false
+	return cronTemp.MatchString(name)
 }
 
 func copyNative(ctx context.Context, dst *tar.Writer, root, native string, history historyFiles) error {
