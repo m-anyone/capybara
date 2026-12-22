@@ -43,7 +43,7 @@ const responses = {
   "device-blocks": { devices: [] },
   "device-limits": { limits: [{ mac, download: 102400, upload: 20480 }], offloading: false, active: true },
   "traffic-reset": { revision: "b".repeat(32) },
-  "device-traffic": { mac, start: routerTime, totals: Array(5).fill({ download: 8765432109, upload: 123456789 }) },
+  "device-traffic": { mac, start: routerTime, daily: [], totals: Array(5).fill({ download: 8765432109, upload: 123456789 }) },
   logs: { serverTime: routerTime, debugUntil: null, entries: [{
     time: routerTime, level: "INFO", module: "devices", action: "devices.list", message: "已加载连接设备",
     result: "ok", requestId: "0123456789abcdef", status: 200,
