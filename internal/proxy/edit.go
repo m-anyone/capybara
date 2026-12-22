@@ -24,19 +24,21 @@ var (
 
 // Command 中的 ID 指向稳定资源, 名称仅用于展示. 新建使用空 ID 和空版本.
 type Command struct {
-	Action     string   `json:"action"`
-	Revision   string   `json:"revision"`
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	URL        string   `json:"url"`
-	AutoUpdate *bool    `json:"autoUpdate"`
-	Strategy   string   `json:"strategy"`
-	Members    []Member `json:"members"`
-	MAC        string   `json:"mac"`
-	Mode       string   `json:"mode"`
-	Target     string   `json:"target"`
-	Direct     []string `json:"direct"`
-	Proxy      []string `json:"proxy"`
+	Action      string   `json:"action"`
+	Revision    string   `json:"revision"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	URL         string   `json:"url"`
+	AutoUpdate  *bool    `json:"autoUpdate"`
+	Strategy    string   `json:"strategy"`
+	Members     []Member `json:"members"`
+	MAC         string   `json:"mac"`
+	Mode        string   `json:"mode"`
+	Target      string   `json:"target"`
+	Direct      []string `json:"direct"`
+	Proxy       []string `json:"proxy"`
+	syncIDs     map[string]string
+	syncRemarks map[string]string
 }
 
 func randomHex(n int) string {
@@ -79,6 +81,9 @@ func (c Config) check(q Command) error {
 		}
 	case "rules", "refresh-rules":
 		expected = openwrt.Revision(c.Rules)
+		if q.syncIDs != nil {
+			expected = openwrt.Revision(c.syncRules())
+		}
 	case "install", "check-update", "start", "stop", "repair", "rollback", "uninstall":
 		expected = c.serviceRevision()
 	default:
@@ -210,7 +215,7 @@ func (c *Config) edit(q Command) error {
 			c.Devices = append(c.Devices, d)
 		}
 	case "rules":
-		if q.Direct == nil || q.Proxy == nil || len(q.Direct)+len(q.Proxy) > 512 {
+		if q.Direct == nil || q.Proxy == nil || len(q.Direct)+len(q.Proxy) > maxCustomRules {
 			return ErrInvalid
 		}
 		seen := map[string]bool{}
@@ -224,7 +229,20 @@ func (c *Config) edit(q Command) error {
 				list[i] = rule
 			}
 		}
-		c.Rules = Rules{Direct: q.Direct, Proxy: q.Proxy}
+		ids := q.syncIDs
+		if ids == nil {
+			ids = c.ruleIDs()
+		} else {
+			c.Rules.Remarks = q.syncRemarks
+		}
+		c.Rules.Direct, c.Rules.Proxy = q.Direct, q.Proxy
+		// 旧版批量保存按规范地址沿用备注, 同时清理已移除规则的备注.
+		for value := range c.Rules.Remarks {
+			if !seen[value] {
+				delete(c.Rules.Remarks, value)
+			}
+		}
+		c.assignIDs(ids)
 	default:
 		return ErrInvalid
 	}

@@ -138,10 +138,14 @@ func (m *Manager) Pending() bool {
 }
 
 func (m *Manager) Recover(ctx context.Context) error {
-	if !m.mu.TryLock() {
-		return ErrBusy
+	if _, err := os.Lstat(m.root); errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	defer m.mu.Unlock()
+	release, err := m.lock()
+	if err != nil {
+		return err
+	}
+	defer release()
 	if err := m.recoverLocked(ctx); err != nil {
 		return err
 	}
@@ -161,10 +165,11 @@ func (m *Manager) Check(q Command) error {
 }
 
 func (m *Manager) Execute(ctx context.Context, q Command, upload io.Reader, progress func(Progress)) error {
-	if !m.mu.TryLock() {
-		return ErrBusy
+	release, err := m.lock()
+	if err != nil {
+		return err
 	}
-	defer m.mu.Unlock()
+	defer release()
 	if err := m.recoverLocked(ctx); err != nil {
 		return err
 	}
@@ -186,6 +191,12 @@ func (m *Manager) Execute(ctx context.Context, q Command, upload io.Reader, prog
 	before, err := m.snapshot(c, data)
 	if err != nil {
 		return err
+	}
+	if q.syncIDs != nil && slices.Equal(q.Direct, c.Rules.Direct) && slices.Equal(q.Proxy, c.Rules.Proxy) && c.Secret != "" {
+		if err := c.edit(q); err != nil {
+			return err
+		}
+		return m.saveRuleRemark(before, c)
 	}
 	if c.Secret == "" {
 		c.Secret = randomHex(32)

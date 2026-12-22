@@ -9,18 +9,19 @@ const (
 
 // Config 只在路由器本地持久化. 订阅 URL 可能包含凭证, 对外仅返回脱敏后的 State.
 type Config struct {
-	Relay          string         `json:"relay,omitempty"`
-	Template       string         `json:"template,omitempty"`
-	Secret         string         `json:"secret"`
-	Enabled        bool           `json:"enabled"`
-	Version        string         `json:"version"`
-	Previous       string         `json:"previous,omitempty"`
-	Kernel         *kernelPackage `json:"kernel,omitempty"`
-	PreviousKernel *kernelPackage `json:"previousKernel,omitempty"`
-	Subscriptions  []Subscription `json:"subscriptions"`
-	Groups         []Group        `json:"groups"`
-	Devices        []Device       `json:"devices"`
-	Rules          Rules          `json:"rules"`
+	Relay          string            `json:"relay,omitempty"`
+	Template       string            `json:"template,omitempty"`
+	Secret         string            `json:"secret"`
+	Enabled        bool              `json:"enabled"`
+	Version        string            `json:"version"`
+	Previous       string            `json:"previous,omitempty"`
+	Kernel         *kernelPackage    `json:"kernel,omitempty"`
+	PreviousKernel *kernelPackage    `json:"previousKernel,omitempty"`
+	Subscriptions  []Subscription    `json:"subscriptions"`
+	Groups         []Group           `json:"groups"`
+	Devices        []Device          `json:"devices"`
+	Rules          Rules             `json:"rules"`
+	RuleIDs        map[string]string `json:"ruleIds,omitempty"`
 }
 
 type State struct {
@@ -103,9 +104,10 @@ type Device struct {
 	Target   string `json:"target"`
 }
 type Rules struct {
-	Revision  string   `json:"revision,omitempty"`
-	Direct    []string `json:"direct"`
-	Proxy     []string `json:"proxy"`
-	UpdatedAt int64    `json:"updatedAt,omitempty"`
-	Error     string   `json:"error,omitempty"`
+	Revision  string            `json:"revision,omitempty"`
+	Direct    []string          `json:"direct"`
+	Proxy     []string          `json:"proxy"`
+	Remarks   map[string]string `json:"remarks,omitempty"`
+	UpdatedAt int64             `json:"updatedAt,omitempty"`
+	Error     string            `json:"error,omitempty"`
 }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 
 	"capybara/internal/atomicfile"
 )
@@ -152,6 +153,22 @@ func loadConfig(data []byte) (Config, error) {
 			return c, ErrConflict
 		}
 	}
+	if len(c.RuleIDs) > 0 {
+		if len(c.RuleIDs) != len(c.Rules.Direct)+len(c.Rules.Proxy) || ValidateSyncRules(c.syncRules()) != nil {
+			return c, ErrConflict
+		}
+		for _, row := range c.syncRules() {
+			if c.RuleIDs[row.Value] != row.ID {
+				return c, ErrConflict
+			}
+		}
+	}
+	for value, remark := range c.Rules.Remarks {
+		if remark == "" || !validRuleRemark(remark) || value == "" || normalizeRule(value) != value ||
+			!slices.Contains(c.Rules.Direct, value) && !slices.Contains(c.Rules.Proxy, value) {
+			return c, ErrConflict
+		}
+	}
 	for _, d := range c.Devices {
 		if !idPattern.MatchString(d.Target) {
 			return c, ErrConflict
@@ -167,4 +184,23 @@ func (m *Manager) load() (Config, []byte, error) {
 	}
 	c, err := loadConfig(data)
 	return c, data, err
+}
+
+// 仅修改备注时, 持锁核对现场并原子替换设置文件, 保持 Mihomo 配置和服务状态.
+func (m *Manager) saveRuleRemark(before image, c Config) error {
+	data, err := json.Marshal(c)
+	if err != nil || len(data) > maxConfig {
+		return ErrInvalid
+	}
+	if err := m.verifyFiles(before, before); err != nil {
+		return err
+	}
+	if bytes.Equal(data, before.Settings) {
+		return nil
+	}
+	if err := atomicWrite(m.path(configFile), data, false); err != nil {
+		return err
+	}
+	after := image{Settings: data, Template: before.Template}
+	return m.verifyFiles(after, after)
 }
