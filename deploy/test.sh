@@ -69,6 +69,7 @@ cat > "$HOME/stdin"
         result = subprocess.run(["make", "-s", f"SHELL={recorder}", "VITE_CAPYBARA_VERSION=1.2.3", *goals],
                                 cwd="..", env=env, capture_output=True, text=True, check=True)
         archive = "capybara-1.2.3-linux-arm64.tar.gz" if version else "capybara-linux-arm64.tar.gz"
+        assert ("--mode utm" in result.stdout) == ("deploy-dev" in goals)
         for command in ("npm --prefix web run build", "go build", f"build/{archive}"):
             assert any(line.startswith(f"<{version}> ") and command in line for line in result.stdout.splitlines())
 

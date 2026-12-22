@@ -3,6 +3,7 @@
 # 开发部署始终构建开发版, 包括带发布标签的提交和与 build 一起执行的情况.
 ifneq ($(filter deploy-dev,$(MAKECMDGOALS)),)
 override VITE_CAPYBARA_VERSION :=
+web_build_args := -- --mode utm
 else ifndef VITE_CAPYBARA_VERSION
 # 发布流程传入触发构建的标签. 本地构建选取当前提交上最高的 x.y.z 标签.
 VITE_CAPYBARA_VERSION := $(shell git tag --points-at HEAD --sort=-version:refname 2>/dev/null | grep -E '^[0-9]+[.][0-9]+[.][0-9]+$$' | head -n 1)
@@ -25,7 +26,7 @@ build: web
 	CAPYBARA_BUILD_DIR="$(CURDIR)/build" go test ./internal/update -run '^TestBuildPackage$$' -count=1
 
 web: web/node_modules/.package-lock.json
-	npm --prefix web run build
+	npm --prefix web run build $(web_build_args)
 
 web/node_modules/.package-lock.json: web/package-lock.json web/package.json
 	npm --prefix web ci
