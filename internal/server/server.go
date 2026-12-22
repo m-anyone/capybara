@@ -62,6 +62,7 @@ type api struct {
 	proxy        proxyManager
 	proxyTask    proxyTask
 	proxyBlocked atomic.Bool
+	tasksBlocked atomic.Bool
 	logs         *diagnostics.Service
 	readLogs     logReader
 	reading      chan struct{}
@@ -118,6 +119,9 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/logs", origin.Handler(a.setting(a.logsPage)))
 	mux.Handle(sessionPath+"/hostname", origin.Handler(a.setting(a.hostname)))
 	mux.Handle(sessionPath+"/reboot", origin.Handler(http.HandlerFunc(a.reboot)))
+	for _, suffix := range []string{"", "/save", "/delete", "/run", "/detail", "/history", "/output", "/repair", "/preview"} {
+		mux.Handle(tasksPath+suffix, origin.Handler(http.HandlerFunc(a.taskRequest)))
+	}
 	mux.Handle(sessionPath+"/reboot-plan", origin.Handler(a.setting(a.rebootPlan)))
 	mux.Handle(sessionPath+"/power-history", origin.Handler(http.HandlerFunc(a.powerHistory)))
 	mux.Handle(sessionPath+"/timezone", origin.Handler(a.setting(a.timezone)))

@@ -23,6 +23,7 @@ const (
 	recoverDeviceIP
 	recoverDeviceCleanup
 	recoverProxy
+	recoverTasks
 	recoveryCount
 )
 
@@ -34,6 +35,7 @@ var recoveryNames = [recoveryCount]string{
 	recoverDeviceIP:      "device-ip",
 	recoverDeviceCleanup: "device-cleanup",
 	recoverProxy:         "proxy",
+	recoverTasks:         "tasks",
 }
 
 func (id recoveryKind) mode() activityMode {
@@ -70,6 +72,8 @@ func (a *api) retryRecovery(ctx context.Context, id recoveryKind) bool {
 		return a.recoverDeviceIP(ctx)
 	case recoverDeviceCleanup:
 		return a.recoverDeviceCleanups(ctx)
+	case recoverTasks:
+		return a.recoverTasks(ctx)
 	case recoverProxy:
 		return a.recoverProxy(ctx)
 	case recoverReboot:
@@ -147,5 +151,15 @@ func (a *api) migrateInstallation(ctx context.Context, retry bool) bool {
 	case err == nil && retry:
 		diagnostics.Info(ctx, "service.migration", "recovered")
 	}
+	return err != nil && !blocked
+}
+
+func (a *api) recoverTasks(ctx context.Context) bool {
+	if a.runtime.Tasks == nil {
+		return false
+	}
+	err := a.runtime.Tasks.Recover(ctx)
+	blocked := errors.Is(err, openwrt.ErrCronConflict)
+	a.tasksBlocked.Store(blocked)
 	return err != nil && !blocked
 }

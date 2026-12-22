@@ -71,7 +71,7 @@ func (a *api) record(ctx context.Context, r *http.Request, event *auditResponse,
 	if ctx.Err() == context.Canceled && r.Method == http.MethodGet {
 		return
 	}
-	poll := r.Method == http.MethodGet || action == "speed.test"
+	poll := r.Method == http.MethodGet || action == "speed.test" || action == "tasks.history" || action == "tasks.read" || action == "tasks.preview"
 	attrs := []slog.Attr{slog.Int("status", status), diagnostics.Elapsed(start)}
 	if status >= 400 {
 		reason := failureReason(action, status)

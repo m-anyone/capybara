@@ -27,6 +27,9 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 		a.scheduleRecovery(recoverZone)
 	}
 	stopZone()
+	if a.recoverTasks(ctx) {
+		a.scheduleRecovery(recoverTasks)
+	}
 	if a.recoverDeviceName(ctx) {
 		a.scheduleRecovery(recoverDeviceName)
 	}

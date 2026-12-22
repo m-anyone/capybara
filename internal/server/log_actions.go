@@ -7,6 +7,9 @@ import (
 
 // 仅使用固定动作名. 请求路径、查询串、正文和 Cookie 都留在业务处理函数内.
 var operations = map[string]string{
+	"GET /tasks": "tasks.read", "POST /tasks/detail": "tasks.read", "POST /tasks/preview": "tasks.preview",
+	"POST /tasks/save": "tasks.save", "POST /tasks/delete": "tasks.delete", "POST /tasks/run": "tasks.run", "POST /tasks/repair": "tasks.repair",
+	"POST /tasks/history": "tasks.history", "POST /tasks/output": "tasks.history",
 	"GET /proxy": "proxy.read", "POST /proxy": "proxy.edit", "POST /proxy/upload": "proxy.upload",
 	"GET ": "system.status", "POST ": "auth.login", "DELETE ": "auth.logout",
 	"GET /hostname": "system.hostname_read", "PUT /hostname": "system.hostname",
