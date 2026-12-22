@@ -4,6 +4,8 @@
 
 [服务端路由](../internal/server/server.go)以 `/api/session` 为入口. POST 登录, GET 查询状态, DELETE 登出. 写请求需要 `X-Capybara-Request: 1`. Cookie 使用 HttpOnly 和 SameSite=Strict, 有效期与 SQLite 中的会话一致.
 
+状态中的 `system.wan.rate` 返回实时速率 (字节/秒), `system.wan.traffic` 返回当前 WAN 网络设备累计的 `download` 和 `upload` (字节). 接口断开或计数读取失败时省略对应字段. 计数归零时返回 0.
+
 `internal/openwrt` 先确认本机 root 已设置密码, 再由 `http://127.0.0.1:80/ubus` 上的 rpcd 校验. 登录时仅借助 rpcd 校验密码. 后续请求通过卡皮巴拉的持久会话校验后, 用本机 ucode 和 ubus 查询设备状态.
 
 SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/opt/capybara/data/capybara.db`. 数据目录 (0700) 和数据库 (0600) 由 root 持有.
@@ -73,6 +75,7 @@ HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423
 ## 设备管理
 
 - `GET /api/session/devices` 返回 `devices` 数组. 每台设备提供 `mac`, `online`, `blocked`, `hostname`, `connection`, `interface`, `ssid` 和当前地址 `addresses`. 已设置别名时另带 `alias`, 有固定 IPv4 时另带 `fixedIp`. 在线设备排在前面, 离线设备按 `lastSeen` (最后确认在线的 Unix 秒数) 从近到远排列.
+- 可选的顶层字段 `traffic3d` 按小写 MAC 返回近 3 个统计日的上传和下载合计字节数. 零值表示已确认无流量, 缺项表示该设备的统计暂不可用.
 - `PUT /api/session/device-alias` 提交 `mac`, 新别名 `alias` 和列表原值 `expectedAlias` (未设置时传空字符串). 别名支持单行文本, 去除首尾空格后最多 64 个 Unicode 码点, 空字符串表示清除. HTTP 200 和 412 均返回 `mac` 与当前 `alias`, 412 需核对后重新确认. 404 表示首次设置时设备已移除, 424 表示该设备有待恢复的清理任务.
 - 离线时 `addresses` 为空数组, `signal` 和 `connectedSeconds` 为 null. 最近的连接方式, 接口, WiFi 和频段沿用原字段, 上次地址通过 `lastAddresses` 提供. 只有配置的设备可省略 `lastSeen`. 有离线历史时, 顶层 `routerTime` 提供路由器当前时间和偏移, `timeZone` 提供已配置的时区名称. 优先按时区名称换算历史时间, 其次使用当前偏移或浏览器时间.
 - 配置了[设备代理](#设备代理)时带有 `proxyConfigured: true`. 支持忘记的离线设备提供 `forgetRevision`, 覆盖该 MAC 的最后在线时间, 别名, 已设置的主机名, 固定 IP, 双向限速和代理. `POST /api/session/device-forget` 提交 `mac` 和 `revision` (原 `forgetRevision`). HTTP 204 表示清理完成, 412 表示设备已重连, 拉黑或配置有变, 422 表示需核对 OpenWrt 配置, 424 表示已记录待恢复的清理任务. 系统恢复页的任务 ID 为 `device-cleanup`.
@@ -104,7 +107,9 @@ HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423
 
 ## 流量统计
 
-- `GET /api/session/device-traffic?mac=...` 读取流量汇总, `states` 分别标记五档数据的状态, `resetAt` 表示设备重置时间.
+- 登录和 `GET /api/session` 在顶层 `wanTraffic` 返回路由器 WAN 日统计, 采用与设备相同的日期, 窗口和字节数格式. `system.wan.traffic` 单独表示当前接口的累计计数.
+- 自然日以路由器时区 00:00 为界. `start` 是当天零点, `resetAt` 是窗口内的首次采样或最近重置时间. `legacyUntil` 及以前的设备记录按原生周期逐日展示, 汇总和 `traffic3d` 从自然日统计起点开始累加.
+- `GET /api/session/device-traffic?mac=...` 返回 `totals` 和对应的 `states`, 依次为当天, 近 3 天, 近 7 天, 近 30 天和近 90 天, 均含当前统计日. `daily` 按路由器日期倒序返回最多 90 条 `{date, state, upload, download}`. 汇总和每日数据均在 `ready` 时提供有效字节数, `loading` 表示读取中, `incomplete` 表示数据不完整. 每日状态 `unavailable` 表示旧版归档缺少日统计.
 - `GET /api/session/traffic-reset?mac=...` 读取重置基准的 `revision`. POST 提交 `mac` 和 `revision`, 需要确认头 `X-Capybara-Confirm: reset-device-traffic`. 204 表示完成, 202 表示等待有效采样, 412 带 `X-Capybara-Reset-Changed: 1` 表示重置基准已变化.
 - `POST /api/session/traffic-setup` 提交操作前看到的状态 `expected`, 取值为 `missing`, `stopped`, `monthly` 或 `mismatch`. GET 查询进度, 收到 `changed` 后刷新服务状态并等待用户重新确认.
 
