@@ -107,4 +107,6 @@ CAPYBARA_TEST_MIHOMO="$PWD/build/mihomo" go test -race ./internal/proxy -run '^T
 
 标签 `1.2.3` 对应 `build/capybara-1.2.3-linux-arm64.tar.gz`. 在线更新器按发布标签匹配包名. 压缩包根目录只包含 `capybara`, 属主和组为 `root:root` (UID 和 GID 均为 0), 权限为 `0755`. 构建时会核对这些属性和解包后的程序内容.
 
+[发布脚本](../deploy/release.py)在首次过渡时将同一份压缩包以版本名和旧名 `capybara-linux-arm64.tar.gz` 同时上传. 后续发布检测到已有双包正式版后, 只上传带版本号的压缩包. 使用旧版更新器的设备需在过渡版仍为最新版时在线升级, 错过后可手动安装新版.
+
 本地执行 `make build` 时默认使用当前提交上最高的 `x.y.z` 标签, 缺少匹配标签时显示 "开发版", 生成 `build/capybara-linux-arm64.tar.gz`. 执行 `make deploy-dev` 时始终构建并部署开发版, 包括当前提交带有发布标签的情况.

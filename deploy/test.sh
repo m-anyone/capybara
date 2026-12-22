@@ -3,6 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 sh -n install.sh
 sh -n capybara.init
+python3 release_test.py
 
 # 用替身函数验证 procd 注册的参数.
 procd_open_instance() { echo open; }
