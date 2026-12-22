@@ -80,6 +80,27 @@ func (rows *proxyMembers) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// 添加时省略 original. 编辑和删除按原地址, 出口和备注核对, 嵌套字段同样逐项校验.
+func readProxyRule(q *proxy.Command, original json.RawMessage) bool {
+	valid := func(mode, value string) bool {
+		return (mode == "direct" || mode == "proxy") && strings.TrimSpace(value) != ""
+	}
+	if q.Revision == "" || (q.Action == "rule" && !valid(q.Mode, q.Value)) {
+		return false
+	}
+	if original == nil {
+		return q.Action == "rule"
+	}
+	var before proxy.RuleEntry
+	if !decodeFields(json.NewDecoder(bytes.NewReader(original)), map[string]any{
+		"mode": &before.Mode, "value": &before.Value, "remark": &optionalField{&before.Remark},
+	}) || !valid(before.Mode, before.Value) {
+		return false
+	}
+	q.Original = &before
+	return true
+}
+
 // 分动作列出允许的字段. 缺失, 重复, 额外字段在进入系统写锁前拒绝.
 func readProxyCommand(w http.ResponseWriter, r *http.Request) (proxy.Command, bool) {
 	var q proxy.Command
@@ -97,6 +118,7 @@ func readProxyCommand(w http.ResponseWriter, r *http.Request) (proxy.Command, bo
 		return q, false
 	}
 	var revision, updateTarget *string
+	var original json.RawMessage
 	fields := map[string]any{"action": &q.Action, "revision": &revision}
 	switch head.Action {
 	case "subscription":
@@ -117,6 +139,14 @@ func readProxyCommand(w http.ResponseWriter, r *http.Request) (proxy.Command, bo
 	case "rules":
 		fields["direct"] = &q.Direct
 		fields["proxy"] = &q.Proxy
+	case "rule":
+		fields["mode"] = &q.Mode
+		fields["value"] = &q.Value
+		// 编辑时省略备注表示沿用原值, 空字符串表示清除.
+		fields["remark"] = &optionalField{&q.Remark}
+		fields["original"] = &optionalField{&original}
+	case "delete-rule":
+		fields["original"] = &original
 	case "rule-update-target":
 		// 明确提交空字符串才切回直连, 区分 JSON null.
 		fields["target"] = &updateTarget
@@ -132,6 +162,10 @@ func readProxyCommand(w http.ResponseWriter, r *http.Request) (proxy.Command, bo
 		return q, false
 	}
 	q.Revision = *revision
+	if (q.Action == "rule" || q.Action == "delete-rule") && !readProxyRule(&q, original) {
+		w.WriteHeader(http.StatusBadRequest)
+		return q, false
+	}
 	if q.Action == "rule-update-target" {
 		if updateTarget == nil {
 			w.WriteHeader(400)
@@ -156,7 +190,7 @@ func (a *api) proxyRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(95 * time.Second))
 	switch q.Action {
-	case "subscription", "group", "device", "delete", "rules", "rule-update-target":
+	case "subscription", "group", "device", "delete", "rules", "rule", "delete-rule", "rule-update-target":
 		finish := a.beginActivity(w, sharedChange)
 		if finish == nil {
 			proxyError(w, proxy.ErrBusy)

@@ -24,20 +24,23 @@ var (
 
 // Command 中的 ID 指向稳定资源, 名称仅用于展示. 新建使用空 ID 和空版本.
 type Command struct {
-	Action      string   `json:"action"`
-	Revision    string   `json:"revision"`
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	URL         string   `json:"url"`
-	AutoUpdate  *bool    `json:"autoUpdate"`
-	UpdateHours *int     `json:"updateHours"`
-	Strategy    string   `json:"strategy"`
-	Members     []Member `json:"members"`
-	MAC         string   `json:"mac"`
-	Mode        string   `json:"mode"`
-	Target      string   `json:"target"`
-	Direct      []string `json:"direct"`
-	Proxy       []string `json:"proxy"`
+	Action      string     `json:"action"`
+	Revision    string     `json:"revision"`
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	URL         string     `json:"url"`
+	AutoUpdate  *bool      `json:"autoUpdate"`
+	UpdateHours *int       `json:"updateHours"`
+	Strategy    string     `json:"strategy"`
+	Members     []Member   `json:"members"`
+	MAC         string     `json:"mac"`
+	Mode        string     `json:"mode"`
+	Target      string     `json:"target"`
+	Direct      []string   `json:"direct"`
+	Proxy       []string   `json:"proxy"`
+	Original    *RuleEntry `json:"original"`
+	Value       string     `json:"value"`
+	Remark      *string    `json:"remark,omitempty"`
 	syncIDs     map[string]string
 	syncRemarks map[string]string
 }
@@ -90,6 +93,8 @@ func (c Config) check(q Command) error {
 		if q.syncIDs != nil {
 			expected = openwrt.Revision(c.syncRules())
 		}
+	case "rule", "delete-rule":
+		return c.Rules.checkEntry(q)
 	case "rule-update-target", "refresh-rules":
 		expected = openwrt.Revision(c.Rules.UpdateTarget)
 	case "install", "check-update", "start", "stop", "repair", "rollback", "uninstall":
@@ -224,6 +229,13 @@ func (c *Config) edit(q Command) error {
 			return ErrChanged
 		}
 		c.Rules.UpdateTarget = q.Target
+	case "rule", "delete-rule":
+		ids := c.ruleIDs()
+		c.Rules.applyEntry(q)
+		if q.Original != nil && q.Action == "rule" {
+			ids[normalizeRule(q.Value)] = ids[q.Original.Value]
+		}
+		c.assignIDs(ids)
 	case "rules":
 		if q.Direct == nil || q.Proxy == nil || len(q.Direct)+len(q.Proxy) > maxCustomRules {
 			return ErrInvalid
@@ -271,9 +283,10 @@ func normalizeRule(raw string) string {
 	if addr, err := netip.ParseAddr(s); err == nil && addr.Zone() == "" && !addr.Is4In6() {
 		return addr.String()
 	}
-	s = strings.TrimSuffix(s, ".")
-	if _, err := openwrt.NormalizeHosts([]openwrt.Host{{Name: s, IP: "127.0.0.1"}}); err != nil {
+	// 域名尾点由 NormalizeHosts 统一处理, 持久化的原值可直接用于下一次条目核对.
+	hosts, err := openwrt.NormalizeHosts([]openwrt.Host{{Name: s, IP: "127.0.0.1"}})
+	if err != nil {
 		return ""
 	}
-	return s
+	return hosts[0].Name
 }

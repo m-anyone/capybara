@@ -199,6 +199,13 @@ func (m *Manager) Execute(ctx context.Context, q Command, upload io.Reader, prog
 		}
 		return m.saveRuleRemark(before, c)
 	}
+	if old := q.Original; q.Action == "rule" && old != nil && old.Mode == q.Mode && old.Value == normalizeRule(q.Value) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		c.Rules.applyEntry(q)
+		return m.saveRuleRemark(before, c)
+	}
 	if c.Secret == "" {
 		c.Secret = randomHex(32)
 	}

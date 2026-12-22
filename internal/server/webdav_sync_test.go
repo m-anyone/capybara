@@ -136,7 +136,7 @@ func TestWebDAVSyncAfterSave(t *testing.T) {
 	add := func(name string) {
 		t.Helper()
 		rows, _ := f.device.ReadRules()
-		body := fmt.Sprintf(`{"action":"rules","revision":%q,"direct":[%q],"proxy":[]}`, openwrt.Revision(rows), name)
+		body := fmt.Sprintf(`{"action":"rule","revision":%q,"mode":"direct","value":%q}`, openwrt.Revision(rows), name)
 		f.send(t, proxyPath, body, 200, nil)
 	}
 	add("first.example")

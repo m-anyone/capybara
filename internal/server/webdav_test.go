@@ -91,7 +91,7 @@ func newDavAPI(t *testing.T) davAPI {
 		if q.Revision != openwrt.Revision(d.rules) {
 			return proxy.ErrChanged
 		}
-		d.rules = []proxy.SyncRule{{ID: openwrt.Revision(q.Direct[0]), RuleEntry: proxy.RuleEntry{Value: q.Direct[0], Mode: "direct"}}}
+		d.rules = append(d.rules, proxy.SyncRule{ID: openwrt.Revision(q.Value), RuleEntry: proxy.RuleEntry{Value: q.Value, Mode: q.Mode}})
 		return nil
 	}}
 	return davAPI{h, cookie, d}

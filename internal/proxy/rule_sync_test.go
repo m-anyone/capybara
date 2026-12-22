@@ -27,11 +27,7 @@ func TestSyncIdentityAndEdit(t *testing.T) {
 		t.Fatal(initial)
 	}
 	note := "文档"
-	edited := slices.Clone(initial)
-	edited[0].RuleEntry = RuleEntry{Mode: "proxy", Value: "b.example", Remark: note}
-	if err := m.ApplyRules(t.Context(), openwrt.Revision(initial), edited); err != nil {
-		t.Fatal(err)
-	}
+	submit(t, m, Command{Action: "rule", Revision: c.Rules.customRevision(), Original: &initial[0].RuleEntry, Mode: "proxy", Value: "b.example", Remark: &note})
 	changed := read()
 	if changed[0].ID != initial[0].ID || changed[0].Remark != note || changed[0].Mode != "proxy" {
 		t.Fatal(changed)
@@ -45,8 +41,8 @@ func TestSyncIdentityAndEdit(t *testing.T) {
 		t.Fatal(err, read())
 	}
 	before := snapshotState(t, m)
-	submit(t, m, Command{Action: "rules", Revision: before.Rules.Revision, Direct: []string{}, Proxy: []string{}})
-	submit(t, m, Command{Action: "rules", Revision: snapshotState(t, m).Rules.Revision, Direct: []string{"b.example"}, Proxy: []string{}})
+	submit(t, m, Command{Action: "delete-rule", Revision: before.Rules.Revision, Original: &next[0].RuleEntry})
+	submit(t, m, Command{Action: "rule", Revision: snapshotState(t, m).Rules.Revision, Mode: "direct", Value: "b.example"})
 	if read()[0].ID == next[0].ID || read()[0].Remark != "" {
 		t.Fatal(read())
 	}

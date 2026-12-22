@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -154,6 +155,95 @@ func TestProxyRuleUpdateTarget(t *testing.T) {
 	}
 	if len(targets) != 2 || targets[0] != "s1" || targets[1] != "" {
 		t.Fatal(targets)
+	}
+}
+
+func TestProxySingleRule(t *testing.T) {
+	h, _, c := newCleanupAPI(t)
+	rev := openwrt.Revision("proxy")
+	add := `{"action":"rule","revision":"` + rev + `","mode":"direct","value":"example.org"}`
+	original := `"original":{"mode":"direct","value":"example.org"}`
+	edit := `{"action":"rule","revision":"` + rev + `","mode":"proxy","value":"203.0.113.0/24",` + original + `}`
+	remove := `{"action":"delete-rule","revision":"` + rev + `",` + original + `}`
+	annotated := `"original":{"mode":"direct","value":"example.org","remark":"办公"}`
+	addRemark := `{"action":"rule","revision":"` + rev + `","mode":"direct","value":"example.org","remark":"办公"}`
+	keepRemark := strings.Replace(edit, original, annotated, 1)
+	clearRemark := `{"action":"rule","revision":"` + rev + `","mode":"direct","value":"example.org","remark":"",` + annotated + `}`
+	removeAnnotated := strings.Replace(remove, original, annotated, 1)
+	var saved []proxy.Command
+	h.proxy = &proxyFixture{action: func(q proxy.Command, _ io.Reader, report func(proxy.Progress)) error {
+		if report != nil {
+			t.Error("单条规则应同步保存")
+		}
+		if q.Revision != rev {
+			return proxy.ErrChanged
+		}
+		saved = append(saved, q)
+		return nil
+	}}
+	for _, body := range []string{add, edit, remove, addRemark, keepRemark, clearRemark, removeAnnotated} {
+		if w := settingRequest(h, nil, proxyPath, "POST", body, archiveHeaders); w.Code != 401 {
+			t.Fatal(body, w.Code)
+		}
+		if w := settingRequest(h, c, proxyPath, "POST", body, nil); w.Code != 403 {
+			t.Fatal(body, w.Code)
+		}
+		old := strings.Replace(body, rev, openwrt.Revision("old"), 1)
+		if w := settingRequest(h, c, proxyPath, "POST", old, archiveHeaders); w.Code != 412 {
+			t.Fatal(body, w.Code)
+		}
+		if w := settingRequest(h, c, proxyPath, "POST", body, archiveHeaders); w.Code != 200 {
+			t.Fatal(body, w.Code, w.Body)
+		}
+	}
+	before := &proxy.RuleEntry{Mode: "direct", Value: "example.org"}
+	remark, empty := "办公", ""
+	withRemark := &proxy.RuleEntry{Mode: "direct", Value: "example.org", Remark: remark}
+	want := []proxy.Command{
+		{Action: "rule", Revision: rev, Mode: "direct", Value: "example.org"},
+		{Action: "rule", Revision: rev, Mode: "proxy", Value: "203.0.113.0/24", Original: before},
+		{Action: "delete-rule", Revision: rev, Original: before},
+		{Action: "rule", Revision: rev, Mode: "direct", Value: "example.org", Remark: &remark},
+		{Action: "rule", Revision: rev, Mode: "proxy", Value: "203.0.113.0/24", Original: withRemark},
+		{Action: "rule", Revision: rev, Mode: "direct", Value: "example.org", Remark: &empty, Original: withRemark},
+		{Action: "delete-rule", Revision: rev, Original: withRemark},
+	}
+	if !reflect.DeepEqual(saved, want) {
+		t.Fatal(saved)
+	}
+}
+
+func TestProxySingleRuleInput(t *testing.T) {
+	h, _, c := newCleanupAPI(t)
+	h.proxy = &proxyFixture{action: func(proxy.Command, io.Reader, func(proxy.Progress)) error {
+		t.Error("无效规则请求进入保存流程")
+		return proxy.ErrInvalid
+	}}
+	rev := `"revision":"` + openwrt.Revision("proxy") + `"`
+	rule := `"mode":"direct","value":"example.org"`
+	edit := `{"action":"rule",` + rev + `,`
+	remove := `{"action":"delete-rule",` + rev
+	for _, body := range []string{
+		`{"action":"rule",` + rule + `}`,
+		`{"action":"rule","revision":"",` + rule + `}`,
+		edit + `"value":"example.org"}`, edit + `"mode":"direct"}`,
+		edit + `"mode":"global","value":"example.org"}`, edit + `"mode":"proxy","value":null}`,
+		edit + rule + `,"value":"example.net"}`, edit + rule + `,"original":null}`,
+		edit + rule + `,"remark":null}`, edit + rule + `,"remark":false}`,
+		edit + rule + `,"remark":"a","remark":"b"}`,
+		edit + rule + `,"original":{` + rule + `,"remark":null}}`,
+		edit + rule + `,"original":{` + rule + `},"original":{` + rule + `}}`,
+		remove + `}`, remove + `,"original":null}`, remove + `,"original":{` + rule + `},` + rule + `}`,
+		remove + `,"original":{` + rule + `},"remark":"a"}`,
+		remove + `,"original":{` + rule + `,"remark":1}}`,
+		remove + `,"original":{` + rule + `,"remark":"a","remark":"b"}}`,
+		remove + `,"original":{"mode":"direct"}}`, remove + `,"original":{"mode":null,"value":"x"}}`,
+		remove + `,"original":{"mode":"proxy","value":" "}}`,
+		remove + `,"original":{` + rule + `,"mode":"proxy"}}`, remove + `,"original":{` + rule + `,"id":1}}`,
+	} {
+		if w := settingRequest(h, c, proxyPath, "POST", body, archiveHeaders); w.Code != 400 {
+			t.Errorf("%s got %d", body, w.Code)
+		}
 	}
 }
 
