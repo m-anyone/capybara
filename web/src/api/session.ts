@@ -13,6 +13,7 @@ import type { RebootPlan } from "./reboot";
 import type { TaskCommand, TaskEndpoint } from "./tasks";
 import type { TrafficHistory } from "./traffic";
 import type { UpdateCommand } from "./update";
+import type { SyncCommand, WebDAVCommand } from "./webdav";
 import type { WiFiAccess, WiFiInput, WiFiRadioInput, WiFiRef, WiFiUpdate } from "./wifi";
 
 export interface NetworkInterface {
@@ -55,7 +56,7 @@ export interface Session {
   };
 }
 
-type Action = "session" | "proxy" | "tasks" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
+type Action = "session" | "proxy" | "webdav" | "tasks" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
   | "hosts" | "saveHosts" | "doh" | "devices" | "deviceAlias" | "deviceBlocks" | "deviceHostname" | "deviceIP" | "deviceForget"
   | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
   | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered" | "wifiHealth"
@@ -70,6 +71,7 @@ type SystemSettings = {
   "/api/session/reboot-plan": RebootPlan & { expected: RebootPlan };
 };
 type Endpoint = "/api/session" | "/api/session/proxy" | TaskEndpoint | keyof SystemSettings
+  | "/api/session/webdav" | "/api/session/proxy/rules-sync" | "/api/session/hosts/sync"
   | "/api/session/doh" | "/api/session/doh/setup" | "/api/session/doh/test"
   | "/api/session/reboot" | "/api/session/power-history"
   | `/api/session/device-hostname?mac=${string}` | `/api/session/device-ip?mac=${string}`
@@ -104,6 +106,13 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     424: "缺少运行组件, 请检查脚本解释器和 OpenWrt 的 cron 服务",
     500: "配置恢复失败, 请到设置页核对系统恢复进度",
     503: "定时任务暂时不可用, 请稍后重试",
+  },
+  webdav: {
+    0: "WebDAV 响应异常, 请重新加载",
+    400: "WebDAV 请求无效, 请检查后重试",
+    412: "WebDAV 设置或同步内容已变化, 请核对最新状态后重新确认",
+    423: "系统正在处理其他任务, 请稍后重试",
+    503: "WebDAV 同步暂时不可用, 请稍后重试",
   },
   proxy: {
     0: "代理服务响应异常, 请重新加载",
@@ -362,6 +371,7 @@ export async function request(
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | SystemSettings[keyof SystemSettings] | TaskCommand | DohCommand | DohTest
     | DeviceAliasUpdate | { mac: string; revision: string } | { expected: string } | RecoveryCommand | FirmwareCommand | ProxyCommand
+    | WebDAVCommand | SyncCommand
     | DeviceLimitUpdate | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {

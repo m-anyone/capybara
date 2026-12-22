@@ -24,6 +24,8 @@ export const session = {
 // 覆盖窄屏上容易撑开布局的长文本, 双频网络和多地址设备.
 const responses = {
   proxy: proxyState(),
+  "proxy/rules-sync": { revision: "a".repeat(32), configured: false, enabled: false, running: false, lastAt: 0, nextAt: 0 },
+  "hosts/sync": { revision: "a".repeat(32), configured: false, enabled: false, running: false, lastAt: 0, nextAt: 0 },
   hostname: { hostname: session.system.hostname, configured: session.system.hostname },
   "reboot-plan": { routerTime, time: "04:00", enabled: true, days: [1, 3, 5] },
   "power-history": { history: [{ started: routerTime, stopped: null, current: true }] },
@@ -51,6 +53,7 @@ const responses = {
   }] },
   timezone: { routerTime, current: "Asia/Shanghai", zones: ["Asia/Shanghai", "Asia/Tokyo"], revision: "a".repeat(32) },
   settings: { port: 8080, fixed: false },
+  webdav: { revision: "a".repeat(32), address: "", username: "", hasPassword: false },
   recovery: { revision: "a".repeat(32), tasks: [] },
   update: { state: "ready", current: "1.0.0", latest: "1.0.1", supported: true },
   firmware: { state: "idle", current: session.system.version, revision: "a".repeat(32), needsSetup: false },

@@ -2,6 +2,7 @@ import { Button, Card, Label, TextArea, TextField } from "@heroui/react";
 import { useState } from "react";
 import type { ProxyRules } from "../api/proxy";
 import { Icon } from "../components/Icon";
+import { SyncPanel } from "../webdav/SyncPanel";
 import { Editor, type DialogProps } from "./Editor";
 import { date, lines } from "./model";
 import type { ProxyPanel } from "./useProxy";
@@ -53,6 +54,7 @@ export function Rules({ panel }: { panel: ProxyPanel }) {
           <Button size="sm" isDisabled={busy} onPress={() => { panel.clearError(); setEditing(rules); }}>编辑规则</Button>
         </div>
         <p className="text-muted">所有使用智能分流的设备共用这些规则. 自定义规则优先于内置规则.</p>
+        <SyncPanel resource="rules" revision={rules.revision} busy={busy} reload={panel.reload} onChange={panel.onChange} />
         <div className="grid gap-4 sm:grid-cols-2">
           {kinds.map(k => (
             <div key={k} className="grid content-start gap-2 border-t border-separator pt-3">

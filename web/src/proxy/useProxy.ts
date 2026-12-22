@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { changeProxy, loadProxy, type ProxyChange, type ProxyState } from "../api/proxy";
 import { message, SessionError } from "../api/session";
 
@@ -17,6 +17,7 @@ export interface ProxyPanel {
   error: string;
   save: (command: ProxyChange) => Promise<boolean>;
   clearError: () => void;
+  reload: () => void;
 }
 
 // 所有操作共用一项后台任务. 页面可见时定期读取, 任务进行中提高刷新频率.
@@ -64,9 +65,7 @@ export function useProxy(onChange: SessionChange, interval: number) {
     };
   }, [attempt, interval, onChange]);
 
-  function retry() {
-    setAttempt(n => n + 1);
-  }
+  const retry = useCallback(() => setAttempt(n => n + 1), []);
   async function save(command: ProxyChange) {
     if (submitted.current || busy) return false;
     // 中止先前的读取, 防止旧请求迟到覆盖刚保存的状态.
@@ -98,6 +97,6 @@ export function useProxy(onChange: SessionChange, interval: number) {
   const view: ProxyState | undefined = state && progress
     ? { ...state, task: { state: "running", action: sending, progress } }
     : state;
-  const panel = view && { state: view, onChange, busy, save, error, clearError: () => setError("") };
+  const panel = view && { state: view, onChange, busy, save, error, clearError: () => setError(""), reload: retry };
   return { panel, error: readError || error, retry };
 }

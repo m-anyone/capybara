@@ -1,4 +1,5 @@
 const icons = {
+  cloud: <path d="M7 18a5 5 0 0 1-1.2-9.85A7 7 0 0 1 19 9.7 4.3 4.3 0 0 1 18 18Z"/>,
   terminal: <><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="m7 9 3 3-3 3m6 0h4"/></>,
   back: <path d="M20 12H4m7-7-7 7 7 7"/>,
   play: <path d="M6 4.5v15l13-7.5z"/>,

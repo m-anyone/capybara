@@ -40,6 +40,7 @@ export interface Group extends Destination {
 }
 
 export type DeviceProxy = { mac: string; revision: string; mode: "smart" | "global"; target: string };
+export type RuleEntry = { mode: "direct" | "proxy"; value: string; remark?: string };
 export type ProxyRules = { revision: string; direct: string[]; proxy: string[]; updatedAt?: number; error?: string };
 export interface ProxyState {
   service: ProxyService;
