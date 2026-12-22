@@ -102,7 +102,7 @@ func (a *api) record(ctx context.Context, r *http.Request, event *auditResponse,
 	if _, n := a.repeats.record(action, 0, time.Now(), ""); n > 0 {
 		diagnostics.Info(ctx, action, "recovered", slog.Int("count", n))
 	}
-	if status == http.StatusAccepted && (action == "traffic.setup" || action == "traffic.repair" ||
+	if status == http.StatusAccepted && (action == "traffic.setup" || action == "traffic.repair" || action == "dns.setup" ||
 		r.URL.Path == sessionPath+"/update" || r.URL.Path == sessionPath+"/firmware") {
 		return
 	}

@@ -46,6 +46,9 @@ func (a *api) recoveryStatus() recoveryReport {
 	if a.proxyBlocked.Load() && states[recoverProxy] == "" {
 		states[recoverProxy] = "blocked"
 	}
+	if a.dohBlocked.Load() && states[recoverDoH] == "" {
+		states[recoverDoH] = "blocked"
+	}
 	if a.cleanupBlocked.Load() && states[recoverDeviceCleanup] == "" {
 		states[recoverDeviceCleanup] = "blocked"
 	}

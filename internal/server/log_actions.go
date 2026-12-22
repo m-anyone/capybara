@@ -16,6 +16,7 @@ var operations = map[string]string{
 	"GET /timezone": "system.zones", "PUT /timezone": "system.timezone",
 	"POST /reboot": "reboot.manual", "GET /reboot-plan": "reboot.read", "PUT /reboot-plan": "reboot.save", "GET /power-history": "reboot.history",
 	"GET /hosts": "hosts.list", "PUT /hosts": "hosts.save", "GET /devices": "devices.list",
+	"GET /doh": "dns.read", "GET /doh/setup": "dns.read", "POST /doh/setup": "dns.setup", "POST /doh/test": "dns.test",
 	"POST /device-forget": "devices.forget", "PUT /device-alias": "devices.alias",
 	"GET /device-hostname": "devices.hostname_read", "PUT /device-hostname": "devices.hostname",
 	"GET /device-ip": "devices.ip_read", "PUT /device-ip": "devices.ip",

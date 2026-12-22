@@ -39,6 +39,8 @@ var actions = map[string]string{
 	"wifi.enable": "启用 WiFi", "wifi.disable": "停用 WiFi", "wifi.bands": "修改 WiFi 频段", "wifi.access": "修改 WiFi 访问权限", "wifi.update": "更新 WiFi",
 	"wifi.commit": "提交无线配置", "wifi.reload": "重载无线配置", "wifi.rollback": "回滚无线配置", "wifi.network_rollback": "回滚 WiFi 网段",
 	"wifi.journal": "保存 WiFi 操作进度", "wifi.recover": "恢复中断的 WiFi 配置", "wifi.retain": "保留已有 WiFi 网段", "wifi.cleanup": "清理未引用的 WiFi 网段",
+	"dns.read": "读取加密 DNS", "dns.test": "测试 DNS 服务商", "dns.setup": "设置加密 DNS", "dns.recovery": "恢复加密 DNS 配置",
+	"dns.upstream": "加密 DNS 解析", "dns.fallback": "回退到系统 DNS ",
 	"hosts.list": "读取自定义 Host", "hosts.save": "保存自定义 Host", "hosts.confirm": "核对 Host 写入结果",
 	"hosts.reload": "重载 DNS", "hosts.rollback": "回滚 Host 配置",
 	"traffic.read": "读取流量统计", "traffic.status": "查询流量服务状态", "traffic.setup": "安装并启用流量服务",

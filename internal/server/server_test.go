@@ -16,6 +16,7 @@ import (
 )
 
 type fakeRouter struct {
+	dohFixture
 	limitMigrations     int
 	calls, reads        int
 	version             [32]byte

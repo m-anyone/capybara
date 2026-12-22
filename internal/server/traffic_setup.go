@@ -189,6 +189,7 @@ func (a *api) WaitForSetup() {
 	done := job.done
 	job.mu.Unlock()
 	a.proxyTask.stop()
+	a.dohTask.stop()
 	a.recovery.stop()
 	a.traffic.Stop()
 	a.updates.stop()

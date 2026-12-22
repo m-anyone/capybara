@@ -17,6 +17,7 @@ import (
 )
 
 type router interface {
+	dohRouter
 	traffic.Source
 	SetupTraffic(context.Context, string) error
 	Authenticate(context.Context, string) ([32]byte, error)
@@ -60,6 +61,9 @@ type router interface {
 }
 
 type api struct {
+	dohTask      dohTask
+	dohBlocked   atomic.Bool
+	testingDoH   atomic.Bool
 	proxy        proxyManager
 	proxyTask    proxyTask
 	proxyBlocked atomic.Bool
@@ -127,6 +131,9 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/power-history", origin.Handler(http.HandlerFunc(a.powerHistory)))
 	mux.Handle(sessionPath+"/timezone", origin.Handler(a.setting(a.timezone)))
 	mux.Handle(sessionPath+"/hosts", origin.Handler(a.setting(a.hosts)))
+	mux.Handle(dohPath, origin.Handler(http.HandlerFunc(a.dohStatus)))
+	mux.Handle(dohPath+"/setup", origin.Handler(http.HandlerFunc(a.dohSetup)))
+	mux.Handle(dohPath+"/test", origin.Handler(http.HandlerFunc(a.dohTest)))
 	mux.Handle(proxyPath, origin.Handler(http.HandlerFunc(a.proxyRequest)))
 	mux.Handle(proxyPath+"/upload", origin.Handler(http.HandlerFunc(a.proxyUpload)))
 	mux.Handle(sessionPath+"/devices", origin.Handler(http.HandlerFunc(a.devices)))

@@ -33,6 +33,9 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 	if a.recoverDeviceName(ctx) {
 		a.scheduleRecovery(recoverDeviceName)
 	}
+	if a.recoverDoH(ctx) {
+		a.scheduleRecovery(recoverDoH)
+	}
 	if a.recoverProxy(ctx) {
 		a.scheduleRecovery(recoverProxy)
 	}

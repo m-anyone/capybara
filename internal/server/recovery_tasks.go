@@ -24,6 +24,7 @@ const (
 	recoverDeviceCleanup
 	recoverProxy
 	recoverTasks
+	recoverDoH
 	recoveryCount
 )
 
@@ -36,6 +37,7 @@ var recoveryNames = [recoveryCount]string{
 	recoverDeviceCleanup: "device-cleanup",
 	recoverProxy:         "proxy",
 	recoverTasks:         "tasks",
+	recoverDoH:           "doh",
 }
 
 func (id recoveryKind) mode() activityMode {
@@ -76,6 +78,8 @@ func (a *api) retryRecovery(ctx context.Context, id recoveryKind) bool {
 		return a.recoverTasks(ctx)
 	case recoverProxy:
 		return a.recoverProxy(ctx)
+	case recoverDoH:
+		return a.recoverDoH(ctx)
 	case recoverReboot:
 		return a.upgradeRebootGuard(ctx)
 	case recoverArchive:
