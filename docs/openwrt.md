@@ -35,7 +35,7 @@ sha256sum /etc/init.d/capybara
 
 卸载服务时移除受管的 procd 脚本和开关机链接, 保留程序, 数据和独立脚本. OpenWrt 继续管理 UCI 配置, cron 任务, 系统日志和 `/var/run` 中的临时文件. 系统固件升级的备份清单会同时保留独立网络脚本的入口和对应内容.
 
-[设备代理](proxy.md)单独部署在 `/opt/capybara-proxy`. `/etc/init.d/capybara-proxy` 由 procd 管理, fw4 的 `capybara_proxy` include 和接口, DHCP 热插拔脚本负责重载. `config.json` 和 `template.json` 保存设置和内核模板, `data/` 保存订阅与规则缓存, `/var/run/capybara-proxy/config.json` 包含当前设备地址. `/lib/upgrade/keep.d/capybara-proxy` 登记升级保留项. 这些配置和备份含有订阅凭证, 应限制读取权限.
+[设备代理](proxy.md)单独部署在 `/opt/capybara-proxy`. `/etc/init.d/capybara-proxy` 通过 procd 管理 Mihomo, 独立 DNS 转发程序 `dnsrelay-<摘要>` 和监控进程. fw4 的 `capybara_proxy` include 和接口, DHCP 热插拔脚本负责重载. `config.json` 和 `template.json` 保存设置和内核模板, `data/` 保存订阅与规则缓存. `/var/run/capybara-proxy/` 中的 `config.json` 和 `dns.json` 包含当前设备地址, 出口映射和控制口令. `/lib/upgrade/keep.d/capybara-proxy` 登记升级保留项. 这些配置和备份含有私密信息, 应限制读取权限.
 
 ## 启动检查与恢复调度
 

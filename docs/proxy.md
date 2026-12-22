@@ -43,12 +43,24 @@
 | **分组为空** | **关联设备自动直连**, 包括使用全局代理的设备. |
 | 分组仍有成员, 但全部检测失败 | 继续尝试代理并等待恢复, 此时需要走代理的连接可能失败. |
 
+## 设备 DNS
+
+系统 [DoH](doh.md) 可以按需启用或停用. 代理设备发往路由器和公网的标准 DNS 查询 (IPv4/IPv6, TCP/UDP 53) 按以下顺序处理.
+
+1. 单独的主机名, `.lan`, `.local`, 反向查询, hosts 记录和 dnsmasq 的本地域名及分域转发优先交给路由器的 dnsmasq. 这些例外来自 UCI 的 `dhcp` 配置, 主机文件和租约. 使用独立 dnsmasq 配置片段时, 请在 UCI 中登记需要保留的域名.
+2. 全局代理的其余查询使用所选代理出口. 智能分流依次判断指定直连域名, 指定代理域名和中国大陆域名库. 直连域名使用 dnsmasq, 其余域名使用所选代理出口. IP 和 CIDR 规则在建立连接时生效.
+3. 代理解析通过所选订阅或分组访问 Cloudflare DoH (`1.1.1.1:443`), 失败后经同一出口尝试 Google DoH (`8.8.8.8:443`). 两者均失败时返回解析失败, 避免再次使用受污染的系统上游. 分组变空后, 设备随直连策略恢复使用 dnsmasq.
+
+直连设备, 代理节点域名和订阅地址沿用系统解析设置. 指定其他局域网 DNS 服务器的查询和终端自带的加密 DNS 仍按各自设置执行.
+
+升级后, 卡皮巴拉在启动时迁移已启用的代理并重启代理服务. 停用中的代理在下次启用时更新. 如果提示代理 DNS 待升级或缺少证书包, 在 "代理概览" 点击 "修复并启动".
+
 ## OpenWrt 环境与排查
 
-- 适用于 Linux ARM64 OpenWrt, 使用 procd, fw4/nftables, ucode 和 dnsmasq. 在 `/opt` 至少预留 60 MiB, 手动上传还需约 20 MiB 临时空间. 安装, 启动或修复时按需通过 apk 或 opkg 补齐 `kmod-nft-tproxy`, `ip-full`, `ucode-mod-uclient` 和 `ucode-mod-uloop`. 手动上传只提供 Mihomo 内核, 缺少组件时仍需能访问匹配当前内核的软件源.
-- 接入范围为允许 `lan` 转发到 `wan` 的静态 LAN 和允许访问 WAN 的卡皮巴拉独立热点. 只接管从这些接口转往 WAN 的公网 IPv4/IPv6 TCP 和 UDP. 路由器自身和局域网访问保持原路径. DHCP 和接口事件触发地址更新, 监控服务每 10 秒补查邻居表. 新地址完成核对前, 该设备的公网连接可能短暂中断.
-- 设备查询路由器的 DNS 时由 dnsmasq 处理, 发往公网 53 端口的查询经 Mihomo 转给本机 dnsmasq. 本地域名映射继续生效. 上游 DNS 故障会影响解析. 域名识别依赖 DNS 映射及 HTTP, TLS, QUIC 嗅探, 仅能识别 IP 时按 IP 匹配.
-- 检查 TCP/UDP 端口 `19092` (TProxy) 和 `19053` (DNS), 回环控制端口 `127.0.0.1:19091`, nftables 表 `inet capybara_proxy`, 标记位 `0x20000000`, 策略路由优先级 `12092` 和表 `209` 有无冲突. 可用 `nft list table inet capybara_proxy`, `ip -4 rule show`, `ip -6 rule show` 核对.
+- 适用于 Linux ARM64 OpenWrt, 使用 procd, fw4/nftables, ucode 和 dnsmasq. 在 `/opt` 建议预留 70 MiB (含约 6 MiB 的 DNS 转发程序), 手动上传还需约 20 MiB 临时空间. 安装, 启动或修复时按需通过 apk 或 opkg 补齐 `kmod-nft-tproxy`, `ip-full`, `ca-bundle`, `ucode-mod-uclient` 和 `ucode-mod-uloop`. 手动上传只提供 Mihomo 内核, 缺少组件时仍需能访问匹配当前内核的软件源.
+- 接入范围为允许 `lan` 转发到 `wan` 的静态 LAN 和允许访问 WAN 的卡皮巴拉独立热点. 接管从这些接口转往 WAN 的公网 IPv4/IPv6 TCP 和 UDP, 以及发往路由器的标准 DNS 查询. DHCP 和接口事件触发地址更新, 监控服务每 10 秒补查邻居表. 新地址完成核对前, 该设备的查询和公网连接可能短暂中断.
+- 路由器上执行 `nslookup www.google.com 127.0.0.1` 只测试系统 DNS. 请在设置了代理的设备上测试目标网站, 切换出口后可重新连接 WiFi 再试. 连接分流时通过 HTTP, TLS, QUIC 嗅探识别域名, 仅能识别 IP 时按 IP 匹配.
+- 检查 TCP/UDP 端口 `19092` (TProxy) 和 `19053` (DNS), 回环 TCP 端口 `19054`, `19055` (DNS 隧道) 和 `19091` (控制器), nftables 表 `inet capybara_proxy`, 标记位 `0x20000000`, 策略路由优先级 `12092` 和表 `209` 有无冲突. 可用 `nft list table inet capybara_proxy`, `ip -4 rule show`, `ip -6 rule show` 核对.
 
 启用后由 OpenWrt 独立运行 `capybara-proxy`. 卡皮巴拉停运后, 设备分流和定时更新继续执行. 在 "代理概览" 停用代理或卸载内核后, 设备恢复直连, 订阅地址, 分组和设备设置保留. 卸载内核还会移除受管的代理脚本和订阅节点缓存.
 

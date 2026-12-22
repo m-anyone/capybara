@@ -84,7 +84,7 @@ capybara config -session-ttl 72h
 
 ## 测试与构建
 
-构建时会自动安装锁文件中的前端依赖. 单独执行 `go test ./...` 前先运行 `make web`, 生成 Go 嵌入的 `web/dist` 目录.
+构建时会自动安装锁文件中的前端依赖. 单独执行 `go test ./...` 前先运行 `make web dnsrelay`, 生成 Go 嵌入的 `web/dist` 目录和 Linux ARM64 代理 DNS 转发程序. `make test` 和 `make build` 自动完成这两步.
 
 运行 `npm --prefix web run test:mobile` 构建并检查手机横竖屏布局, 图标与文字对齐, 菜单导航和表单操作. 首次使用时先在 `web` 目录执行 `npm ci` 和 `npx playwright install chromium`. 测试通过 Playwright 提供本地模拟数据.
 
@@ -94,10 +94,15 @@ capybara config -session-ttl 72h
 
 ```sh
 chmod u+x build/mihomo
-CAPYBARA_TEST_MIHOMO="$PWD/build/mihomo" go test -race ./internal/proxy -run '^TestCore' -count=1 -v
+make dnsrelay
+CAPYBARA_TEST_MIHOMO="$PWD/build/mihomo" go test -race ./internal/proxy/... -count=1 -v
 ```
 
 确认 [`TestCoreMihomo`](../internal/proxy/core_integration_test.go) 和 [`TestCoreMihomoSubscriptionAuth`](../internal/proxy/core_auth_test.go) 均标记为 `PASS`. 前者在临时目录和回环端口运行真实内核与模拟订阅, 验证首次启动, 热重载, 智能分流, 全局代理, 故障转移和分组变空后的直连. 后者验证 HTTP Basic Auth 订阅的首次下载, 定时更新, 手动刷新和认证失败后保留节点. 省略环境变量时跳过真实内核测试.
+
+[`TestCoreMihomoDNSTunnels`](../internal/proxy/core_dns_test.go) 核对两个回环隧道的出口, 以及空分组和未知来源的拒绝行为.
+
+执行 `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go test -c -o build/dns-proxy.test ./internal/proxy`, 将测试程序放到 OpenWrt 调试机的私有临时目录. 在该目录运行 `CAPYBARA_TEST_MIHOMO=/opt/capybara-proxy/mihomo ./dns-proxy.test -test.run '^TestPlatform(DNSRelay|Lifecycle|Netfilter)$' -test.v`. [DNS 转发集成测试](../internal/proxy/relay_linux_test.go)使用独立网络命名空间, 真实 Mihomo 和模拟 HTTPS 上游, 验证切换系统 DNS, 多出口隔离, 本地解析和空分组直连.
 
 在隔离的 OpenWrt 测试机上, 按[环境要求](proxy.md#openwrt-环境与排查)安装并启用服务. 用两台 LAN 客户端分别选择全局代理和直连, 对同一公网 HTTP 目标建立新连接, 核对上游代理收到的请求. 停止卡皮巴拉主服务, 重载 fw4, 让设备重新获取地址, 再重启路由器, 每步复查出口和策略路由. 停用代理后确认两台设备均直连.
 
