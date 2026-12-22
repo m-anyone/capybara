@@ -4,11 +4,13 @@ import { logRequestId, readJSON, request, responseError, SessionError, withReque
 
 export interface ProxyService {
   revision: string;
+  packageRevision?: string;
   installed: boolean;
   enabled: boolean;
   running: boolean;
   version: string;
   recommended: string;
+  latest?: string;
   downloadUrl: string;
   size: number;
   rollback: boolean;
@@ -54,7 +56,7 @@ export interface ProxyState {
   rules: ProxyRules;
 }
 
-export type ServiceAction = "install" | "start" | "stop" | "repair" | "rollback" | "uninstall";
+export type ServiceAction = "install" | "check-update" | "update" | "start" | "stop" | "repair" | "rollback" | "uninstall";
 export type ProxyCommand = { revision: string } & (
   | { action: ServiceAction | "refresh-rules" }
   | { action: "subscription"; id?: string; name: string; autoUpdate: boolean; url?: string }
@@ -75,6 +77,10 @@ function count(value: number) {
   return Number.isFinite(value) && value >= 0;
 }
 
+function kernelVersion(value: unknown) {
+  return text(value) && /^v\d+\.\d+\.\d+$/.test(value);
+}
+
 function destination(row: Destination) {
   return text(row?.id) && !!row.id && text(row.name) && isRevision(row.revision)
     && (row.current === undefined || text(row.current));
@@ -84,13 +90,16 @@ function destination(row: Destination) {
 function valid(data: ProxyState) {
   const { service, rules, task } = data ?? {};
   if (!service || !rules || !task || !isRevision(service.revision) || !isRevision(rules.revision)
+    || (service.packageRevision !== undefined && !isRevision(service.packageRevision))
     || !["idle", "running", "failed", "success"].includes(task.state)
     || (task.downloaded !== undefined && (!Number.isSafeInteger(task.downloaded)
       || task.downloaded < 0 || task.downloaded > service.size))
     || [task.reason, task.progress, service.reason, rules.error].some(v => v !== undefined && !text(v))
     || ![service.installed, service.enabled, service.running, service.rollback].every(v => typeof v === "boolean")
-    || !text(service.version) || !text(service.recommended) || !text(service.downloadUrl)
-    || (service.downloadUrl && !/^https:\/\/github\.com\/MetaCubeX\/mihomo\/releases\/download\/[\w.-]+\/[\w.-]+\.gz$/.test(service.downloadUrl))
+    || !text(service.version) || !kernelVersion(service.recommended)
+    || (service.latest !== undefined && !kernelVersion(service.latest))
+    || (service.downloadUrl !== "" && service.downloadUrl !==
+      `https://github.com/MetaCubeX/mihomo/releases/download/${service.recommended}/mihomo-linux-arm64-${service.recommended}.gz`)
     || ![service.size, service.upload, service.download].every(count)) return false;
   if (data.groups === null) data.groups = [];
   if (data.subscriptions === null) data.subscriptions = [];

@@ -4,7 +4,7 @@ import { Icon } from "../components/Icon";
 import { capacity } from "../format";
 
 export function isKernelInstall(task: ProxyState["task"]) {
-  return task.action === "install" || task.action === "upload";
+  return task.action === "install" || task.action === "upload" || task.action === "update";
 }
 
 export function KernelProgress({ task, service }: Pick<ProxyState, "task" | "service">) {

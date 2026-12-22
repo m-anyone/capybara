@@ -52,6 +52,78 @@ async function open(t: TestContext, width: number) {
 }
 
 for (const width of [320, 1280]) {
+  test(width + "px 主动检查 Mihomo 更新, 确认后下载, 失败重试并保留启停状态", async t => {
+    const { page, state, button, dialog, visit, layout, writes } = await open(t, width);
+    const { service } = state;
+    service.running = service.enabled = width === 1280;
+    service.size = 20 * 1024 * 1024;
+    const revision = service.revision;
+    const packageRevision = "a".repeat(32);
+    const kernel = page.locator(".proxy-card").filter({ hasText: "Mihomo 内核" });
+    await page.route("**/api/session/proxy", route => {
+      if (route.request().method() !== "POST") return route.fallback();
+      const command = route.request().postDataJSON();
+      writes.push(command);
+      state.task = command.action === "check-update" ? { state: "running", action: command.action }
+        : { state: "running", action: command.action, downloaded: service.size / 2 };
+      return route.fulfill({ status: 202, json: state });
+    });
+    await visit("proxy");
+    const actions = kernel.getByRole("group", { name: "内核操作", exact: true });
+    const row = await Promise.all(["检查更新", "手动上传", "卸载内核"].map(name =>
+      actions.getByRole("button", { name, exact: true }).evaluate(button => {
+        const { left, right, top, height } = button.getBoundingClientRect();
+        return { left, right, center: top + height / 2 };
+      })));
+    assert.ok(row.every((b, i) => Math.abs(b.center - row[0].center) <= 1 && (!i || row[i - 1].right <= b.left)));
+    await layout();
+    await button("卸载内核").tap();
+    await dialog.getByRole("heading", { name: "卸载内核" }).waitFor();
+    await dialog.getByText("取消", { exact: true }).tap();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(writes.length, 0);
+    assert.equal(await button("更新内核").count(), 0);
+    await button("检查更新").tap();
+    await kernel.getByText("正在检查").waitFor();
+    assert.ok(await button("手动上传").isDisabled());
+    service.packageRevision = packageRevision;
+    service.latest = service.recommended = "v1.20.0";
+    service.downloadUrl = service.downloadUrl.replaceAll(service.version, service.latest);
+    state.task = { state: "success", action: "check-update" };
+    await kernel.getByText("可更新至 v1.20.0 · 20 MiB").waitFor();
+    assert.equal(await kernel.getByRole("link", { name: /下载 mihomo/ }).getAttribute("href"), service.downloadUrl);
+    await layout();
+    await page.getByLabel("Mihomo 安装包").setInputFiles({ name: "mihomo.gz", mimeType: "application/gzip", buffer: Buffer.from("archive") });
+    await dialog.getByText(/从 v1.19.35 更新至 v1.20.0/).waitFor();
+    await dialog.getByText("取消", { exact: true }).tap();
+    await dialog.waitFor({ state: "hidden" });
+    await button("更新内核").tap();
+    await dialog.getByText(/从 v1.19.35 更新至 v1.20.0/).waitFor();
+    await dialog.getByText(service.enabled ? /重启代理服务/ : /代理保持停用/).waitFor();
+    assert.deepEqual(writes, [{ action: "check-update", revision }]);
+    await layout();
+    await button("确认").tap();
+    await kernel.getByText("50%", { exact: true }).waitFor();
+    await page.getByText("更新中", { exact: true }).waitFor();
+    assert.ok(await button("检查更新").isDisabled());
+    await layout();
+    state.task = { state: "failed", action: "update", reason: "内核下载失败" };
+    await kernel.getByText("内核下载失败").waitFor();
+    await button("重试更新").tap();
+    await button("确认").tap();
+    await kernel.getByText("50%", { exact: true }).waitFor();
+    service.version = service.recommended;
+    service.rollback = true;
+    state.task = { state: "success", action: "update" };
+    await kernel.getByText("更新成功").waitFor();
+    await kernel.getByText("当前版本 v1.20.0").waitFor();
+    await page.getByText(service.enabled ? "运行中" : "已停用").waitFor();
+    await button("回退内核").waitFor();
+    assert.equal(await button("更新内核").count(), 0);
+    assert.deepEqual(writes.slice(1), Array(2).fill({ action: "update", revision: packageRevision }));
+    await layout();
+  });
+
   test(width + "px 内核卡片显示下载百分比和容量, 刷新后接续进度, 安装期间显示当前步骤", async t => {
     const { page, state, button, visit, layout } = await open(t, width);
     state.service.installed = state.service.running = state.service.enabled = false;
@@ -183,6 +255,58 @@ for (const width of [320, 1280]) {
   });
 }
 
+test("内核检查失败后重新检查, 已是最新版本时保留检查入口", async t => {
+  const { page, state, button, visit } = await open(t, 320);
+  await page.route("**/api/session/proxy", route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    state.task = { action: "check-update", state: "failed", reason: "检查版本失败" };
+    if (state.service.latest) state.task = { action: "check-update", state: "success" };
+    return route.fulfill({ status: 202, json: state });
+  });
+  await visit("proxy");
+  await button("检查更新").tap();
+  await page.getByText("检查版本失败").waitFor();
+  state.service.latest = state.service.version;
+  await button("重新检查").tap();
+  await page.getByText("已是最新版本").waitFor();
+  assert.equal(await button("更新内核").count(), 0);
+  await button("检查更新").waitFor();
+});
+
+test("内核确认弹窗锁定检查结果, 目标变化时重读并重新确认", async t => {
+  const { page, state, button, dialog, writes, visit } = await open(t, 1280);
+  const { service } = state;
+  function release(version: string, revision: string) {
+    service.downloadUrl = service.downloadUrl.replaceAll(service.recommended, version);
+    service.latest = service.recommended = version;
+    service.packageRevision = revision;
+  }
+  await page.route("**/api/session/proxy", route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const command = route.request().postDataJSON();
+    writes.push(command);
+    if (command.revision !== service.packageRevision) return route.fulfill({ status: 412 });
+    service.version = service.recommended;
+    state.task = { action: "update", state: "success" };
+    return route.fulfill({ status: 202, json: state });
+  });
+  release("v1.20.0", "b".repeat(32));
+  await visit("proxy");
+  await button("更新内核").tap();
+  await dialog.getByText(/更新至 v1.20.0/).waitFor();
+  release("v1.21.0", "c".repeat(32));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.getByText(/可更新至 v1.21.0/).waitFor();
+  await dialog.getByText(/更新至 v1.20.0/).waitFor();
+  await button("确认").tap();
+  await page.getByText(/代理配置已变化/).waitFor();
+  await button("更新内核").tap();
+  await dialog.getByText(/更新至 v1.21.0/).waitFor();
+  await button("确认").tap();
+  await page.getByText("更新成功").waitFor();
+  assert.deepEqual(writes, ["b", "c"].map(v => ({ action: "update", revision: v.repeat(32) })));
+});
+
 test("折叠侧栏显示代理菜单, 本地上传确认, 自定义分流规则", async t => {
   const { page, button, visit, state, writes, layout } = await open(t, 1280);
   state.service.installed = state.service.running = state.service.enabled = false;
@@ -229,6 +353,7 @@ test("手动上传失败后保留入口, 重新上传并轮询任务, 自动刷�
   const { page, button, state, visit, layout } = await open(t, 320);
   state.service.installed = state.service.running = state.service.enabled = false;
   state.service.size = 7;
+  state.service.packageRevision = "b".repeat(32);
   let uploads = 0;
   await page.route("**/api/session/proxy/upload?revision=*", route => {
     uploads++;
@@ -237,7 +362,7 @@ test("手动上传失败后保留入口, 重新上传并轮询任务, 自动刷�
     assert.equal(req.headers()["content-type"], "application/octet-stream");
     assert.equal(req.headers()["x-capybara-request"], "1");
     assert.equal(req.postDataBuffer()?.toString(), "archive");
-    assert.equal(new URL(req.url()).searchParams.get("revision"), state.service.revision);
+    assert.equal(new URL(req.url()).searchParams.get("revision"), state.service.packageRevision);
     state.task = { state: "running", action: "upload", progress: "正在检查安装包" };
     return route.fulfill({ status: 202, json: state });
   });

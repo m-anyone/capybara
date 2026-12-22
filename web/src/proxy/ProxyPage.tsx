@@ -18,7 +18,7 @@ export function ProxyPage({ page, onChange }: { page: Page; onChange: SessionCha
   const { panel, error, retry } = useProxy(onChange, page === "proxy" ? 5000 : 30000);
   const View = views[page];
   const task = panel?.state.task;
-  const showInKernelCard = task && page === "proxy" && isKernelInstall(task);
+  const showInKernelCard = task && page === "proxy" && (isKernelInstall(task) || task.action === "check-update");
   const actionPage = task?.action === "refresh-rules" ? "proxy-rules"
     : task?.action === "test" || task?.action === "refresh" ? "proxy-subscriptions" : "proxy";
   return (

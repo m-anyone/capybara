@@ -44,8 +44,15 @@
 .proxy-nodes .checkbox__control, .proxy-nodes .checkbox__content > span.text-xs { margin-top: 2px; }
 @media (max-width: 680px) {
   .proxy-card { padding: 16px; gap: 14px; }
+  .kernel-actions { width: 100%; }
+  .kernel-actions .button { flex: 1 0 auto; gap: 4px; padding-inline: 8px; }
+  .kernel-actions:has(> :nth-child(4)) .button { flex-basis: 40%; }
   .proxy-stats { grid-template-columns: 1fr; }
   .proxy-stats div { display: flex; justify-content: space-between; align-items: center; }
   .proxy-stats dd { @apply text-base; margin: 0; }
   .textarea { font-size: 16px; }
+}
+/* 窄屏优先为三个常用操作保留完整文字和触控高度. */
+@media (max-width: 359px) {
+  .kernel-actions .button > svg { display: none; }
 }

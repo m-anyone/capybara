@@ -61,6 +61,30 @@ test("下载进度接受从零到完整包的字节数, 拒绝越界和错误类
   }
 });
 
+test("内核检查与更新仅提交动作和对应的版本, 手动下载链接与安装目标一致", async t => {
+  const state = proxyState();
+  const { service } = state;
+  service.packageRevision = "b".repeat(32);
+  service.latest = service.recommended;
+  const api = t.mock.method(globalThis, "fetch", async () => Response.json(state, { status: 202 }));
+  const commands = [
+    { action: "check-update", revision: service.revision },
+    { action: "update", revision: service.packageRevision },
+  ] as const;
+  for (const command of commands) assert.deepEqual(await changeProxy(command), state);
+  for (const [i, { arguments: [url, init] }] of api.mock.calls.entries()) {
+    assert.equal(url, "/api/session/proxy");
+    assert.equal(init.method, "POST");
+    assert.equal(init.mode, "same-origin");
+    assert.deepEqual(JSON.parse(init.body), commands[i]);
+  }
+  for (const invalid of [{ packageRevision: "short" }, { latest: "v2.0.0-rc" }, { recommended: "v1.20.0" },
+    { downloadUrl: service.downloadUrl.replace("arm64", "amd64") }]) {
+    api.mock.mockImplementation(() => Response.json({ ...state, service: { ...service, ...invalid } }));
+    await assert.rejects(loadProxy(), /响应异常/);
+  }
+});
+
 test("校验代理版本和手动下载地址, 接受空列表, 提示会话过期和冲突", async t => {
   const state = proxyState();
   const api = t.mock.method(globalThis, "fetch", async () => Response.json({ ...state, devices: null }));

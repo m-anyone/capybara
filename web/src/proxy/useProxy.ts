@@ -4,6 +4,12 @@ import { message, SessionError } from "../api/session";
 
 export type SessionChange = (session: null) => void;
 
+const preparation: Partial<Record<ProxyChange["action"], string>> = {
+  install: "正在准备安装 Mihomo",
+  "check-update": "正在检查 Mihomo 更新",
+  update: "正在准备更新 Mihomo",
+};
+
 export interface ProxyPanel {
   state: ProxyState;
   onChange: SessionChange;
@@ -88,8 +94,9 @@ export function useProxy(onChange: SessionChange, interval: number) {
     }
   }
   // 请求受理前先显示准备阶段. 保留上次读到的状态, 请求失败后仍可重试.
-  const view: ProxyState | undefined = state && sending === "install"
-    ? { ...state, task: { state: "running", action: sending, progress: "正在准备安装 Mihomo" } }
+  const progress = sending && preparation[sending];
+  const view: ProxyState | undefined = state && progress
+    ? { ...state, task: { state: "running", action: sending, progress } }
     : state;
   const panel = view && { state: view, onChange, busy, save, error, clearError: () => setError("") };
   return { panel, error: readError || error, retry };
