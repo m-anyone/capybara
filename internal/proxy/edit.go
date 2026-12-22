@@ -27,6 +27,7 @@ type Command struct {
 	Action      string     `json:"action"`
 	Revision    string     `json:"revision"`
 	ID          string     `json:"id"`
+	IDs         []string   `json:"ids"`
 	Name        string     `json:"name"`
 	URL         string     `json:"url"`
 	AutoUpdate  *bool      `json:"autoUpdate"`
@@ -84,6 +85,10 @@ func (c Config) check(q Command) error {
 		} else if q.ID != "" || (q.Action != "group" && q.Action != "subscription") {
 			return ErrChanged
 		}
+	case "subscription-order":
+		expected = openwrt.Revision(outletIDs(c.Subscriptions, c.SubscriptionOrder))
+	case "group-order":
+		expected = openwrt.Revision(outletIDs(c.Groups, c.GroupOrder))
 	case "device":
 		if i := c.device(openwrt.DeviceMAC(q.MAC)); i >= 0 {
 			expected = openwrt.Revision(c.Devices[i])
@@ -147,6 +152,9 @@ func (c *Config) edit(q Command) error {
 			}
 			s.ID = "s" + randomHex(8)
 			c.Subscriptions = append(c.Subscriptions, s)
+			if c.SubscriptionOrder != nil {
+				c.SubscriptionOrder = append(c.SubscriptionOrder, s.ID)
+			}
 		}
 	case "group":
 		if q.Strategy != "fallback" && q.Strategy != "url-test" || q.Members == nil {
@@ -164,7 +172,20 @@ func (c *Config) edit(q Command) error {
 			}
 			g.ID = "g" + randomHex(8)
 			c.Groups = append(c.Groups, g)
+			if c.GroupOrder != nil {
+				c.GroupOrder = append(c.GroupOrder, g.ID)
+			}
 		}
+	case "subscription-order":
+		if len(q.IDs) == 0 || orderedOutlets(c.Subscriptions, q.IDs) == nil {
+			return ErrInvalid
+		}
+		c.SubscriptionOrder = slices.Clone(q.IDs)
+	case "group-order":
+		if len(q.IDs) == 0 || orderedOutlets(c.Groups, q.IDs) == nil {
+			return ErrInvalid
+		}
+		c.GroupOrder = slices.Clone(q.IDs)
 	case "delete":
 		if c.Rules.UpdateTarget == q.ID {
 			return ErrReferenced
@@ -183,9 +204,11 @@ func (c *Config) edit(q Command) error {
 		}
 		if i := c.subscription(q.ID); i >= 0 {
 			c.Subscriptions = slices.Delete(c.Subscriptions, i, i+1)
+			c.SubscriptionOrder = slices.DeleteFunc(c.SubscriptionOrder, func(id string) bool { return id == q.ID })
 		} else {
 			i := c.group(q.ID)
 			c.Groups = slices.Delete(c.Groups, i, i+1)
+			c.GroupOrder = slices.DeleteFunc(c.GroupOrder, func(id string) bool { return id == q.ID })
 		}
 	case "device":
 		mac := openwrt.DeviceMAC(q.MAC)
