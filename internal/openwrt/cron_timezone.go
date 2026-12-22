@@ -3,6 +3,7 @@ package openwrt
 import (
 	"context"
 	"errors"
+	"strings"
 )
 
 // 所有时区操作按 system -> cron 顺序持锁, 从快照到回滚期间保护重启计划和归档任务.
@@ -34,7 +35,7 @@ func (m cronManager) reloadTimezone(ctx context.Context) error {
 // 只在存在受管任务时刷新 crond. 守护进程是否运行和开机自启分别记录.
 func (m cronManager) timezoneState(ctx context.Context) (cronState, error) {
 	file, section, err := m.load()
-	if err != nil || !section.plan.Enabled {
+	if (err != nil || !section.plan.Enabled) && !strings.Contains(file.body, taskCommand) {
 		if entry, err := trafficCronEntry(file.body); err != nil || entry == "" {
 			return cronState{}, nil
 		}
