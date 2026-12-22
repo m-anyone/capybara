@@ -38,6 +38,11 @@ async function open(t: TestContext, width: number) {
         if (body.revision !== (state.devices[0]?.revision ?? "")) return route.fulfill({ status: 412 });
         state.devices = body.mode === "direct" ? [] : [{ ...body, revision: "d".repeat(32) }];
       }
+      if (body.action === "rule-update-target") {
+        if (body.revision !== state.rules.updateRevision) return route.fulfill({ status: 412 });
+        state.rules.updateTarget = body.target;
+        state.rules.updateRevision = writes.length.toString(16).padStart(32, "0");
+      }
     }
     return route.fulfill({ json: state });
   });
@@ -57,6 +62,38 @@ async function open(t: TestContext, width: number) {
 }
 
 for (const width of [320, 1280]) {
+  test(width + "px 规则库选择更新出口, 提示空分组, 按新版本更新并保护引用", async t => {
+    const { page, state, button, tab, dialog, visit, layout, writes } = await open(t, width);
+    const revision = state.rules.updateRevision;
+    await visit("proxy-rules");
+    await page.locator(".proxy-line").filter({ has: button("更换出口") }).getByText("直连", { exact: true }).waitFor();
+    await button("更换出口").tap();
+    assert.ok(await button("保存").isDisabled());
+    const select = dialog.getByRole("button", { name: /更新出口/ });
+    await select.tap();
+    await page.getByRole("option", { name: "分组 · 已失效" }).tap();
+    await dialog.getByText(/分组为空, 规则库将沿用/).waitFor();
+    await layout();
+    await select.tap();
+    await page.getByRole("option", { name: "分组 · 工作" }).tap();
+    assert.equal(writes.length, 0);
+    await button("保存").tap();
+    await dialog.waitFor({ state: "hidden" });
+    await page.getByText("分组 · 工作", { exact: true }).waitFor();
+    await layout();
+    await button("更新规则库").tap();
+    await visit("proxy-groups");
+    await tab("工作").tap();
+    await button("删除").tap();
+    await dialog.getByText(/规则库正在使用此出口/).waitFor();
+    assert.ok(await dialog.getByRole("button", { name: "删除", exact: true }).isDisabled());
+    await layout();
+    assert.deepEqual(writes, [
+      { action: "rule-update-target", target: "g0", revision },
+      { action: "refresh-rules", revision: "1".padStart(32, "0") },
+    ]);
+  });
+
   test(width + "px 主动检查 Mihomo 更新, 确认后下载, 失败重试并保留启停状态", async t => {
     const { page, state, button, dialog, visit, layout, writes } = await open(t, width);
     const { service } = state;
@@ -431,6 +468,48 @@ for (const width of [320, 1280]) {
     ]);
   });
 }
+
+test("规则库直连更新失败且暂无代理出口时, 引导添加订阅", async t => {
+  const { page, state, button, visit, writes, layout } = await open(t, 390);
+  state.subscriptions = [];
+  state.groups = [];
+  state.task = { state: "failed", action: "refresh-rules", reason: "IP 规则上次直连更新失败, 可更换出口后重试" };
+  await visit("proxy-rules");
+  await page.getByRole("alert").filter({ hasText: /直连更新失败/ }).waitFor();
+  assert.equal(await button("更换出口").count(), 0);
+  await layout();
+  await page.getByRole("link", { name: "添加订阅" }).tap();
+  await button("添加订阅").waitFor();
+  assert.deepEqual(writes, []);
+});
+
+test("停用时可更换规则库更新出口, 冲突后核对最新订阅并改回直连", async t => {
+  const { page, state, button, dialog, visit, writes } = await open(t, 320);
+  const original = state.rules.updateRevision;
+  state.service.running = state.service.enabled = false;
+  await visit("proxy-rules");
+  await button("更换出口").tap();
+  const select = dialog.getByRole("button", { name: /更新出口/ });
+  await select.tap();
+  await page.getByRole("option", { name: "订阅 · 订阅 A" }).tap();
+  state.rules.updateTarget = "s1";
+  state.rules.updateRevision = "b".repeat(32);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.locator(".proxy-card").getByText("订阅 · 订阅 B", { exact: true }).waitFor();
+  await button("保存").tap();
+  await page.getByText(/代理配置已变化/).waitFor();
+  await button("更换出口").tap();
+  await select.tap();
+  await page.getByRole("option", { name: "直连" }).tap();
+  await button("保存").tap();
+  await dialog.waitFor({ state: "hidden" });
+  await page.locator(".proxy-line").filter({ has: button("更换出口") }).getByText("直连", { exact: true }).waitFor();
+  assert.ok(await button("更新规则库").isDisabled());
+  assert.deepEqual(writes, [
+    { action: "rule-update-target", target: "s0", revision: original },
+    { action: "rule-update-target", target: "", revision: "b".repeat(32) },
+  ]);
+});
 
 test("内核检查失败后重新检查, 已是最新版本时保留检查入口", async t => {
   const { page, state, button, visit } = await open(t, 320);

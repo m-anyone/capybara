@@ -78,6 +78,27 @@ test("代理配置和手动上传均按同源接口和原版本请求, 文件原
   assert.equal(api.mock.callCount(), 2);
 });
 
+test("规则库更新出口接受直连和已有出口, 保存与手动更新使用独立版本", async t => {
+  const state = proxyState();
+  const api = t.mock.method(globalThis, "fetch", async () => Response.json(state));
+  for (const target of ["", "s0", "g0"]) {
+    state.rules.updateTarget = target;
+    assert.deepEqual(await loadProxy(), state);
+  }
+  const revision = state.rules.updateRevision;
+  for (const command of [{ action: "rule-update-target", revision, target: "g0" }, { action: "refresh-rules", revision }] as const) {
+    await changeProxy(command);
+    const [url, init] = api.mock.calls.at(-1)!.arguments;
+    assert.equal(url, "/api/session/proxy");
+    assert.equal(init.mode, "same-origin");
+    assert.deepEqual(JSON.parse(init.body), command);
+  }
+  for (const invalid of [{ updateRevision: "bad" }, { updateTarget: "gone" }, { updateTarget: null }]) {
+    api.mock.mockImplementation(() => Response.json({ ...state, rules: { ...state.rules, ...invalid } }));
+    await assert.rejects(loadProxy(), /响应异常/);
+  }
+});
+
 test("订阅周期只接受 1, 12, 24 小时和手动更新", async t => {
   const state = proxyState();
   const sub = state.subscriptions[0];

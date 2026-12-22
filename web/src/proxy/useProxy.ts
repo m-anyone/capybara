@@ -5,6 +5,7 @@ import { message, SessionError } from "../api/session";
 export type SessionChange = (session: null) => void;
 
 const preparation: Partial<Record<ProxyChange["action"], string>> = {
+  "refresh-rules": "正在更新域名和 IP 规则库",
   install: "正在准备安装 Mihomo",
   "check-update": "正在检查 Mihomo 更新",
   update: "正在准备更新 Mihomo",

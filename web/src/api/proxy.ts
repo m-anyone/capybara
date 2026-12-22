@@ -44,7 +44,15 @@ export interface Group extends Destination {
 
 export type DeviceProxy = { mac: string; revision: string; mode: "smart" | "global"; target: string };
 export type RuleEntry = { mode: "direct" | "proxy"; value: string; remark?: string };
-export type ProxyRules = { revision: string; direct: string[]; proxy: string[]; updatedAt?: number; error?: string };
+export interface ProxyRules {
+  revision: string;
+  direct: string[];
+  proxy: string[];
+  updateTarget?: string;
+  updateRevision: string;
+  updatedAt?: number;
+  error?: string;
+}
 export interface ProxyState {
   service: ProxyService;
   task: {
@@ -68,6 +76,7 @@ export type ProxyCommand = { revision: string } & (
   | { action: "delete" | "refresh" | "test"; id: string }
   | { action: "device"; mac: string; mode: DeviceProxy["mode"] | "direct"; target: string }
   | { action: "rules"; direct: string[]; proxy: string[] }
+  | { action: "rule-update-target"; target: string }
 );
 export type ProxyChange = ProxyCommand | { action: "upload"; revision: string; file: File };
 
@@ -94,6 +103,7 @@ function destination(row: Destination) {
 function valid(data: ProxyState) {
   const { service, rules, task } = data ?? {};
   if (!service || !rules || !task || !isRevision(service.revision) || !isRevision(rules.revision)
+    || !isRevision(rules.updateRevision)
     || (service.packageRevision !== undefined && !isRevision(service.packageRevision))
     || !["idle", "running", "failed", "success"].includes(task.state)
     || (task.downloaded !== undefined && (!Number.isSafeInteger(task.downloaded)
@@ -123,7 +133,9 @@ function valid(data: ProxyState) {
         || (sub.error !== undefined && !text(sub.error))) return false;
       if (sub.nodes === null) sub.nodes = [];
       return Array.isArray(sub.nodes) && sub.nodes.every(n => text(n?.name) && typeof n.alive === "boolean" && count(n.delay));
-    });
+    })
+    && (rules.updateTarget === undefined || rules.updateTarget === ""
+      || data.groups.some(g => g.id === rules.updateTarget) || data.subscriptions.some(s => s.id === rules.updateTarget));
 }
 
 async function read(response: Response): Promise<ProxyState | null> {
