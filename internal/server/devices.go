@@ -35,11 +35,19 @@ func (a *api) devices(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	// 全部设备共用一次采样. 给可选的流量服务单独限时, 超时后仍返回设备信息.
+	var totals map[string]uint64
+	if len(rows) > 0 {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		totals = a.traffic.ThreeDayTotals(ctx, a.router, rows)
+		cancel()
+	}
 	writeJSON(w, struct {
-		Devices    []openwrt.Device `json:"devices"`
-		RouterTime string           `json:"routerTime,omitempty"`
-		TimeZone   string           `json:"timeZone,omitempty"`
-	}{rows, routerTime, zone})
+		Devices    []openwrt.Device  `json:"devices"`
+		RouterTime string            `json:"routerTime,omitempty"`
+		TimeZone   string            `json:"timeZone,omitempty"`
+		Traffic3d  map[string]uint64 `json:"traffic3d,omitempty"`
+	}{rows, routerTime, zone, totals})
 }
 
 // 读取列表与清理共用同一份 MAC 视图. 自动识别的设备名仅用于展示.

@@ -103,6 +103,39 @@ func TestDeviceTraffic(t *testing.T) {
 	})
 }
 
+func TestDeviceListThreeDayTotals(t *testing.T) {
+	const idle = "02:ab:cd:ef:12:35"
+	router := &fakeRouter{devices: []openwrt.Device{
+		{MAC: trafficMAC, Connection: "wired"}, {MAC: idle, Connection: "wired"},
+	}}
+	h := newHandler(t, router)
+	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
+	read := func() map[string]uint64 {
+		t.Helper()
+		resp := settingRequest(h, c, devicesPath, "GET", "", nil)
+		var data struct {
+			Devices []openwrt.Device  `json:"devices"`
+			Totals  map[string]uint64 `json:"traffic3d"`
+		}
+		if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &data) != nil || len(data.Devices) != 2 {
+			t.Fatal(resp.Code, resp.Body.String())
+		}
+		return data.Totals
+	}
+	// 与详情中的近3天一致, 包含当天和前天的上下行流量. 离线后仍可查看同一份统计.
+	for range 2 {
+		got := read()
+		if zero, ok := got[idle]; !ok || zero != 0 || got[trafficMAC] != 112+224 || len(got) != 2 {
+			t.Fatal(got)
+		}
+		router.devices = router.devices[1:]
+	}
+	router.zone = "monthly"
+	if totals := read(); totals != nil {
+		t.Fatal(totals)
+	}
+}
+
 type blockedTrafficRouter struct {
 	*fakeRouter
 	release chan struct{}

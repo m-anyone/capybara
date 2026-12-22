@@ -35,8 +35,10 @@ func (a *api) deviceTraffic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(struct {
-		traffic.Report
-		ArchiveIssue *archiveIssue `json:"archiveIssue,omitempty"`
-	}{report, a.archiveIssue(r.Context())})
+	_ = json.NewEncoder(w).Encode(trafficResponse{report, a.archiveIssue(r.Context())})
+}
+
+type trafficResponse struct {
+	traffic.Report
+	ArchiveIssue *archiveIssue `json:"archiveIssue,omitempty"`
 }
