@@ -42,7 +42,7 @@ func (c *Client) withDoHLock(ctx context.Context, cmd *doh.Command) error {
 	if _, err := os.Lstat(c.dohPath(dohJournal)); errors.Is(err, os.ErrNotExist) && cmd == nil {
 		return nil
 	}
-	unlock, err := lockDeviceDHCP(ctx)
+	unlock, err := c.lockDeviceDHCP(ctx)
 	if err != nil {
 		return err
 	}
@@ -103,7 +103,7 @@ func (c *Client) withDoHLock(ctx context.Context, cmd *doh.Command) error {
 		wait, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
 		defer cancel()
 		var lockErr error
-		unlock, lockErr = lockDeviceDHCP(wait)
+		unlock, lockErr = c.lockDeviceDHCP(wait)
 		if lockErr != nil {
 			return doh.ErrRecovery
 		}

@@ -33,6 +33,7 @@ type Client struct {
 	wan                  wanSampler
 	timezoneCronPath     string
 	timezoneRecoveryPath string
+	dhcpLockPath         string
 	deviceNamePath       string
 	deviceIPPath         string
 	managementPorts      string
@@ -61,6 +62,7 @@ func New() *Client {
 		shadowPath:           "/etc/shadow",
 		timezoneCronPath:     RootCrontabPath,
 		timezoneRecoveryPath: "/var/run/capybara-timezone.json",
+		dhcpLockPath:         "/var/run/capybara-dhcp.lock",
 		deviceNamePath:       "/var/run/capybara-device-hostname.json",
 		deviceIPPath:         "/var/run/capybara-device-ip.json",
 		run:                  (*exec.Cmd).Run,

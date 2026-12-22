@@ -26,7 +26,7 @@ type dohFixture struct {
 }
 
 func newDoHFixture(t *testing.T, fresh bool) *dohFixture {
-	f := &dohFixture{Client: New(), t: t, dns: dohUpstream{Instance: "main", Server: []string{"9.9.9.9"}, ResolvFile: "/tmp/resolv.conf.d/resolv.conf.auto"}}
+	f := &dohFixture{Client: testClient(t), t: t, dns: dohUpstream{Instance: "main", Server: []string{"9.9.9.9"}, ResolvFile: "/tmp/resolv.conf.d/resolv.conf.auto"}}
 	f.dohRoot = t.TempDir()
 	f.stat = func(path string) (os.FileInfo, error) { return os.Stat(f.dohPath(path)) }
 	f.run = f.command
