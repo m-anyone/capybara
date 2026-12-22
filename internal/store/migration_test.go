@@ -31,7 +31,7 @@ func TestNewDatabaseTables(t *testing.T) {
 
 func TestReopenVersion10(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data", "test.db")
-	raw, err := connect(path)
+	raw, err := OpenPrivate(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestReopenVersion10(t *testing.T) {
 
 func TestDeviceHistoryMigrationRollback(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data", "test.db")
-	raw, err := connect(path)
+	raw, err := OpenPrivate(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestInitializationAbortAndRetry(t *testing.T) {
 
 func TestRejectIncompatibleSchema(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data", "test.db")
-	raw, err := connect(path)
+	raw, err := OpenPrivate(path)
 	if err != nil {
 		t.Fatal(err)
 	}

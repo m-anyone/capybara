@@ -23,7 +23,7 @@ type Migration struct {
 
 // Prepare 返回后由调用方 defer Close, 启动中断时 SQLite 会回滚未提交的迁移.
 func Prepare(path string) (*Migration, error) {
-	db, err := connect(path)
+	db, err := OpenPrivate(path)
 	if err != nil {
 		return nil, err
 	}
