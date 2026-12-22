@@ -158,6 +158,11 @@ func (s startup) run(ctx context.Context, web fs.FS, program *update.Program, fa
 			return errors.Join(err, program.RefreshInstallation(path))
 		}
 	}
+	rt.SampleTraffic = func(ctx context.Context) {
+		if err := sampleTraffic(ctx, device, db); err != nil && ctx.Err() == nil {
+			archiveFailure(err)
+		}
+	}
 	rt.ScheduleTraffic = func(ctx context.Context, apply bool, expected string) (openwrt.ArchiveSchedule, error) {
 		// 已登记的归档命令继续使用稳定的数据库入口.
 		return device.TrafficSchedule(ctx, s.cronPath, apply, expected)

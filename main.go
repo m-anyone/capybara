@@ -10,11 +10,13 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"capybara/internal/diagnostics"
 	"capybara/internal/openwrt"
 	"capybara/internal/rebootlock"
 	"capybara/internal/store"
+	"capybara/internal/traffic"
 	"capybara/internal/update"
 )
 
@@ -26,7 +28,7 @@ var assets embed.FS
 // 发布构建与侧边栏共用同一个版本标签.
 var version string
 
-const usage = "usage: capybara install | capybara uninstall | capybara [-db path] [-listen address] [config [options] | version | record-shutdown | archive-traffic | run-task trigger id revision]"
+const usage = "usage: capybara install | capybara uninstall | capybara [-db path] [-listen address] [config [options] | version | record-shutdown | sample-traffic | archive-traffic | run-task trigger id revision]"
 
 func main() {
 	flag.Usage = func() {
@@ -37,7 +39,7 @@ func main() {
 	dbPath := flag.String("db", store.DefaultPath, "SQLite database file in a private directory")
 	flag.Parse()
 	if err := run(*addr, *dbPath, flag.Args()); err != nil {
-		if flag.NArg() == 1 && flag.Arg(0) == archiveCommand {
+		if flag.NArg() == 1 && (flag.Arg(0) == archiveCommand || flag.Arg(0) == sampleCommand) {
 			archiveFailure(err)
 		} else if flag.NArg() > 0 && flag.Arg(0) != "record-shutdown" {
 			fmt.Fprintln(os.Stderr, err)
@@ -84,7 +86,8 @@ func run(addr, path string, args []string) error {
 	}
 	shutdown := len(args) == 1 && args[0] == "record-shutdown"
 	archive := len(args) == 1 && args[0] == archiveCommand
-	if len(args) > 0 && args[0] != "config" && !shutdown && !archive {
+	sample := len(args) == 1 && args[0] == sampleCommand
+	if len(args) > 0 && args[0] != "config" && !shutdown && !archive && !sample {
 		return errors.New(usage)
 	}
 	// 关机记录在系统已经进入关机流程后执行. 常规启动、配置命令和升级先保护数据库迁移.
@@ -100,6 +103,9 @@ func run(addr, path string, args []string) error {
 		if err := update.SyncInstalled(); err != nil {
 			return update.ErrStorage
 		}
+		if sample {
+			return runTrafficSample(path)
+		}
 		if archive {
 			return runTrafficArchive(path)
 		}
@@ -109,7 +115,12 @@ func run(addr, path string, args []string) error {
 		}
 		defer db.Close()
 		if shutdown {
-			return recordShutdown(db, openwrt.New())
+			device := openwrt.New()
+			powerErr := recordShutdown(db, device)
+			ctx, stop := context.WithTimeout(context.Background(), 3*time.Second)
+			defer stop()
+			_ = traffic.CaptureWAN(ctx, device, db)
+			return powerErr
 		}
 		return configure(context.Background(), db, args[1:], os.Stdout)
 	}

@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// 所有时区操作按 system -> cron 顺序持锁, 从快照到回滚期间保护重启计划和归档任务.
+// 所有时区操作按 system -> cron 顺序持锁, 从快照到回滚期间保护各项受管计划.
 func lockTimezone(ctx context.Context) (func(), error) {
 	system, err := lockSystem(ctx)
 	if err != nil {
@@ -35,10 +35,9 @@ func (m cronManager) reloadTimezone(ctx context.Context) error {
 // 只在存在受管任务时刷新 crond. 守护进程是否运行和开机自启分别记录.
 func (m cronManager) timezoneState(ctx context.Context) (cronState, error) {
 	file, section, err := m.load()
-	if (err != nil || !section.plan.Enabled) && !strings.Contains(file.body, taskCommand) {
-		if entry, err := trafficCronEntry(file.body); err != nil || entry == "" {
-			return cronState{}, nil
-		}
+	if (err != nil || !section.plan.Enabled) && !strings.Contains(file.body, taskCommand) &&
+		!archiveCommand.present(file.body) && !sampleCommand.present(file.body) {
+		return cronState{}, nil
 	}
 	state, err := m.state(ctx)
 	if errors.Is(err, ErrCronMissing) {
