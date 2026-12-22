@@ -26,7 +26,7 @@ type Source interface {
 }
 
 type ResetStore interface {
-
+	TrafficCalendar(ctx context.Context, first, mac string) (store.TrafficCalendar, error)
 	TrafficArchive(context.Context) (store.TrafficArchive, error)
 	TrafficArchiveRange(ctx context.Context, first, until string) (store.TrafficArchive, error)
 	TrafficArchiveVersion(context.Context) (string, error)
@@ -188,10 +188,10 @@ func (h *History) Report(ctx context.Context, src Source, mac string) (Report, e
 			for i := range r.Totals {
 				r.Totals[i], r.States[i] = increment, ready
 			}
-			return r, nil
+			return h.calendarReport(ctx, r, s, reset)
 		}
 	}
 	r.Totals[0], r.States[0] = s.row, ready
 	h.includeHistory(ctx, src, &r, reset)
-	return r, nil
+	return h.calendarReport(ctx, r, s, reset)
 }
