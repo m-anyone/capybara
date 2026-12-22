@@ -126,6 +126,14 @@ HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423
   - 综合编辑用 `update` 携带变更字段, 其中 `access` 包含原权限快照. 例如从单频扩为双频时, `expectedRadios` 为 `["radio0"]`, `update.radios` 为 `["radio0","radio1"]`. 无线密码通过标准输入传给配置脚本.
 - `PUT /api/session/wifi-radio` 修改共享无线网卡. 热点和网卡写入返回 HTTP 424 时, 服务将自动重试待恢复的编辑. HTTP 409 带有 `X-Capybara-WiFi-Recovered: 1` 表示上次编辑已恢复, 本次操作需重新读取配置并确认后提交.
 
+## WebDAV 同步
+
+[使用与文件格式](webdav.md). 三个接口均需登录和同源校验. 写操作均使用 POST 和 JSON, 带 `X-Capybara-Request: 1`.
+
+- `GET /api/session/webdav` 返回 `revision`, `address`, `username` 和 `hasPassword`. POST 提交 `action` (`test`, `save`, `clear`), 当前 `revision`, `address`, `username`, `password`. 测试使用本次草稿并返回已保存设置, 清除时三个文本字段传空字符串.
+- `GET /api/session/proxy/rules-sync` 和 `GET /api/session/hosts/sync` 分别返回 `revision`, `configured`, `enabled`, `running`, `lastAt` 和 `nextAt` (Unix 秒, 0 表示暂无). 可选字段有 `error`, `cron`, `missing` 和 `conflicts`. 每个冲突包含 `id` 以及上次同步、本地、远端三份记录 `base`, `local`, `remote`. 缺少的记录表示该端没有此项.
+- 同路径 POST 提交 `action` (`enable`, `disable`, `sync`, `resolve`, `restore`, `repair`), 原 `revision` 和 `choices`. 处理冲突时用 `choices` 将每个冲突 ID 映射到 `local` 或 `remote`, 其余操作传 `{}`. 请求返回当前状态, 后台同步期间轮询 GET. 状态过期返回 412, 正在处理时返回 423. 系统恢复任务 ID 为 `rules-sync`.
+
 ## 服务设置与恢复
 
 - `/api/session/settings` 使用 GET 查询实际端口和启动参数覆盖状态, PUT 提交 `port` 和原端口 `expectedPort`. `/api/session/logs` 使用 PUT 提交 `debug` 和 `expectedDebugUntil`, 后者取自 GET 返回的 `debugUntil` (关闭时为 `null`). 两个接口均用 HTTP 412 提示配置已变化.

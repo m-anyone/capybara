@@ -88,6 +88,18 @@ capybara config -session-ttl 72h
 
 运行 `npm --prefix web run test:mobile` 构建并检查手机横竖屏布局, 图标与文字对齐, 菜单导航和表单操作. 首次使用时先在 `web` 目录执行 `npm ci` 和 `npx playwright install chromium`. 测试通过 Playwright 提供本地模拟数据.
 
+### WebDAV 同步测试
+
+在项目根目录执行 `go test -race ./internal/webdav ./internal/rulesync ./internal/server ./internal/openwrt ./internal/proxy ./internal/firmware`. 用例通过本机临时 HTTP 服务模拟两台路由器共用一个目录, 覆盖条件写入, 离线删除, 逐条冲突确认, DNS 重载中断, 计划恢复和备份. 前端构建后在 `web` 目录执行 `node --test tests/browser/webdav.test.ts` 检查手机和桌面交互.
+
+在 OpenWrt ARM64 调试机验证独立命令时, 先在开发机编译 `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go test -c -ldflags="-s -w" -o build/webdav-openwrt.test .`. 将测试程序放到调试虚拟机的私有临时目录, 执行以下命令.
+
+```sh
+CAPYBARA_TEST_WEBDAV=1 ./webdav-openwrt.test -test.run '^TestWebDAVStandaloneOpenWrt$' -test.timeout=60s -test.v
+```
+
+[集成测试](../sync_webdav_linux_test.go)为每次调用创建独立进程, 在临时根目录读取整点命令和私有连接设置. 通过回环 WebDAV 服务和真实 UCI 验证下载, 重复执行, 保留管理员记录及上传本机修改. 测试用 dnsmasq 脚本记录重载次数.
+
 ### 代理集成测试
 
 从 [Mihomo v1.19.35 官方发布页](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.35)选择与开发机系统和架构匹配的压缩包, 核对摘要后解压到 `build/mihomo`. 在项目根目录执行以下命令.
