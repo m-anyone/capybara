@@ -11,6 +11,7 @@ import type { RecoveryCommand } from "./recovery";
 import type { ProxyCommand } from "./proxy";
 import type { RebootPlan } from "./reboot";
 import type { TaskCommand, TaskEndpoint } from "./tasks";
+import type { TrafficHistory } from "./traffic";
 import type { UpdateCommand } from "./update";
 import type { WiFiAccess, WiFiInput, WiFiRadioInput, WiFiRef, WiFiUpdate } from "./wifi";
 
@@ -22,10 +23,14 @@ export interface NetworkInterface {
   uptime: number;
   // WAN 接口两次采样之间的平均字节数/秒.
   rate?: { download: number; upload: number };
+  // WAN 网络设备的原生累计字节计数, 接口重建后可能归零.
+  traffic?: { download: number; upload: number };
 }
 
 export interface Session {
   user: "root";
+  // WAN 日统计随状态一起刷新, 接口累计计数单独保存在 system.wan.traffic.
+  wanTraffic?: TrafficHistory;
   // 卡皮巴拉服务进程的有效 UID 和对应的系统用户名.
   runtimeUser?: { uid: number; name?: string };
   system: {

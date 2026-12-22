@@ -49,7 +49,7 @@ export default function Overview({ session, onChange }: Props) {
         </PageHeader>
         <div className="page-width page-content">
           {status.error && <p role="alert" className="page-error">{status.error}</p>}
-          {showingStatus && <StatusPage system={session.system} history={status.history} />}
+          {showingStatus && <StatusPage session={session} history={status.history} refresh={status.refresh} onChange={onChange} />}
           {navigation.page === "devices" && <DevicesPage list={devices} onChange={onChange} />}
           {navigation.page === "wifi" && <WiFiPage onChange={onChange} />}
           {navigation.page === "tasks" && (
