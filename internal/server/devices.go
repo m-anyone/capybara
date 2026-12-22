@@ -88,11 +88,11 @@ func (a *api) deviceList(ctx context.Context) ([]openwrt.Device, string, error) 
 
 // 调用方持有 history.mu. 写入故障期间仍展示现有数据, 清理须等所有观测值落盘.
 func (a *api) deviceViews(ctx context.Context, cleanup bool) (map[string]deviceView, string, error) {
+	now := time.Now()
 	inventory, err := a.router.DeviceInventory(ctx)
 	if err != nil {
 		return nil, "", err
 	}
-	now := time.Now()
 	if err := a.history.observe(ctx, a.db, inventory.Online, now); cleanup && err != nil {
 		return nil, "", err
 	}

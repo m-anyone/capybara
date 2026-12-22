@@ -32,6 +32,7 @@ type router interface {
 	SetTimezone(context.Context, string, string) error
 	RecoverTimezone(context.Context) error
 	Devices(context.Context) ([]openwrt.Device, error)
+	WatchDeviceEvents(context.Context, func(openwrt.DeviceEvent))
 	DeviceInventory(context.Context) (openwrt.DeviceInventory, error)
 	DeviceBlocks(context.Context) ([]openwrt.DeviceBlock, error)
 	SetDeviceBlocked(context.Context, openwrt.DeviceBlock, bool, bool) ([]openwrt.DeviceBlock, error)

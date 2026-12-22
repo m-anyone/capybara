@@ -153,7 +153,7 @@ func TestDeviceCleanupSchedule(t *testing.T) {
 		defer a.WaitForSetup()
 		before := time.Now().Add(-deviceRetention).Unix()
 		if err := a.db.RecordDeviceHistory(t.Context(), []store.DeviceHistory{
-			{MAC: deviceNameMAC, LastSeen: before - 1}, {MAC: otherMAC, LastSeen: before + 120},
+			{MAC: deviceNameMAC, LastSeen: before - 1}, {MAC: otherMAC, LastSeen: before + 2*int64(deviceCheckInterval/time.Second)},
 		}); err != nil {
 			t.Fatal(err)
 		}
