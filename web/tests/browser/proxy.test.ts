@@ -39,7 +39,7 @@ async function open(t: TestContext, width: number) {
   });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   // Select 浮层离场动画也会短暂保留 dialog 角色, 单独等待编辑表单关闭.
-  const dialog = page.locator(".modal__dialog");
+  const dialog = page.locator(".modal__dialog:not(.device-dialog)");
   async function layout() {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     assert.ok(await page.locator(".proxy-card, .modal__dialog, .modal__body").evaluateAll(

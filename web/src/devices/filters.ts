@@ -4,11 +4,12 @@ type Connection = "all" | "wired" | `wifi:${string}`;
 export interface Filters {
   connection: Connection;
   search: string;
+  trafficDesc: boolean;
 }
 
-export const allDevices: Filters = { connection: "all", search: "" };
+export const allDevices: Filters = { connection: "all", search: "", trafficDesc: false };
 
-export function filterDevices(rows: Device[], { connection, search }: Filters) {
+export function filterDevices(rows: Device[], { connection, search, trafficDesc }: Filters) {
   const term = search.trim().toLowerCase();
   // 按搜索前的列表判断有线分组. 最后一台有线设备离开时回到全部, 保留搜索词.
   if (connection === "wired" && !rows.some(row => row.connection === "wired")) connection = "all";
@@ -27,6 +28,9 @@ export function filterDevices(rows: Device[], { connection, search }: Filters) {
     if (group !== "unknown") counts.set(group, counts.get(group)! + 1);
     if (connection === "all" || connection === group) visible.push(row);
   }
+  // 按原始字节数稳定排序. 缺少统计的设备排在零流量之后, 相同数值沿用列表顺序.
+  if (trafficDesc) visible.sort((a, b) => (b.traffic3d ?? -1) - (a.traffic3d ?? -1));
+
   // 搜索时保留已有分组, 刷新时保留选中的 WiFi.
   const networks = Array.from(counts, ([key, count]) => ({
     key, count, label: key === "all" ? "全部" : key === "wired" ? "有线" : key.slice(5) || "未识别 WiFi",

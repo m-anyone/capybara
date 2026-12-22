@@ -64,7 +64,7 @@ export function ProxyOverview({ panel }: { panel: ProxyPanel }) {
           {empty.map(group => group.name).join(", ")}</a></p>}
         {!!errors.length && <a href="#proxy-subscriptions">{errors.length} 个订阅更新异常, 查看订阅</a>}
         {!!state.rules.error && <a href="#proxy-rules">分流规则更新异常, 查看分流规则</a>}
-        <p className="text-muted">默认直连. 在<a href="#devices">设备管理</a>中展开设备, 选择代理模式和出口.</p>
+        <p className="text-muted">默认直连. 在<a href="#devices">设备管理</a>中点击设备, 在详情中选择代理模式和出口.</p>
       </Card>
       <Card className="proxy-card">
         <div className="proxy-line justify-between">

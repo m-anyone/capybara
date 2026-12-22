@@ -38,7 +38,7 @@ test("离线设备可组合 WiFi 分组和历史地址搜索, 设备切换网络
 
 test("有线分组按搜索前的设备列表显示, 最后一台有线设备离开后按原搜索词显示全部匹配设备", () => {
   const wired: Device = { ...rows[0], connection: "wired", ssid: "", hostname: "Desktop" };
-  const filters: Filters = { connection: "wired", search: "tablet-1" };
+  const filters: Filters = { ...allDevices, connection: "wired", search: "tablet-1" };
   const before = filterDevices([wired, rows[1]], filters);
   assert.deepEqual(before.networks[1], { key: "wired", label: "有线", count: 0 });
   assert.equal(before.connection, "wired");
@@ -48,4 +48,15 @@ test("有线分组按搜索前的设备列表显示, 最后一台有线设备离
   assert.equal(after.connection, "all");
   assert.deepEqual(after.visible, [rows[1]]);
   assert.deepEqual(after.networks.map(item => item.key), ["all", "wifi:home", "wifi:"]);
+});
+
+test("近3天流量按原始字节数降序, 同值稳定, 零流量排在缺失值之前", () => {
+  const bytes = [undefined, 1024 ** 3, 0, 1024 ** 3 + 1, 1024 ** 3];
+  const devices = rows.map((row, i) => ({ ...row, traffic3d: bytes[i] }));
+  const original = [...devices];
+  const sorted = filterDevices(devices, { ...allDevices, trafficDesc: true });
+  assert.deepEqual(sorted.visible, [3, 1, 4, 2, 0].map(i => original[i]));
+  const filtered = filterDevices(devices, { ...home, trafficDesc: true, search: "Tablet" });
+  assert.deepEqual(filtered.visible, [original[3], original[0]]);
+  assert.deepEqual(filterDevices(devices, allDevices).visible, original);
 });

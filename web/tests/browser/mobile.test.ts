@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { after, before, test, type TestContext } from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
+import { deviceDetails } from "./deviceActions.ts";
 import { openRouter, session } from "./router.ts";
 
 let browser: Browser;
@@ -165,17 +166,13 @@ async function checkAlignment(page: Page, rows: string, label: string, ...items:
 test("设备, 无线网卡和测速图标对齐主文案, 名称换行时保持首行对齐", async t => {
   const page = await phone(t, 390, 844);
   await navigate(page, "设备管理");
-  await page.locator(".device-identity").first().tap();
   for (const width of [320, 390, 481, 640, 641, 751, 981, 1280]) {
     await page.setViewportSize({ width, height: 844 });
-    await checkAlignment(page, ".device-summary", ".device-identity strong", ".device-identity .chevron", ".device-link svg");
+    await checkAlignment(page, ".device-summary", ".device-identity strong", ".chevron", ".device-link svg");
     const overflow = await page.locator(".device-summary").evaluateAll(rows => rows.map(row => row.scrollWidth - row.clientWidth));
     assert.ok(overflow.every(px => px <= 1), `${width}px 设备行溢出 ${overflow}px`);
-    assert.ok(await page.locator(".device-actions button").evaluateAll(buttons => buttons.length > 0 && buttons.every(button => {
-      const box = button.getBoundingClientRect();
-      const icon = button.querySelector("svg")!.getBoundingClientRect();
-      return box.height >= 40 && box.width >= 40 && Math.abs(icon.y + icon.height / 2 - box.y - box.height / 2) <= 1;
-    })));
+    assert.ok(await page.locator(".device-summary").evaluateAll(rows => rows.every(row =>
+      row.clientHeight >= 40 && row.clientWidth === row.parentElement!.clientWidth)));
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await navigate(page, "WiFi");
@@ -191,38 +188,40 @@ test("设备, 无线网卡和测速图标对齐主文案, 名称换行时保持�
   await checkAlignment(page, ".speed-metrics > div", "dt", "dt svg", "dd strong", "dd span");
 });
 
-test("每行操作集中在更多菜单, 键盘操作后焦点回到原设备并保留展开状态", async t => {
+test("设备行打开详情后加载流量和限速, 键盘逐层关闭弹窗后焦点回到原设备", async t => {
   const page = await phone(t, 320, 844);
+  const requests = new Set<string>();
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname.split("/").at(-1)!;
+    if (["device-traffic", "device-limits", "proxy"].includes(path)) requests.add(path);
+  });
   await navigate(page, "设备管理");
-  const rows = page.locator(".device-summary");
-  const first = rows.first().locator(".device-identity");
-  await first.tap();
-  const row = rows.nth(1);
-  const more = row.getByRole("button", { name: "更多", exact: true });
-  // 设备名负责展开详情, 其余操作共用菜单入口.
-  assert.equal(await row.getByRole("button").count(), 2);
-  assert.equal(await more.innerText(), "");
-  const dots = await more.locator("circle").evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
-  assert.equal(dots.length, 3);
-  assert.ok(dots.every(dot => dot.x === dots[0].x) && dots[0].y < dots[1].y && dots[1].y < dots[2].y);
-  const menu = page.getByRole("menu");
-  await more.press("Enter");
-  await menu.waitFor();
-  assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), ["设置设备别名", "修改设备名", "设置固定 IP", "拉黑"]);
-  assert.equal(await menu.getByRole("separator").count(), 1);
-  assert.ok(await menu.getByRole("menuitem").evaluateAll(items => items.every(item => item.clientHeight >= 40)));
+  const row = button(page, "Living-Room");
+  await row.waitFor();
+  assert.equal(await page.locator(".device-details,.device-actions").count(), 0);
+  assert.equal(await row.getByRole("button").count(), 0);
+  assert.doesNotMatch(await row.innerText(), /02:12|2001:db8|phy1|dBm|修改|拉黑/);
+  assert.equal(requests.size, 0);
+  await row.press("Enter");
+  const details = deviceDetails(page);
+  await details.getByText("02:12:34:56:78:9A").waitFor();
+  await details.getByText("-54 dBm").waitFor();
+  await details.getByText("2001:db8:1234:5678:abcd:abcd:abcd:abcd").waitFor();
+  await details.getByText("流量统计", { exact: true }).waitFor();
+  await button(page, "修改限速").waitFor();
+  await button(page, "设置代理").waitFor();
+  assert.equal(requests.size, 3);
+  const actions = details.getByRole("group", { name: "设备操作" }).getByRole("button");
+  assert.deepEqual(await actions.allTextContents(), ["设置设备别名", "修改设备名", "设置固定 IP", "拉黑"]);
+  assert.ok(await actions.evaluateAll(items => items.every(item => item.clientHeight >= 40)));
+  const block = details.getByRole("button", { name: "拉黑", exact: true });
+  await block.press("Enter");
+  await page.getByRole("dialog", { name: "拉黑设备" }).getByText("02:12:34:56:78:9A").waitFor();
   await page.keyboard.press("Escape");
-  await more.and(page.locator(":focus")).waitFor();
-
-  await more.press("Enter");
-  await menu.waitFor();
-  await page.keyboard.press("End");
-  await page.keyboard.press("Enter");
-  await page.getByRole("dialog", { name: "拉黑设备" }).getByText("02:12:34:56:78:9B").waitFor();
+  await block.and(page.locator(":focus")).waitFor();
   await page.keyboard.press("Escape");
-  await more.and(page.locator(":focus")).waitFor();
-  assert.equal(await first.getAttribute("aria-expanded"), "true");
-  assert.equal(await row.locator(".device-identity").getAttribute("aria-expanded"), "false");
+  await row.and(page.locator(":focus")).waitFor();
+  assert.equal(await page.locator(".device-details").count(), 0);
 });
 
 test("限速保存和取消待确认时关闭旧表单, 重新加载后按最新配置编辑", async t => {
@@ -230,7 +229,7 @@ test("限速保存和取消待确认时关闭旧表单, 重新加载后按最新
   await navigate(page, "设备管理");
   await page.getByRole("button", { name: /Living-Room/ }).tap();
   await button(page, "修改限速").tap();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "修改限速" });
   await dialog.getByLabel("下载限速").fill("60");
   let attempts = 0;
   let cleared = false;
@@ -268,7 +267,7 @@ test("流量计数保存失败可再次确认, 受理重置后仅重新读取统
   await page.route("**/api/session/traffic-reset", route => route.fulfill({ status: ++resets === 1 ? 507 : 202 }));
   const reset = button(page, "重置流量统计");
   await reset.tap();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "重置流量统计" });
   await button(page, "确认重置").tap();
   await dialog.getByText(/nlbwmon.*原统计已保留/).waitFor();
   assert.equal(resets, 1);
@@ -301,7 +300,7 @@ test("设备重置确认过期时刷新统计, 重新打开后才允许再次重
   const open = button(page, "重置流量统计");
   await open.tap();
   await button(page, "确认重置").tap();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "重置流量统计" });
   await dialog.getByRole("alert").getByText(/重置记录已变化/).waitFor();
   assert.equal(await button(page, "确认重置").count(), 0);
   await dialog.getByRole("button", { name: "重新加载", exact: true }).tap();
@@ -433,7 +432,7 @@ const pages = {
 };
 
 for (const [width, height] of [[320, 568], [390, 844], [844, 390]]) {
-  test(`${width}x${height} 各页使用完整宽度, 列表和展开详情适配视口`, async t => {
+  test(`${width}x${height} 各页使用完整宽度, 列表和详情适配视口`, async t => {
     const page = await phone(t, width, height);
     for (const [title, content] of Object.entries(pages)) {
       await navigate(page, title);
@@ -454,6 +453,7 @@ for (const [width, height] of [[320, 568], [390, 844], [844, 390]]) {
             .every(el => el.scrollWidth <= el.clientWidth + 1);
       });
       assert.ok(fits, title);
+      if (title === "设备管理") await deviceDetails(page).getByRole("button", { name: "关闭" }).tap();
     }
   });
 }
