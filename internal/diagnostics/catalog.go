@@ -94,4 +94,18 @@ var reasons = map[string]string{
 	"device_ip_subnet":        "固定 IP 超出可用网段",
 	"device_ip_conflict":      "固定 IP 地址冲突",
 	"mac_filter":              "WiFi MAC 过滤配置冲突",
+
+	"migration_procd":          "procd 中的同名服务配置冲突",
+	"migration_boot":           "开机或关机链接需要核对",
+	"migration_directory":      "安装目录的类型, 属主或权限需要核对",
+	"migration_program":        "程序文件或入口链接需要核对",
+	"migration_script":         "启动脚本或入口链接需要核对",
+	"migration_script_content": "启动脚本内容与原版有差异",
+	"migration_data":           "数据目录或入口链接需要核对",
+	"migration_occupied":       "原安装文件和迁移目标同时存在",
+	"migration_hooks":          "网络规则, 脚本或备份清单需要核对",
+	"migration_update":         "在线更新记录待处理",
+	"migration_uninstall":      "服务卸载记录待处理",
+	"migration_filesystem":     "原安装目录和目标目录需要位于同一文件系统",
+	"migration_exchange":       "迁移需要文件系统支持原子交换文件和链接",
 }

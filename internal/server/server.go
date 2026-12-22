@@ -84,7 +84,7 @@ type api struct {
 	recovery          recoveryQueue
 	rebootPending     atomic.Bool
 	updateBlocked     atomic.Bool
-	migrationBlocked  atomic.Bool
+	migrationIssue    atomic.Pointer[openwrt.MigrationIssue]
 	deviceNameBlocked atomic.Bool
 	deviceIPBlocked   atomic.Bool
 	cleanupBlocked    atomic.Bool

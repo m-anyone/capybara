@@ -125,7 +125,8 @@ HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423
 ## 服务设置与恢复
 
 - `/api/session/settings` 使用 GET 查询实际端口和启动参数覆盖状态, PUT 提交 `port` 和原端口 `expectedPort`. `/api/session/logs` 使用 PUT 提交 `debug` 和 `expectedDebugUntil`, 后者取自 GET 返回的 `debugUntil` (关闭时为 `null`). 两个接口均用 HTTP 412 提示配置已变化.
-- `GET /api/session/recovery` 返回当前恢复任务与版本号. `POST /api/session/recovery` 携带任务 ID 和原版本号, 仅提前处理已存在的恢复任务.
+- `GET /api/session/recovery` 返回当前恢复任务与版本号. 安装目录迁移暂停时, `installation` 任务可包含原因代码 `reason` 和需核对的固定路径 `path`. 两者参与版本校验, 重查开始后清空.
+- `POST /api/session/recovery` 携带任务 ID 和原版本号, 仅提前处理已存在的恢复任务.
 
 ## 程序与固件更新
 

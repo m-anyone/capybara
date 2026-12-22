@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -145,17 +146,18 @@ func (a *api) migrateInstallation(ctx context.Context, retry bool) bool {
 		return false
 	}
 	err := a.runtime.MigrateInstallation(ctx)
-	blocked := errors.Is(err, openwrt.ErrMigrationConflict)
-	wasBlocked := a.migrationBlocked.Swap(blocked)
+	// 原因和路径作为同一份快照发布. 重查时仅记录新增或变化的冲突代码.
+	issue := openwrt.MigrationProblem(err)
+	previous := a.migrationIssue.Swap(issue)
 	switch {
-	case blocked && !wasBlocked:
-		diagnostics.Warn(ctx, "service.migration", "skipped", diagnostics.Reason("conflict"))
-	case err != nil && (!retry || wasBlocked) && !blocked:
+	case issue != nil && (previous == nil || *previous != *issue):
+		diagnostics.Warn(ctx, "service.migration", "skipped", diagnostics.Reason(cmp.Or(issue.Reason, "conflict")))
+	case issue == nil && err != nil && (!retry || previous != nil):
 		diagnostics.Warn(ctx, "service.migration", "retry", diagnostics.Reason("unavailable"))
 	case err == nil && retry:
 		diagnostics.Info(ctx, "service.migration", "recovered")
 	}
-	return err != nil && !blocked
+	return err != nil && issue == nil
 }
 
 func (a *api) recoverTasks(ctx context.Context) bool {

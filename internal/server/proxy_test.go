@@ -166,7 +166,7 @@ func TestProxyRecoveryReport(t *testing.T) {
 		h.proxy = f
 		h.AdoptSystemConfig(t.Context())
 		blocked := readRecovery(t, h, c)
-		if len(blocked.Tasks) != 1 || blocked.Tasks[0] != (recoveryTask{"proxy", "blocked"}) {
+		if len(blocked.Tasks) != 1 || blocked.Tasks[0] != (recoveryTask{ID: "proxy", State: "blocked"}) {
 			t.Fatal(blocked)
 		}
 		w := settingRequest(h, c, recoveryPath, "POST", `{"id":"proxy","expected":"`+blocked.Revision+`"}`, archiveHeaders)
