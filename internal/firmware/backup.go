@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"capybara/internal/layout"
@@ -51,6 +52,9 @@ func buildBackup(ctx context.Context, root, dir, native string, snapshot func(co
 	if err == nil {
 		err = history.write(ctx, tw, root)
 	}
+	if err == nil {
+		err = checkSyncPending(root)
+	}
 	if err := errors.Join(err, tw.Close(), gz.Close(), out.Close(), ctx.Err()); err != nil {
 		return "", err
 	}
@@ -60,7 +64,7 @@ func buildBackup(ctx context.Context, root, dir, native string, snapshot func(co
 // 用户可能已在 sysupgrade.conf 登记程序和数据库, 这些文件采用同一次快照.
 func replacedBySnapshot(name string) bool {
 	switch name {
-	case layout.Program, layout.Bin, layout.Init, layout.Script, layout.Data, layout.DataLink,
+	case layout.Program, layout.Bin, layout.Init, layout.Script, layout.Data, layout.DataLink, proxyConfig,
 		"/etc/rc.d/S95capybara", "/etc/rc.d/K10capybara":
 		return true
 	}
@@ -73,9 +77,9 @@ func replacedBySnapshot(name string) bool {
 		case "capybara.db", "capybara.db-journal", "capybara.db-shm", "capybara.db-wal":
 			return true
 		}
-		return taskData.MatchString(base)
+		return taskData.MatchString(base) || webDAVData(base)
 	}
-	return cronTemp.MatchString(name)
+	return cronTemp.MatchString(name) || slices.Contains(syncJournals, name)
 }
 
 func copyNative(ctx context.Context, dst *tar.Writer, root, native string, history historyFiles) error {
@@ -89,6 +93,12 @@ func copyNative(ctx context.Context, dst *tar.Writer, root, native string, histo
 		return err
 	}
 	defer gz.Close()
+	// 原生清单可能先恢复代理二进制或脚本. 在解包其内容前创建私有目录.
+	if history[proxyConfig] != nil {
+		if err := dst.WriteHeader(&tar.Header{Name: proxyDir[1:] + "/", Typeflag: tar.TypeDir, Mode: 0700}); err != nil {
+			return err
+		}
+	}
 	src := tar.NewReader(gz)
 	entries := make(map[string]string)
 	for {

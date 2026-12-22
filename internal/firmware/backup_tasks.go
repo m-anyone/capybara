@@ -16,16 +16,19 @@ import (
 var (
 	taskData = regexp.MustCompile(`^(task-[0-9a-f]{32}(\.lock|-[0-9a-f]{64}\.script)|` +
 		`task-(pending|cleanup)\.json|task-runs\.db(-journal|-wal|-shm)?|\.capybara-[0-9]+)$`)
-	cronTemp = regexp.MustCompile(`^/etc/crontabs/\.capybara-cron-[0-9]+$`)
+	cronTemp = regexp.MustCompile(`^/etc/crontabs/\.capybara-(cron-)?[0-9]+$`)
 )
 
 func (files historyFiles) includeTasks(root, base string) error {
 	scripts, err := openwrt.TaskBackupFiles(root)
-	if err != nil || len(scripts) == 0 {
+	if err != nil || (len(scripts) == 0 && files[filepath.Join(base, "webdav.json")] == nil) {
 		return err
 	}
-	// 手动任务的版本也由 root 任务表指向. 一并打包原表, 保留管理员的其它任务.
+	// 同步开关和手动任务版本均以 root 任务表为准. 一并打包原表, 保留管理员的其它任务.
 	cron, err := os.Lstat(filepath.Join(root, openwrt.RootCrontabPath))
+	if len(scripts) == 0 && (os.IsNotExist(err) || (err == nil && cron.Mode().IsRegular() && cron.Size() == 0)) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
