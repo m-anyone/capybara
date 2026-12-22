@@ -23,7 +23,7 @@ type proxyManager interface {
 	State(context.Context) (proxy.State, error)
 	Devices() ([]proxy.Device, error)
 	Check(proxy.Command) error
-	Execute(context.Context, proxy.Command, io.Reader, func(string)) error
+	Execute(context.Context, proxy.Command, io.Reader, func(proxy.Progress)) error
 	Recover(context.Context) error
 	Pending() bool
 }
@@ -168,7 +168,7 @@ func (a *api) saveProxy(ctx context.Context, q proxy.Command) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
 	defer cancel()
-	err := a.proxy.Execute(ctx, q, nil, func(string) {})
+	err := a.proxy.Execute(ctx, q, nil, nil)
 	a.proxyResult(err)
 	return err
 }

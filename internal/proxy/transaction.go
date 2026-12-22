@@ -70,7 +70,7 @@ func (m *Manager) saveTransaction(tx transaction, create bool) error {
 	return atomicWrite(m.path(journalFile), data, create)
 }
 
-func (m *Manager) commit(ctx context.Context, before image, c Config, prepare func(string) error, progress func(string)) error {
+func (m *Manager) commit(ctx context.Context, before image, c Config, prepare func(string) error, progress func(Progress)) error {
 	after, err := render(c)
 	if err != nil {
 		return err
@@ -98,7 +98,7 @@ func (m *Manager) commit(ctx context.Context, before image, c Config, prepare fu
 			return err
 		}
 	}
-	progress("正在应用并核对代理设置")
+	progress(Progress{Message: "正在应用并核对代理设置"})
 	if err := m.activate(ctx, before, after); err != nil {
 		// 恢复独立限时, 连接断开时仍尽量恢复原有服务.
 		rollback, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)

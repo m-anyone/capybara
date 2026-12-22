@@ -161,7 +161,7 @@ func TestProxyRollbackAndLock(t *testing.T) {
 		return nil
 	}
 	q := Command{Action: "subscription", Name: "test", URL: "https://example.org"}
-	if err := m.Execute(t.Context(), q, nil, func(string) {}); !errors.Is(err, errStartup) || m.Pending() || attempts != 2 {
+	if err := m.Execute(t.Context(), q, nil, nil); !errors.Is(err, errStartup) || m.Pending() || attempts != 2 {
 		t.Fatal(err, attempts)
 	}
 	if err := m.verifyFiles(tx.Before, tx.Before); err != nil {

@@ -32,7 +32,7 @@ func snapshotState(t *testing.T, m *Manager) State {
 }
 func submit(t *testing.T, m *Manager, q Command) {
 	t.Helper()
-	if err := m.Execute(t.Context(), q, nil, func(string) {}); err != nil {
+	if err := m.Execute(t.Context(), q, nil, nil); err != nil {
 		t.Fatalf("%s: %v", q.Action, err)
 	}
 	if m.Pending() {
@@ -112,7 +112,7 @@ func TestProxyEditValidation(t *testing.T) {
 		{Action: "device", MAC: "02:11:22:33:44:55", Mode: "direct", Target: "s111"},
 		{Action: "start", Revision: "bad"},
 	} {
-		if err := m.Execute(t.Context(), bad, nil, func(string) {}); err == nil {
+		if err := m.Execute(t.Context(), bad, nil, nil); err == nil {
 			t.Fatal(bad.Action)
 		}
 	}
@@ -125,7 +125,7 @@ func TestProxyEditValidation(t *testing.T) {
 	}
 	for _, bad := range []string{"EXAMPLE.ORG.", "192.0.2.0/24", "a,b", "example.org\nRULE,foo", "::ffff:192.0.2.1", "example.org/path", "192.0.2.444"} {
 		q := Command{Action: "rules", Revision: state.Rules.Revision, Direct: state.Rules.Direct, Proxy: []string{bad}}
-		if err := m.Execute(t.Context(), q, nil, func(string) {}); err == nil {
+		if err := m.Execute(t.Context(), q, nil, nil); err == nil {
 			t.Fatal(bad)
 		}
 	}

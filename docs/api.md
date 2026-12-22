@@ -83,7 +83,7 @@ HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423
 | `refresh-rules` | `rules` | 仅需动作和版本. |
 | `install`, `start`, `repair`, `stop`, `rollback`, `uninstall` | `service` | 仅需动作和版本. |
 
-保存和删除成功返回 HTTP 200 及最新状态. 其余操作含上传返回 202 表示受理, 再用 GET 查看 `task.state` 从 `running` 变为 `success` 或 `failed`, 进度和失败原因见 `progress` 和 `reason`. HTTP 409 表示资源冲突, 出口仍被引用或服务未运行, 412 时重新读取并确认, 423 时等待当前操作完成. 使用方式见[按设备设置代理](proxy.md).
+保存和删除成功返回 HTTP 200 及最新状态. 其余操作含上传返回 202 表示受理, 再用 GET 查看 `task.state` 从 `running` 变为 `success` 或 `failed`, 进度和失败原因见 `progress` 和 `reason`. 在线下载 Mihomo 时, `task.downloaded` 表示已收压缩包字节数 (从 0 开始), 总量为 `service.size`. 进入下一阶段后省略 `task.downloaded`. HTTP 409 表示资源冲突, 出口仍被引用或服务未运行, 412 时重新读取并确认, 423 时等待当前操作完成. 使用方式见[按设备设置代理](proxy.md).
 
 ## 流量统计
 

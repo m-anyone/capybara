@@ -16,7 +16,7 @@ import (
 
 type proxyFixture struct {
 	devices  []proxy.Device
-	action   func(proxy.Command, io.Reader, func(string)) error
+	action   func(proxy.Command, io.Reader, func(proxy.Progress)) error
 	pending  bool
 	failures []error
 }
@@ -31,7 +31,7 @@ func (f *proxyFixture) Check(q proxy.Command) error {
 	}
 	return nil
 }
-func (f *proxyFixture) Execute(_ context.Context, q proxy.Command, r io.Reader, report func(string)) error {
+func (f *proxyFixture) Execute(_ context.Context, q proxy.Command, r io.Reader, report func(proxy.Progress)) error {
 	return f.action(q, r, report)
 }
 func (f *proxyFixture) Recover(context.Context) error {
@@ -50,7 +50,7 @@ func TestProxyAuthorizationAndInput(t *testing.T) {
 	rev := openwrt.Revision("proxy")
 	upload := proxyPath + "/upload?revision=" + rev
 	body := `{"action":"install","revision":"` + rev + `"}`
-	h.proxy = &proxyFixture{action: func(proxy.Command, io.Reader, func(string)) error {
+	h.proxy = &proxyFixture{action: func(proxy.Command, io.Reader, func(proxy.Progress)) error {
 		t.Error("意外执行代理操作")
 		return proxy.ErrInvalid
 	}}
@@ -94,16 +94,21 @@ func TestProxyTaskRetry(t *testing.T) {
 		h, _, c := newCleanupAPI(t)
 		resume := make(chan struct{})
 		tries := 0
-		h.proxy = &proxyFixture{action: func(q proxy.Command, r io.Reader, report func(string)) error {
+		h.proxy = &proxyFixture{action: func(q proxy.Command, r io.Reader, report func(proxy.Progress)) error {
 			tries++
 			if q.Action != "install" || r != nil {
 				t.Error(q)
 			}
 			if tries == 1 {
-				report("正在下载")
+				n := int64(1234)
+				report(proxy.Progress{Message: "正在下载", Downloaded: &n})
 				<-resume
 				return proxy.ErrPackage
 			}
+			report(proxy.Progress{Message: "正在下载", Downloaded: new(int64)})
+			<-resume
+			report(proxy.Progress{Message: "正在检查系统组件"})
+			<-resume
 			return nil
 		}}
 		send := func(want int) {
@@ -124,7 +129,7 @@ func TestProxyTaskRetry(t *testing.T) {
 			return s.Task
 		}
 		send(202)
-		if task := observe("running"); task.Progress != "正在下载" {
+		if task := observe("running"); task.Progress != "正在下载" || task.Downloaded == nil || *task.Downloaded != 1234 {
 			t.Error(task)
 		}
 		send(423)
@@ -132,12 +137,22 @@ func TestProxyTaskRetry(t *testing.T) {
 			h.packages.Unlock()
 			t.Error("重复安装进入软件包写锁")
 		}
-		close(resume)
-		if task := observe("failed"); !strings.Contains(task.Reason, "校验") {
+		resume <- struct{}{}
+		if task := observe("failed"); !strings.Contains(task.Reason, "校验") || task.Downloaded != nil {
 			t.Error(task)
 		}
 		send(202)
-		observe("success")
+		if task := observe("running"); task.Downloaded == nil || *task.Downloaded != 0 {
+			t.Error(task)
+		}
+		resume <- struct{}{}
+		if task := observe("running"); task.Progress != "正在检查系统组件" || task.Downloaded != nil {
+			t.Error(task)
+		}
+		close(resume)
+		if task := observe("success"); task.Downloaded != nil {
+			t.Error(task)
+		}
 		if tries != 2 {
 			t.Fatal(tries)
 		}
@@ -174,7 +189,7 @@ func TestForgetProxyDeviceVersion(t *testing.T) {
 	h, r, c := newCleanupAPI(t)
 	f := &proxyFixture{devices: []proxy.Device{{MAC: deviceNameMAC, Mode: "smart", Target: "s0123456789abcdef"}}}
 	h.proxy = f
-	f.action = func(q proxy.Command, _ io.Reader, _ func(string)) error {
+	f.action = func(q proxy.Command, _ io.Reader, _ func(proxy.Progress)) error {
 		if q.Action != "device" || q.Mode != "direct" || q.MAC != deviceNameMAC || q.Revision != openwrt.Revision(f.devices[0]) {
 			t.Fatal(q)
 		}

@@ -70,7 +70,7 @@ func TestProxyDownloadRelease(t *testing.T) {
 	}
 	m := isolated(t)
 	start := time.Now()
-	report := func(message string) { t.Log(time.Since(start).Round(time.Second), message) }
+	report := func(p Progress) { t.Log(time.Since(start).Round(time.Second), p.Message) }
 	if err := m.stage(t.Context(), nil, report, m.path(".kernel-test")); err != nil {
 		t.Fatal(err)
 	}

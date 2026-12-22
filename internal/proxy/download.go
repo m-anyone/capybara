@@ -30,7 +30,7 @@ var downloadClient = &http.Client{CheckRedirect: func(req *http.Request, via []*
 	return nil
 }}
 
-func (p kernelPackage) download(parent context.Context, client *http.Client, out io.Writer, report func(string)) error {
+func (p kernelPackage) download(parent context.Context, client *http.Client, out io.Writer, report func(Progress)) error {
 	// 总时限覆盖整个请求. 建连和读取期间按实际收到的数据续期, 及时结束卡住的连接.
 	ctx, cancel := context.WithTimeout(parent, DownloadTimeout)
 	defer cancel()
@@ -50,6 +50,7 @@ func (p kernelPackage) download(parent context.Context, client *http.Client, out
 		}
 		idle.Reset(downloadIdle)
 		body := &downloadReader{Reader: res.Body, size: p.archive.size, idle: idle, report: report}
+		body.progress()
 		result := p.unpack(body, out)
 		if body.err == nil || errors.Is(result, ErrStorage) {
 			return result
@@ -69,8 +70,14 @@ type downloadReader struct {
 	io.Reader
 	count, size int64
 	idle        *time.Timer
-	report      func(string)
+	report      func(Progress)
 	err         error
+}
+
+func (r *downloadReader) progress() {
+	// 轮询读取的进度快照独立于下一次 Read 更新的计数.
+	n := min(r.count, r.size)
+	r.report(Progress{Message: fmt.Sprintf("正在下载 Mihomo, %d%%", n*100/r.size), Downloaded: &n})
 }
 
 func (r *downloadReader) Read(p []byte) (int, error) {
@@ -79,8 +86,8 @@ func (r *downloadReader) Read(p []byte) (int, error) {
 		r.idle.Reset(downloadIdle)
 		last := r.count * 100 / r.size
 		r.count += int64(n)
-		if next := r.count * 100 / r.size; next > last {
-			r.report(fmt.Sprintf("正在下载 Mihomo, %d%%", min(next, 100)))
+		if r.count*100/r.size > last {
+			r.progress()
 		}
 	}
 	// gzip 会将底层断流转换为解压错误. 保留传输错误, 同时识别分块响应提前结束.

@@ -16,7 +16,7 @@ type proxyTimeoutFixture struct {
 	timeout time.Duration
 }
 
-func (f *proxyTimeoutFixture) Execute(ctx context.Context, _ proxy.Command, _ io.Reader, _ func(string)) error {
+func (f *proxyTimeoutFixture) Execute(ctx context.Context, _ proxy.Command, _ io.Reader, _ func(proxy.Progress)) error {
 	if deadline, ok := ctx.Deadline(); ok {
 		f.timeout = time.Until(deadline)
 	}

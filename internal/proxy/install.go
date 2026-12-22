@@ -142,7 +142,7 @@ func (p kernelPackage) unpack(input io.Reader, out io.Writer) error {
 	return nil
 }
 
-func (m *Manager) stage(ctx context.Context, input io.Reader, report func(string), tmp string) error {
+func (m *Manager) stage(ctx context.Context, input io.Reader, report func(Progress), tmp string) error {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "arm64" {
 		return errors.New("该内核适用于 Linux ARM64 路由器")
 	}
@@ -170,10 +170,10 @@ func (m *Manager) stage(ctx context.Context, input io.Reader, report func(string
 	defer os.Remove(f.Name())
 	defer f.Close()
 	if input == nil {
-		report("正在连接 Mihomo 官方下载地址")
+		report(Progress{Message: "正在连接 Mihomo 官方下载地址"})
 		err = officialPackage.download(ctx, downloadClient, f, report)
 	} else {
-		report("正在校验上传的内核")
+		report(Progress{Message: "正在校验上传的内核"})
 		err = officialPackage.unpack(input, f)
 	}
 	if err != nil {

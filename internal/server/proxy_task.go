@@ -88,9 +88,9 @@ func (a *api) runProxy(ctx context.Context, q proxy.Command, body io.ReadCloser,
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	t := &a.proxyTask
-	err := a.proxy.Execute(ctx, q, body, func(message string) {
+	err := a.proxy.Execute(ctx, q, body, func(p proxy.Progress) {
 		t.mu.Lock()
-		t.task.Progress = message
+		t.task.Progress, t.task.Downloaded = p.Message, p.Downloaded
 		t.mu.Unlock()
 	})
 	a.proxyResult(err)

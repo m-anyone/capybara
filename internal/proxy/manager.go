@@ -125,7 +125,7 @@ func (m *Manager) Check(q Command) error {
 	return c.check(q)
 }
 
-func (m *Manager) Execute(ctx context.Context, q Command, upload io.Reader, progress func(string)) error {
+func (m *Manager) Execute(ctx context.Context, q Command, upload io.Reader, progress func(Progress)) error {
 	if !m.mu.TryLock() {
 		return ErrBusy
 	}
@@ -152,6 +152,9 @@ func (m *Manager) Execute(ctx context.Context, q Command, upload io.Reader, prog
 			return err
 		}
 	}
+	if progress == nil {
+		progress = func(Progress) {}
+	}
 	var prepare func(string) error
 	switch q.Action {
 	case "refresh", "test", "refresh-rules":
@@ -175,7 +178,7 @@ func (m *Manager) Execute(ctx context.Context, q Command, upload io.Reader, prog
 						return err
 					}
 				}
-				progress("正在检查透明代理所需的系统组件")
+				progress(Progress{Message: "正在检查并安装代理组件"})
 				return platformDeps(ctx)
 			}
 		}

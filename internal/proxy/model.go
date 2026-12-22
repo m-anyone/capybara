@@ -44,11 +44,18 @@ type Service struct {
 	Download    uint64 `json:"download"`
 }
 
+// Progress 是一次进度快照. 仅下载阶段提供已收到的压缩包字节数, 从 0 开始.
+type Progress struct {
+	Message    string
+	Downloaded *int64
+}
+
 type Task struct {
-	State    string `json:"state"`
-	Action   string `json:"action,omitempty"`
-	Progress string `json:"progress,omitempty"`
-	Reason   string `json:"reason,omitempty"`
+	State      string `json:"state"`
+	Action     string `json:"action,omitempty"`
+	Progress   string `json:"progress,omitempty"`
+	Downloaded *int64 `json:"downloaded,omitempty"`
+	Reason     string `json:"reason,omitempty"`
 }
 
 type Subscription struct {

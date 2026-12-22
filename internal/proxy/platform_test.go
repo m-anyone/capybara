@@ -125,7 +125,7 @@ func TestPlatformDependencyFailure(t *testing.T) {
 		return errPackages
 	}
 	for range 2 {
-		err = m.commit(t.Context(), before, c, prepare, func(string) {})
+		err = m.commit(t.Context(), before, c, prepare, func(Progress) {})
 		if !errors.Is(err, errPackages) || m.Pending() {
 			t.Fatalf("unexpected failure or residue: %v", err)
 		}

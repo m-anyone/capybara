@@ -65,13 +65,23 @@ func TestProxyDownloadTimeout(t *testing.T) {
 					return &slowKernel{ctx, data, tc.step, tc.delay}
 				})
 				var out bytes.Buffer
-				var last string
+				var reports []Progress
 				start := time.Now()
-				err := pkg.download(t.Context(), client, &out, func(s string) { last = s })
+				err := pkg.download(t.Context(), client, &out, func(p Progress) { reports = append(reports, p) })
 				if !errors.Is(err, tc.want) || time.Since(start) != tc.elapsed {
 					t.Fatalf("elapsed %s, error %v", time.Since(start), err)
 				}
-				if err == nil && (!bytes.Equal(out.Bytes(), payload) || !strings.HasSuffix(last, "100%")) {
+				if len(reports) == 0 {
+					t.Fatal("缺少下载进度")
+				}
+				for i, p := range reports {
+					expected := min(i*tc.step, len(data))
+					if p.Downloaded == nil || *p.Downloaded != int64(expected) {
+						t.Fatalf("第 %d 次进度应为 %d 字节, 收到 %v", i, expected, p)
+					}
+				}
+				last := reports[len(reports)-1]
+				if err == nil && (!bytes.Equal(out.Bytes(), payload) || *last.Downloaded != pkg.archive.size || !strings.HasSuffix(last.Message, "100%")) {
 					t.Fatal(last, out.String())
 				}
 			})
@@ -101,7 +111,7 @@ func TestProxyDownloadFailure(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := kernelClient(t, func(context.Context) io.Reader { return tc.body })
-			if err := pkg.download(t.Context(), client, tc.out, func(string) {}); !errors.Is(err, tc.want) {
+			if err := pkg.download(t.Context(), client, tc.out, func(Progress) {}); !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
 		})
