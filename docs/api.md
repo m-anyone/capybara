@@ -88,19 +88,22 @@ HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423
 
 [代理接口](../internal/server/proxy.go)要求同源请求和已登录的会话 Cookie. POST 另需 `X-Capybara-Request: 1`, 非浏览器客户端应携带与管理页面协议和主机一致的 `Origin`.
 
-- `GET /api/session/proxy` 返回 `service`, `task`, `subscriptions`, `groups`, `devices` 和 `rules`. 订阅地址与控制器口令仅保存在路由器. 时间使用 Unix 秒, 节点延迟使用毫秒, 流量和速率分别使用字节和字节每秒.
+- `GET /api/session/proxy` 返回 `service`, `task`, `subscriptions`, `groups`, `devices` 和 `rules`. 可选的 `rules.remarks` 以 `rules.direct` 或 `rules.proxy` 中的规范地址为键, 仅包含有备注的规则. 订阅地址与控制器口令仅保存在路由器. 时间使用 Unix 秒, 节点延迟使用毫秒, 流量和速率分别使用字节和字节每秒.
 - `POST /api/session/proxy` 提交最多 256 KiB 的 JSON 对象, 包含 `action`, 对应资源的原 `revision` 和下表所列字段. 新建订阅或分组时省略 `id` 并传空字符串版本, 首次设置某个 MAC 也传空字符串版本.
 - `POST /api/session/proxy/upload?revision=...` 携带 `service.packageRevision`, 以 `application/octet-stream` 原样提交 `service.downloadUrl` 对应的压缩包, `Content-Length` 为 `service.size`. 首次安装或同版本重装后启用, 升级时保留原启停状态.
 
 | action | 版本来源 | 其他字段 |
 | --- | --- | --- |
-| `subscription` | 订阅 | `name`, `url`, 可选 `id` 和 `autoUpdate` (默认 true). `url` 支持[带 HTTP Basic Auth 的链接](proxy.md#使用-http-basic-auth-订阅). 编辑时留空或省略 `url` 沿用原地址及凭据. |
+| `subscription` | 订阅 | `name`, `url`, 可选 `id` 和 `updateHours` (1, 12, 24 小时或 0 表示手动更新). 新建默认 24, 编辑时省略周期沿用原设置. 旧客户端可用 `autoUpdate` 代替 `updateHours`. `url` 支持[带 HTTP Basic Auth 的链接](proxy.md#使用-http-basic-auth-订阅). 编辑时留空或省略 `url` 沿用原地址及凭据. |
 | `group` | 分组 | `name`, `strategy` (`url-test` 或 `fallback`), 有序 `members` 数组, 可选 `id`. 每项含订阅 ID `subscription` 和节点名 `node`. |
 | `device` | 同一 MAC 的设备 | `mac`, `mode` 和 `target`. `smart` 或 `global` 的目标为订阅或分组 ID, `direct` 的目标为空字符串. |
-| `rules` | `rules` | `direct` 和 `proxy` 两个字符串数组, 一次提交两份完整列表. |
+| `rule` | `rules.revision` | 单条保存. `mode` 为 `direct` 或 `proxy`, `value` 为域名, IP 或 CIDR. 可选 `remark` 为最多 128 个字符的单行备注, 省略时沿用, 空字符串清除. 编辑时另传打开弹窗时的 `original: {mode, value, remark?}`, 有原备注时一并传入. 新增时省略 `original`. |
+| `delete-rule` | `rules.revision` | 传入 `original: {mode, value, remark?}` 删除规则及其备注. 单条操作在写锁内核对原值, 原备注和目标地址, 其它条目可独立修改. |
+| `rules` | `rules.revision` | 兼容整表提交, `direct` 和 `proxy` 为两个完整的字符串数组, 按规范地址保留现有备注. |
+| `rule-update-target` | `rules.updateRevision` | `target` 为已有的订阅或分组 ID, 空字符串表示直连. 手动和每日更新共用此出口, GET 在 `rules.updateTarget` 返回选中的 ID, 直连时省略. |
 | `delete` | 订阅或分组 | 对应的 `id`. |
 | `refresh`, `test` | 订阅 | 订阅 `id`, 分别执行更新和延迟检测. |
-| `refresh-rules` | `rules` | 仅需动作和版本. |
+| `refresh-rules` | `rules.updateRevision` | 按已保存的出口更新域名和 IP 规则库. |
 | `install`, `start`, `repair`, `stop`, `rollback`, `uninstall` | `service` | 仅需动作和版本. |
 | `check-update` | `service.revision` | 主动查询 Mihomo 官方稳定版, 成功后在 `service.latest` 返回检查到的版本号. |
 | `update` | `service.packageRevision` | 下载并切换至确认时的 `service.recommended`, 保留启停状态. |
