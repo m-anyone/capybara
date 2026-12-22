@@ -151,7 +151,8 @@ test("删除代理分组时按别名和 MAC 定位正在使用的设备", async 
   proxy.devices = [{ mac, mode: "global", target: "g0", revision: "a".repeat(32) }];
   await page.route("**/api/session/proxy", route => route.fulfill({ json: proxy }));
   await page.evaluate(() => { location.hash = "proxy-groups"; });
-  await button("删除").first().tap();
+  await page.getByRole("tab", { name: "工作", exact: true }).tap();
+  await button("删除").tap();
   const dialog = page.getByRole("dialog", { name: "删除分组" });
   await dialog.getByText(alias).waitFor();
   await dialog.getByText(mac.toUpperCase()).waitFor();
