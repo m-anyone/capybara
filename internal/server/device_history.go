@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	deviceRetention     = 90 * 24 * time.Hour
+	deviceRetention     = 180 * 24 * time.Hour
 	deviceCheckInterval = time.Minute
 	deviceSaveInterval  = 15 * time.Minute
 )

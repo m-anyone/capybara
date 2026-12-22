@@ -58,7 +58,7 @@ export function DevicesPage({ list, onChange }: { list: DeviceList; onChange: Se
                 <div className="device-list">
                   <DeviceTable {...table} rows={list.offline} offline />
                   <p className="text-xs text-muted">
-                    距最后在线超过 90 天后, 自动清除连接记录, 别名, 设备名, 固定 IP, 代理设置和限速. 拉黑期间永久保留设备记录和配置. 流量统计单独保留.
+                    离线超过 180 天后, 自动清除连接记录, 别名, 设备名, 固定 IP, 代理设置和限速. 拉黑期间永久保留设备记录和配置. 流量统计单独保留.
                   </p>
                 </div>
               </Modal.Body>

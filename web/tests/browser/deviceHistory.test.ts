@@ -85,7 +85,7 @@ for (const width of [320, 1280]) {
     await rows.first().getByText("上次 书房").waitFor();
     await rows.last().getByText("暂无连接记录").waitFor();
     await rows.last().getByText("固定 IP 192.168.1.70").waitFor();
-    await page.getByText(/超过 90 天.*永久保留/).waitFor();
+    await history.getByText(/超过 180 天.*永久保留/).waitFor();
     assert.ok(await page.evaluate(() =>
       [document.documentElement, ...document.querySelectorAll(".device-list, .device-summary, .device-filters")]
         .every(el => el.scrollWidth <= el.clientWidth + 1)));
@@ -160,10 +160,10 @@ test("两端忘记同一台离线设备, 过期版本被拒绝, 用户核对最�
 
 test("拉黑设备永久保留, 菜单可查看名单及修改配置", async t => {
   const { page, rows, button } = await open(t, 320, [{
-    ...offline, blocked: true, lastSeen: offline.lastSeen! - 100 * 86400, forgetRevision: undefined,
+    ...offline, blocked: true, lastSeen: offline.lastSeen! - 180 * 86400, forgetRevision: undefined,
   }], true);
   await rows.getByText("已拉黑").waitFor();
-  await rows.getByText("最后在线 103 天前").waitFor();
+  await rows.getByText("最后在线 183 天前").waitFor();
   await button("更多").tap();
   await page.getByRole("menu").waitFor();
   assert.deepEqual(await page.getByRole("menuitem").allTextContents(), ["设置设备别名", "修改设备名", "设置固定 IP", "查看黑名单"]);
