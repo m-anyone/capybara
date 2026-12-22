@@ -15,6 +15,8 @@ import (
 func isolated(t *testing.T) *Manager {
 	t.Helper()
 	m := New()
+	m.deps = func(context.Context) error { return nil }
+	m.inspect = func(context.Context, string, string) error { return nil }
 	m.preflight = func(context.Context, Config) error { return nil }
 	m.root = filepath.Join(t.TempDir(), "proxy")
 	m.apply = func(context.Context, Config, bool) error { return nil }
@@ -42,7 +44,7 @@ func submit(t *testing.T, m *Manager, q Command) {
 func TestProxyEditAndRedaction(t *testing.T) {
 	m := isolated(t)
 	original := snapshotState(t, m)
-	if original.Service.Installed || original.Service.Enabled || original.Service.DownloadURL != downloadURL {
+	if original.Service.Installed || original.Service.Enabled || original.Service.DownloadURL != kernelURL(recommended) {
 		t.Fatal(original)
 	}
 	if _, err := os.Stat(m.root); !os.IsNotExist(err) {

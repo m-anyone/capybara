@@ -76,7 +76,7 @@ func (c Config) check(q Command) error {
 		}
 	case "rules", "refresh-rules":
 		expected = openwrt.Revision(c.Rules)
-	case "install", "upload", "start", "stop", "repair", "rollback", "uninstall":
+	case "install", "check-update", "start", "stop", "repair", "rollback", "uninstall":
 		expected = c.serviceRevision()
 	default:
 		return ErrInvalid

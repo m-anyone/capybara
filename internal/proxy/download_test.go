@@ -17,7 +17,7 @@ func kernelClient(t *testing.T, body func(context.Context) io.Reader) *http.Clie
 	t.Helper()
 	client := *downloadClient
 	client.Transport = coreRoundTrip(func(req *http.Request) *http.Response {
-		if req.URL.String() != downloadURL || req.Header.Get("Accept-Encoding") != "identity" {
+		if req.URL.String() != kernelURL(recommended) || req.Header.Get("Accept-Encoding") != "identity" {
 			t.Fatal("下载地址或压缩编码已变化")
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(body(req.Context())), ContentLength: -1}
@@ -67,7 +67,7 @@ func TestProxyDownloadTimeout(t *testing.T) {
 				var out bytes.Buffer
 				var reports []Progress
 				start := time.Now()
-				err := pkg.download(t.Context(), client, &out, func(p Progress) { reports = append(reports, p) })
+				err := pkg.download(t.Context(), client, recommended, &out, func(p Progress) { reports = append(reports, p) })
 				if !errors.Is(err, tc.want) || time.Since(start) != tc.elapsed {
 					t.Fatalf("elapsed %s, error %v", time.Since(start), err)
 				}
@@ -81,7 +81,7 @@ func TestProxyDownloadTimeout(t *testing.T) {
 					}
 				}
 				last := reports[len(reports)-1]
-				if err == nil && (!bytes.Equal(out.Bytes(), payload) || *last.Downloaded != pkg.archive.size || !strings.HasSuffix(last.Message, "100%")) {
+				if err == nil && (!bytes.Equal(out.Bytes(), payload) || *last.Downloaded != pkg.Archive.Size || !strings.HasSuffix(last.Message, "100%")) {
 					t.Fatal(last, out.String())
 				}
 			})
@@ -111,9 +111,28 @@ func TestProxyDownloadFailure(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := kernelClient(t, func(context.Context) io.Reader { return tc.body })
-			if err := pkg.download(t.Context(), client, tc.out, func(Progress) {}); !errors.Is(err, tc.want) {
+			if err := pkg.download(t.Context(), client, recommended, tc.out, func(Progress) {}); !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestKernelRedirect(t *testing.T) {
+	for _, tc := range []struct {
+		url string
+		ok  bool
+	}{
+		{"https://release-assets.githubusercontent.com/mihomo", true},
+		{"https://github.com/MetaCubeX/mihomo/releases", true},
+		{"http://release-assets.githubusercontent.com/file", false},
+		{"https://guest@github.com/file", false},
+		{"https://example.githubusercontent.com/file", false},
+		{"https://github.com:9999/file", false},
+	} {
+		req, err := http.NewRequest(http.MethodGet, tc.url, nil)
+		if err != nil || (downloadClient.CheckRedirect(req, nil) == nil) != tc.ok {
+			t.Fatal(tc.url, err)
+		}
 	}
 }

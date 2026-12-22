@@ -128,10 +128,9 @@ func loadConfig(data []byte) (Config, error) {
 	if len(data) > maxConfig || decode(data, &c) != nil || !keyPattern.MatchString(c.Secret) || c.Enabled && c.Version == "" {
 		return c, ErrConflict
 	}
-	for _, v := range []string{c.Version, c.Previous} {
-		if v != "" && !knownVersion(v) {
-			return c, ErrConflict
-		}
+	if !loadKernel(c.Version, &c.Kernel) || !loadKernel(c.Previous, &c.PreviousKernel) ||
+		c.Previous != "" && (c.Version == "" || c.Previous == c.Version) {
+		return c, ErrConflict
 	}
 	for _, s := range c.Subscriptions {
 		if _, err := parseSubscriptionURL(s.URL); err != nil || !idPattern.MatchString(s.ID) {

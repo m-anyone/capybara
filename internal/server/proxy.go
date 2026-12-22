@@ -24,6 +24,7 @@ type proxyManager interface {
 	Devices() ([]proxy.Device, error)
 	DeviceProxyRunning(context.Context) (bool, error)
 	Check(proxy.Command) error
+	UploadSize(revision string) (int64, error)
 	Execute(context.Context, proxy.Command, io.Reader, func(proxy.Progress)) error
 	Recover(context.Context) error
 	Pending() bool
@@ -117,7 +118,7 @@ func readProxyCommand(w http.ResponseWriter, r *http.Request) (proxy.Command, bo
 		fields["proxy"] = &q.Proxy
 	case "delete", "refresh", "test":
 		fields["id"] = &q.ID
-	case "install", "start", "repair", "stop", "uninstall", "rollback", "refresh-rules":
+	case "install", "check-update", "update", "start", "repair", "stop", "uninstall", "rollback", "refresh-rules":
 	default:
 		w.WriteHeader(400)
 		return q, false
@@ -210,7 +211,13 @@ func (a *api) proxyUpload(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(415)
 		return
 	}
-	if r.ContentLength != proxy.UploadSize {
+	// 按用户确认的发布版本限制临时文件大小, 上传完成后由 startProxy 再次核对版本.
+	size, err := a.proxy.UploadSize(rev)
+	if err != nil {
+		proxyError(w, err)
+		return
+	}
+	if r.ContentLength != size {
 		proxyError(w, proxy.ErrPackage)
 		return
 	}
@@ -232,7 +239,7 @@ func (a *api) proxyUpload(w http.ResponseWriter, r *http.Request) {
 		proxyError(w, proxy.ErrStorage)
 		return
 	}
-	if n, err := io.Copy(f, http.MaxBytesReader(w, r.Body, proxy.UploadSize)); err != nil || n != proxy.UploadSize {
+	if n, err := io.Copy(f, http.MaxBytesReader(w, r.Body, size)); err != nil || n != size {
 		f.Close()
 		proxyError(w, proxy.ErrPackage)
 		return

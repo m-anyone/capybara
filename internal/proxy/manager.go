@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"capybara/internal/openwrt"
@@ -15,6 +17,10 @@ import (
 type Manager struct {
 	mu        sync.Mutex
 	verified  verifiedBinary
+	latest    atomic.Pointer[kernelRelease]
+	client    *http.Client
+	deps      func(context.Context) error
+	inspect   func(context.Context, string, string) error
 	root      string
 	apply     func(context.Context, Config, bool) error
 	ready     func(context.Context, Config) bool
@@ -23,7 +29,10 @@ type Manager struct {
 }
 
 func New() *Manager {
-	return &Manager{root: Root, apply: platformApply, ready: coreReady, check: platformCheck, preflight: platformPreflight}
+	return &Manager{
+		root: Root, apply: platformApply, ready: coreReady, check: platformCheck, preflight: platformPreflight,
+		client: downloadClient, deps: platformDeps, inspect: inspectKernel,
+	}
 }
 
 // 设备配置只读取本地版本. 运行情况由列表在持有设备历史锁的操作结束后单独核验.
@@ -54,7 +63,15 @@ func (m *Manager) State(ctx context.Context) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	svc := Service{Revision: c.serviceRevision(), Installed: c.Version != "", Enabled: c.Enabled, Version: c.Version, Recommended: recommended, DownloadURL: downloadURL, Size: UploadSize, Rollback: c.Previous != ""}
+	latest := m.latest.Load()
+	target := targetKernel(c, latest)
+	svc := Service{
+		Revision: c.serviceRevision(), Installed: c.Version != "", Enabled: c.Enabled, Version: c.Version, Rollback: c.Previous != "",
+		PackageRevision: target.revision(c), Recommended: target.version, DownloadURL: kernelURL(target.version), Size: target.archive.Size,
+	}
+	if latest != nil && svc.Installed {
+		svc.Latest = latest.version
+	}
 	s := State{Service: svc, Task: Task{State: "idle"}, Subscriptions: slices.Clone(c.Subscriptions), Groups: slices.Clone(c.Groups), Devices: slices.Clone(c.Devices), Rules: c.Rules}
 	if s.Subscriptions == nil {
 		s.Subscriptions = []Subscription{}
@@ -135,7 +152,7 @@ func (m *Manager) Check(q Command) error {
 	if err != nil {
 		return err
 	}
-	return c.check(q)
+	return targetKernel(c, m.latest.Load()).check(c, q)
 }
 
 func (m *Manager) Execute(ctx context.Context, q Command, upload io.Reader, progress func(Progress)) error {
@@ -150,8 +167,16 @@ func (m *Manager) Execute(ctx context.Context, q Command, upload io.Reader, prog
 	if err != nil {
 		return err
 	}
-	if err := c.check(q); err != nil {
+	target := targetKernel(c, m.latest.Load())
+	if err := target.check(c, q); err != nil {
 		return err
+	}
+	if progress == nil {
+		progress = func(Progress) {}
+	}
+	if q.Action == "check-update" {
+		progress(Progress{Message: "正在检查 Mihomo 更新"})
+		return m.checkUpdate(ctx, c)
 	}
 	before, err := m.snapshot(c, data)
 	if err != nil {
@@ -165,34 +190,34 @@ func (m *Manager) Execute(ctx context.Context, q Command, upload io.Reader, prog
 			return err
 		}
 	}
-	if progress == nil {
-		progress = func(Progress) {}
-	}
-	var prepare func(string) error
+	var prepare preparation
 	switch q.Action {
 	case "refresh", "test", "refresh-rules":
 		return coreAction(ctx, c, q.Action, q.ID)
-	case "start", "stop", "repair", "rollback", "uninstall", "install", "upload":
-		if q.Action == "install" || q.Action == "upload" {
-			if err := m.checkInstallPaths(c); err != nil {
-				return err
-			}
+	case "install", "upload", "update":
+		if (q.Action == "upload") != (upload != nil) {
+			return ErrPackage
 		}
+		if err := m.checkInstallPaths(c, target.version); err != nil {
+			return err
+		}
+		target.selectPackage(&c)
+		prepare = func(tmp string, next *Config) (bool, error) {
+			staged, err := m.stage(ctx, next, upload, progress, tmp)
+			if err != nil || !next.Enabled {
+				return staged, err
+			}
+			progress(Progress{Message: "正在检查并安装代理组件"})
+			return staged, m.deps(ctx)
+		}
+	case "start", "stop", "repair", "rollback", "uninstall":
 		if err := changeService(&c, q.Action); err != nil {
 			return err
 		}
-		if q.Action == "start" || q.Action == "repair" || q.Action == "install" || q.Action == "upload" {
-			prepare = func(tmp string) error {
-				if q.Action == "install" || q.Action == "upload" {
-					if q.Action == "upload" && upload == nil {
-						return ErrPackage
-					}
-					if err := m.stage(ctx, upload, progress, tmp); err != nil {
-						return err
-					}
-				}
+		if q.Action == "start" || q.Action == "repair" {
+			prepare = func(string, *Config) (bool, error) {
 				progress(Progress{Message: "正在检查并安装代理组件"})
-				return platformDeps(ctx)
+				return false, m.deps(ctx)
 			}
 		}
 	default:
@@ -203,21 +228,23 @@ func (m *Manager) Execute(ctx context.Context, q Command, upload io.Reader, prog
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return m.commit(ctx, before, c, prepare, progress)
+	if err := m.commit(ctx, before, c, prepare, progress); err != nil {
+		return err
+	}
+	if q.Action == "uninstall" {
+		m.latest.Store(nil)
+	}
+	return nil
 }
 
 func changeService(c *Config, action string) error {
-	if action == "install" || action == "upload" {
-		if c.Version != recommended {
-			c.Previous = c.Version
-		}
-		c.Version = recommended
-	} else if c.Version == "" {
+	if c.Version == "" {
 		return ErrOffline
 	}
 	switch action {
 	case "uninstall":
 		c.Enabled, c.Version, c.Previous = false, "", ""
+		c.Kernel, c.PreviousKernel = nil, nil
 	case "stop":
 		c.Enabled = false
 	case "rollback":
@@ -225,7 +252,8 @@ func changeService(c *Config, action string) error {
 			return errors.New("暂无可回滚版本")
 		}
 		c.Version, c.Previous = c.Previous, c.Version
-	case "start", "repair", "install", "upload":
+		c.Kernel, c.PreviousKernel = c.PreviousKernel, c.Kernel
+	case "start", "repair":
 		c.Enabled = true
 	}
 	return nil

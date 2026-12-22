@@ -90,7 +90,7 @@ HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423
 
 - `GET /api/session/proxy` 返回 `service`, `task`, `subscriptions`, `groups`, `devices` 和 `rules`. 订阅地址与控制器口令仅保存在路由器. 时间使用 Unix 秒, 节点延迟使用毫秒, 流量和速率分别使用字节和字节每秒.
 - `POST /api/session/proxy` 提交最多 256 KiB 的 JSON 对象, 包含 `action`, 对应资源的原 `revision` 和下表所列字段. 新建订阅或分组时省略 `id` 并传空字符串版本, 首次设置某个 MAC 也传空字符串版本.
-- `POST /api/session/proxy/upload?revision=...` 携带 `service.revision`, 以 `application/octet-stream` 原样提交 `service.downloadUrl` 对应的压缩包, `Content-Length` 为 `service.size`. 校验通过后安装并启用.
+- `POST /api/session/proxy/upload?revision=...` 携带 `service.packageRevision`, 以 `application/octet-stream` 原样提交 `service.downloadUrl` 对应的压缩包, `Content-Length` 为 `service.size`. 首次安装或同版本重装后启用, 升级时保留原启停状态.
 
 | action | 版本来源 | 其他字段 |
 | --- | --- | --- |
@@ -102,6 +102,10 @@ HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423
 | `refresh`, `test` | 订阅 | 订阅 `id`, 分别执行更新和延迟检测. |
 | `refresh-rules` | `rules` | 仅需动作和版本. |
 | `install`, `start`, `repair`, `stop`, `rollback`, `uninstall` | `service` | 仅需动作和版本. |
+| `check-update` | `service.revision` | 主动查询 Mihomo 官方稳定版, 成功后在 `service.latest` 返回检查到的版本号. |
+| `update` | `service.packageRevision` | 下载并切换至确认时的 `service.recommended`, 保留启停状态. |
+
+首次安装使用内置版本. 安装后, `service.recommended` 取内置版本, 当前版本和最近检查到的稳定版中的最高版本. `service.downloadUrl` 和 `service.size` 对应该版本的 Linux ARM64 压缩包. 更新和上传用的 `packageRevision` 同时核对服务状态, 目标版本, 文件大小和摘要. 检查结果保存在当前进程中, 已安装版本和上一版的校验信息随配置保存.
 
 保存和删除成功返回 HTTP 200 及最新状态. 其余操作含上传返回 202 表示受理, 再用 GET 查看 `task.state` 从 `running` 变为 `success` 或 `failed`, 进度和失败原因见 `progress` 和 `reason`. 在线下载 Mihomo 时, `task.downloaded` 表示已收压缩包字节数 (从 0 开始), 总量为 `service.size`. 进入下一阶段后省略 `task.downloaded`. HTTP 409 表示资源冲突, 出口仍被引用或服务未运行, 412 时重新读取并确认, 423 时等待当前操作完成. 使用方式见[按设备设置代理](proxy.md).
 

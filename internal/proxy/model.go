@@ -9,15 +9,17 @@ const (
 
 // Config 只在路由器本地持久化. 订阅 URL 可能包含凭证, 对外仅返回脱敏后的 State.
 type Config struct {
-	Template      string         `json:"template,omitempty"`
-	Secret        string         `json:"secret"`
-	Enabled       bool           `json:"enabled"`
-	Version       string         `json:"version"`
-	Previous      string         `json:"previous,omitempty"`
-	Subscriptions []Subscription `json:"subscriptions"`
-	Groups        []Group        `json:"groups"`
-	Devices       []Device       `json:"devices"`
-	Rules         Rules          `json:"rules"`
+	Template       string         `json:"template,omitempty"`
+	Secret         string         `json:"secret"`
+	Enabled        bool           `json:"enabled"`
+	Version        string         `json:"version"`
+	Previous       string         `json:"previous,omitempty"`
+	Kernel         *kernelPackage `json:"kernel,omitempty"`
+	PreviousKernel *kernelPackage `json:"previousKernel,omitempty"`
+	Subscriptions  []Subscription `json:"subscriptions"`
+	Groups         []Group        `json:"groups"`
+	Devices        []Device       `json:"devices"`
+	Rules          Rules          `json:"rules"`
 }
 
 type State struct {
@@ -30,18 +32,20 @@ type State struct {
 }
 
 type Service struct {
-	Revision    string `json:"revision"`
-	Installed   bool   `json:"installed"`
-	Enabled     bool   `json:"enabled"`
-	Running     bool   `json:"running"`
-	Version     string `json:"version"`
-	Recommended string `json:"recommended"`
-	DownloadURL string `json:"downloadUrl"`
-	Size        int64  `json:"size"`
-	Rollback    bool   `json:"rollback"`
-	Reason      string `json:"reason,omitempty"`
-	Upload      uint64 `json:"upload"`
-	Download    uint64 `json:"download"`
+	Revision        string `json:"revision"`
+	PackageRevision string `json:"packageRevision"`
+	Installed       bool   `json:"installed"`
+	Enabled         bool   `json:"enabled"`
+	Running         bool   `json:"running"`
+	Version         string `json:"version"`
+	Recommended     string `json:"recommended"`
+	Latest          string `json:"latest,omitempty"`
+	DownloadURL     string `json:"downloadUrl"`
+	Size            int64  `json:"size"`
+	Rollback        bool   `json:"rollback"`
+	Reason          string `json:"reason,omitempty"`
+	Upload          uint64 `json:"upload"`
+	Download        uint64 `json:"download"`
 }
 
 // Progress 是一次进度快照. 仅下载阶段提供已收到的压缩包字节数, 从 0 开始.

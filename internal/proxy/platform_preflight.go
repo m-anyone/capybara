@@ -6,12 +6,16 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 )
 
 // 写入恢复记录之前确认同名系统资源可用. 已由管理员占用时直接拒绝,
 // 使首次安装失败的回滚也能安全区分本次新增的内容.
 func platformPreflight(ctx context.Context, c Config) error {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "arm64" {
+		return errors.New("该内核适用于 Linux ARM64 路由器")
+	}
 	for _, f := range platformAssets() {
 		if _, err := f.inspect(); err != nil {
 			return err

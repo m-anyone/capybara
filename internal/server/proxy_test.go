@@ -17,6 +17,7 @@ import (
 type proxyFixture struct {
 	devices  []proxy.Device
 	action   func(proxy.Command, io.Reader, func(proxy.Progress)) error
+	size     int64
 	pending  bool
 	failures []error
 }
@@ -25,6 +26,9 @@ func (f *proxyFixture) State(context.Context) (proxy.State, error) {
 	return proxy.State{Service: proxy.Service{Revision: openwrt.Revision("proxy")}}, nil
 }
 func (f *proxyFixture) Devices() ([]proxy.Device, error) { return f.devices, nil }
+func (f *proxyFixture) UploadSize(revision string) (int64, error) {
+	return f.size, f.Check(proxy.Command{Action: "upload", Revision: revision})
+}
 func (f *proxyFixture) Check(q proxy.Command) error {
 	if q.Revision != openwrt.Revision("proxy") {
 		return proxy.ErrChanged
@@ -50,7 +54,7 @@ func TestProxyAuthorizationAndInput(t *testing.T) {
 	rev := openwrt.Revision("proxy")
 	upload := proxyPath + "/upload?revision=" + rev
 	body := `{"action":"install","revision":"` + rev + `"}`
-	h.proxy = &proxyFixture{action: func(proxy.Command, io.Reader, func(proxy.Progress)) error {
+	h.proxy = &proxyFixture{size: proxy.UploadSize, action: func(proxy.Command, io.Reader, func(proxy.Progress)) error {
 		t.Error("意外执行代理操作")
 		return proxy.ErrInvalid
 	}}
@@ -73,6 +77,11 @@ func TestProxyAuthorizationAndInput(t *testing.T) {
 		{proxyPath, "POST", `{"action":"install","revision":"","url":"https://other.invalid"}`, c, archiveHeaders, 400},
 		{proxyPath, "POST", `{"action":"install","revision":null}`, c, archiveHeaders, 400},
 		{proxyPath, "POST", `{"action":"install","action":"stop","revision":""}`, c, archiveHeaders, 400},
+		{proxyPath, "POST", `{"action":"check-update","revision":"` + rev + `"}`, nil, archiveHeaders, 401},
+		{proxyPath, "POST", `{"action":"check-update","revision":"","url":"https://other.invalid"}`, c, archiveHeaders, 400},
+		{proxyPath, "POST", `{"action":"update","revision":"` + rev + `"}`, c, nil, 403},
+		{proxyPath, "POST", `{"action":"update","revision":"","version":"v1.0.0"}`, c, archiveHeaders, 400},
+		{proxyPath, "POST", `{"action":"update","revision":"` + openwrt.Revision("old") + `"}`, c, archiveHeaders, 412},
 		{proxyPath, "POST", `{"action":"device","mac":"aa","revision":"","mode":"global","node":"one"}`, c, archiveHeaders, 400},
 		{proxyPath, "POST", `{"action":"group","name":"test","revision":"","strategy":"fallback","members":[{"subscription":"s","node":"one","node":"two"}]}`, c, archiveHeaders, 400},
 		{proxyPath, "POST", `{"action":"upload","revision":""}`, c, archiveHeaders, 400},
@@ -81,6 +90,7 @@ func TestProxyAuthorizationAndInput(t *testing.T) {
 		{upload, "POST", "", c, nil, 403},
 		{upload, "POST", "", c, archiveHeaders, 415},
 		{upload, "POST", "short", c, file, 400},
+		{proxyPath + "/upload?revision=" + openwrt.Revision("old"), "POST", "short", c, file, 412},
 		{upload + "&revision=" + rev, "POST", "", c, file, 400},
 	} {
 		if w := settingRequest(h, tc.cookie, tc.path, tc.method, tc.body, tc.headers); w.Code != tc.want {
@@ -90,13 +100,19 @@ func TestProxyAuthorizationAndInput(t *testing.T) {
 }
 
 func TestProxyTaskRetry(t *testing.T) {
+	for _, action := range []string{"install", "update"} {
+		t.Run(action, func(t *testing.T) { testProxyTaskRetry(t, action) })
+	}
+}
+
+func testProxyTaskRetry(t *testing.T, action string) {
 	synctest.Test(t, func(t *testing.T) {
 		h, _, c := newCleanupAPI(t)
 		resume := make(chan struct{})
 		tries := 0
 		h.proxy = &proxyFixture{action: func(q proxy.Command, r io.Reader, report func(proxy.Progress)) error {
 			tries++
-			if q.Action != "install" || r != nil {
+			if q.Action != action || r != nil {
 				t.Error(q)
 			}
 			if tries == 1 {
@@ -113,7 +129,7 @@ func TestProxyTaskRetry(t *testing.T) {
 		}}
 		send := func(want int) {
 			t.Helper()
-			w := settingRequest(h, c, proxyPath, "POST", `{"action":"install","revision":"`+openwrt.Revision("proxy")+`"}`, archiveHeaders)
+			w := settingRequest(h, c, proxyPath, "POST", `{"action":"`+action+`","revision":"`+openwrt.Revision("proxy")+`"}`, archiveHeaders)
 			if w.Code != want {
 				t.Errorf("got %d want %d", w.Code, want)
 			}
@@ -123,7 +139,7 @@ func TestProxyTaskRetry(t *testing.T) {
 			synctest.Wait()
 			w := settingRequest(h, c, proxyPath, "GET", "", nil)
 			var s proxy.State
-			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &s) != nil || s.Task.State != want || s.Task.Action != "install" {
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &s) != nil || s.Task.State != want || s.Task.Action != action {
 				t.Error(w.Code, w.Body)
 			}
 			return s.Task

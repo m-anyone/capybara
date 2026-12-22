@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 )
 
@@ -23,21 +22,23 @@ var (
 )
 
 var downloadClient = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
-	host := req.URL.Hostname()
-	if len(via) > 4 || req.URL.Scheme != "https" || !(host == "github.com" || strings.HasSuffix(host, ".githubusercontent.com")) {
-		return errDownload
+	if len(via) <= 4 && req.URL.Scheme == "https" && req.URL.User == nil {
+		switch req.URL.Host {
+		case "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com":
+			return nil
+		}
 	}
-	return nil
+	return errDownload
 }}
 
-func (p kernelPackage) download(parent context.Context, client *http.Client, out io.Writer, report func(Progress)) error {
+func (p *kernelPackage) download(parent context.Context, client *http.Client, version string, out io.Writer, report func(Progress)) error {
 	// 总时限覆盖整个请求. 建连和读取期间按实际收到的数据续期, 及时结束卡住的连接.
 	ctx, cancel := context.WithTimeout(parent, DownloadTimeout)
 	defer cancel()
 	idle := time.AfterFunc(downloadIdle, cancel)
 	defer idle.Stop()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, kernelURL(version), nil)
 	if err != nil {
 		return errDownload
 	}
@@ -45,11 +46,11 @@ func (p kernelPackage) download(parent context.Context, client *http.Client, out
 	res, err := client.Do(req)
 	if err == nil {
 		defer res.Body.Close()
-		if res.StatusCode != http.StatusOK || res.ContentLength >= 0 && res.ContentLength != p.archive.size {
+		if res.StatusCode != http.StatusOK || res.ContentLength >= 0 && res.ContentLength != p.Archive.Size {
 			return errDownload
 		}
 		idle.Reset(downloadIdle)
-		body := &downloadReader{Reader: res.Body, size: p.archive.size, idle: idle, report: report}
+		body := &downloadReader{Reader: res.Body, size: p.Archive.Size, idle: idle, report: report}
 		body.progress()
 		result := p.unpack(body, out)
 		if body.err == nil || errors.Is(result, ErrStorage) {

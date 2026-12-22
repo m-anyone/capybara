@@ -101,6 +101,15 @@ CAPYBARA_TEST_MIHOMO="$PWD/build/mihomo" go test -race ./internal/proxy -run '^T
 
 在隔离的 OpenWrt 测试机上, 按[环境要求](proxy.md#openwrt-环境与排查)安装并启用服务. 用两台 LAN 客户端分别选择全局代理和直连, 对同一公网 HTTP 目标建立新连接, 核对上游代理收到的请求. 停止卡皮巴拉主服务, 重载 fw4, 让设备重新获取地址, 再重启路由器, 每步复查出口和策略路由. 停用代理后确认两台设备均直连.
 
+### Mihomo 内核更新测试
+
+以下命令分别查询官方稳定版, 以及用本地安装包和模拟旧版在临时目录验证更新和回退. 在 Linux ARM64 上运行时还会执行新内核的 `-v` 核对版本和平台.
+
+```sh
+CAPYBARA_TEST_MIHOMO_LATEST=1 go test ./internal/proxy -run '^TestLatestKernelOfficial$' -count=1 -v
+CAPYBARA_TEST_ARM64_MIHOMO_GZ="$PWD/build/mihomo-linux-arm64-v1.19.35.gz" go test ./internal/proxy -run '^Test(ProxyRelease|Kernel.*)$' -count=1 -v
+```
+
 ## 发布版本
 
 在 `mebtte/capybara` 仓库为包含源码和[发布工作流](../.github/workflows/release.yml)的提交新建 `x.y.z` 格式的标签, 例如 `1.2.3`. 三段均为十进制数字. GitHub Actions 先审计前端锁文件中的生产和开发依赖. 出现 `critical` 级别的告警或审计失败时, 发布流程会停止. 审计通过后执行 `make test build`, 成功后创建同名 GitHub Release, 自动生成发布说明并上传带版本号的压缩包.

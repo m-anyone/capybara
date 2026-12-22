@@ -27,8 +27,10 @@ func TestProxyTaskTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h, _, c := newCleanupAPI(t)
 		for action, want := range map[string]time.Duration{
-			"install": 5*time.Minute + proxy.DownloadTimeout,
-			"repair":  5 * time.Minute,
+			"install":      5*time.Minute + proxy.DownloadTimeout,
+			"update":       5*time.Minute + proxy.DownloadTimeout,
+			"check-update": 30 * time.Second,
+			"repair":       5 * time.Minute,
 		} {
 			f := &proxyTimeoutFixture{}
 			h.proxy = f
