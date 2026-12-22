@@ -9,6 +9,7 @@ import type { FirmwareCommand } from "./firmware";
 import type { RecoveryCommand } from "./recovery";
 import type { ProxyCommand } from "./proxy";
 import type { RebootPlan } from "./reboot";
+import type { TaskCommand, TaskEndpoint } from "./tasks";
 import type { UpdateCommand } from "./update";
 import type { WiFiAccess, WiFiInput, WiFiRadioInput, WiFiRef, WiFiUpdate } from "./wifi";
 
@@ -48,7 +49,7 @@ export interface Session {
   };
 }
 
-type Action = "session" | "proxy" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
+type Action = "session" | "proxy" | "tasks" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
   | "hosts" | "saveHosts" | "devices" | "deviceAlias" | "deviceBlocks" | "deviceHostname" | "deviceIP" | "deviceForget"
   | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
   | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered" | "wifiHealth"
@@ -62,7 +63,7 @@ type SystemSettings = {
   "/api/session/timezone": { zone: string; revision: string };
   "/api/session/reboot-plan": RebootPlan & { expected: RebootPlan };
 };
-type Endpoint = "/api/session" | "/api/session/proxy" | keyof SystemSettings
+type Endpoint = "/api/session" | "/api/session/proxy" | TaskEndpoint | keyof SystemSettings
   | "/api/session/reboot" | "/api/session/power-history"
   | `/api/session/device-hostname?mac=${string}` | `/api/session/device-ip?mac=${string}`
   | "/api/session/devices" | "/api/session/device-alias" | "/api/session/device-forget"
@@ -85,6 +86,18 @@ type WiFiBody = (Omit<WiFiInput, "radio" | "secondary"> & WiFiAccess & { radio: 
 const hostErrors = { 400: "主机记录无效, 请检查域名和 IP 地址", 409: "域名与已有 DNS 记录冲突" };
 const trafficMismatch = "nlbwmon 实际使用的统计周期或存储目录与已保存的配置不一致. 修复时将保存当前统计并重启 nlbwmon";
 const errors: Record<Action, Partial<Record<number, string>>> = {
+  tasks: {
+    0: "定时任务响应异常, 请重新加载",
+    400: "任务参数无效, 请核对脚本和运行计划",
+    404: "任务或运行记录已删除",
+    409: "任务配置有冲突, 请核对脚本和 cron 中的卡皮巴拉任务",
+    412: "任务或系统时区已变化, 请核对后重新确认",
+    413: "脚本或运行计划过大",
+    423: "任务或系统正在忙, 请稍后重试",
+    424: "缺少运行组件, 请检查脚本解释器和 OpenWrt 的 cron 服务",
+    500: "配置恢复失败, 请到设置页核对系统恢复进度",
+    503: "定时任务暂时不可用, 请稍后重试",
+  },
   proxy: {
     0: "代理服务响应异常, 请重新加载",
     400: "代理配置无效, 请检查后重试",
@@ -330,7 +343,7 @@ export function responseError(response: Response, action: Action = "session", st
 export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
-  body?: { password: string } | SystemSettings[keyof SystemSettings]
+  body?: { password: string } | SystemSettings[keyof SystemSettings] | TaskCommand
     | DeviceAliasUpdate | { mac: string; revision: string } | { expected: string } | RecoveryCommand | FirmwareCommand | ProxyCommand
     | DeviceLimitUpdate | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
   signal?: AbortSignal,

@@ -11,6 +11,7 @@ const names = {
   "device-cleanup": "设备清理",
   limits: "设备限速", reboot: "重启计划", archive: "流量归档", update: "更新清理",
   installation: "安装目录迁移",
+  tasks: "定时任务",
   proxy: "代理服务",
 };
 
@@ -23,6 +24,7 @@ function description({ id, state }: RecoveryTask) {
     if (state === "blocked") return "已暂停迁移. 请核对原安装文件和 /opt/capybara 中的文件及链接后重新检查.";
     return state === "running" ? "正在将卡皮巴拉文件迁移到 /opt/capybara." : "卡皮巴拉文件仍待迁移到 /opt/capybara.";
   }
+  if (id === "tasks" && state === "blocked") return "请核对脚本文件和 cron 中的卡皮巴拉自定义任务, 再重新检查.";
   if (id === "device-ip" && state === "blocked") return "请核对 OpenWrt 的 DHCP 静态租约和固定 IP 恢复记录, 再重新检查.";
   if (id === "device-hostname" && state === "blocked") return "请核对 OpenWrt 中待应用的 DHCP 配置和主机名恢复记录, 再重新检查.";
   if (id === "update" && state === "blocked") return "更新文件或恢复记录已变化, 已暂停清理. 请核对数据库快照和临时文件后重新检查.";
@@ -37,6 +39,7 @@ function description({ id, state }: RecoveryTask) {
     case "device-hostname": return "正在等待确认 DHCP 主机名配置和 DNS 服务状态.";
     case "device-ip": return "正在等待确认固定 IP 绑定和 DHCP 服务状态.";
     case "reboot": return "重启计划的保护措施尚未确认生效.";
+    case "tasks": return "自定义任务的脚本和运行计划仍待恢复.";
     case "archive": return "每日流量归档计划暂时无法启用, 可在设备详情查看原因.";
   }
 }

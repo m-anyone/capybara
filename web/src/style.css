@@ -4,6 +4,7 @@
 @import "./components/controls.css";
 @import "./status/status.css";
 @import "./reboot/reboot.css";
+@import "./tasks/tasks.css";
 @import "./system/system.css";
 @import "./speed/speed.css";
 @import "./hosts/hosts.css";

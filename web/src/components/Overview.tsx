@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Spinner } from "@heroui/react";
 import { useDeviceList } from "../devices/useDeviceList";
 import { DevicesPage, DeviceActions } from "../devices/DevicesPage";
@@ -20,6 +20,7 @@ import { PageHeader } from "./PageHeader";
 import { Sidebar } from "./Sidebar";
 
 const ProxyPage = lazy(() => import("../proxy/ProxyPage").then(m => ({ default: m.ProxyPage })));
+const TasksPage = lazy(() => import("../tasks/TasksPage"));
 
 interface Props {
   session: Session;
@@ -28,6 +29,7 @@ interface Props {
 
 export default function Overview({ session, onChange }: Props) {
   const navigation = useNavigation();
+  const [taskActions, setTaskActions] = useState<HTMLDivElement | null>(null);
   const showingStatus = navigation.page === "status";
   const status = useStatus(session.system, onChange, showingStatus);
   const logs = useLogs(navigation.page === "logs", onChange);
@@ -41,6 +43,7 @@ export default function Overview({ session, onChange }: Props) {
           {showingStatus && <StatusActions status={status} />}
           {navigation.page === "devices" && <DeviceActions list={devices} />}
           {navigation.page === "logs" && <LogActions logs={logs} />}
+          {navigation.page === "tasks" && <div ref={setTaskActions} />}
           {navigation.page === "reboot-plan" && <RebootNow onChange={onChange} />}
         </PageHeader>
         <div className="page-width page-content">
@@ -48,6 +51,11 @@ export default function Overview({ session, onChange }: Props) {
           {showingStatus && <StatusPage system={session.system} history={status.history} />}
           {navigation.page === "devices" && <DevicesPage list={devices} onChange={onChange} />}
           {navigation.page === "wifi" && <WiFiPage onChange={onChange} />}
+          {navigation.page === "tasks" && (
+            <Suspense fallback={<Spinner className="mx-auto my-10" />}>
+              <TasksPage actions={taskActions} onChange={onChange} />
+            </Suspense>
+          )}
           {isProxyPage(navigation.page) && (
             <Suspense fallback={<Spinner className="mx-auto my-10" />}>
               <ProxyPage page={navigation.page} key={navigation.page} onChange={onChange} />
