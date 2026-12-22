@@ -13,6 +13,7 @@ const names = {
   installation: "安装目录迁移",
   tasks: "定时任务",
   proxy: "代理服务",
+  doh: "加密 DNS",
 };
 
 function description({ id, state }: RecoveryTask) {
@@ -33,6 +34,7 @@ function description({ id, state }: RecoveryTask) {
   if (state === "running") return "正在核对并恢复配置.";
   switch (id) {
     case "wifi": return "无线网络配置尚未完成, 请查看 WiFi 日志.";
+    case "doh": return "正在核对 DNS 上游和加密 DNS 服务配置.";
     case "proxy": return "代理配置仍待核对, 可在代理概览查看服务状态.";
     case "timezone": return "时区或定时任务服务仍待恢复.";
     case "limits": return "限速规则尚未确认生效.";

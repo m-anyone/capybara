@@ -21,6 +21,7 @@ import { Sidebar } from "./Sidebar";
 
 const ProxyPage = lazy(() => import("../proxy/ProxyPage").then(m => ({ default: m.ProxyPage })));
 const TasksPage = lazy(() => import("../tasks/TasksPage"));
+const DohCard = lazy(() => import("../doh/DohCard"));
 
 interface Props {
   session: Session;
@@ -68,7 +69,14 @@ export default function Overview({ session, onChange }: Props) {
           )}
           {navigation.page === "settings" && <SettingsPage runtimeUser={session.runtimeUser} onChange={onChange} />}
           {navigation.page === "reboot-plan" && <RebootPage onChange={onChange} />}
-          {navigation.page === "hosts" && <HostsPage onChange={onChange} />}
+          {navigation.page === "hosts" && (
+            <div className="flex flex-col gap-4">
+              <Suspense fallback={<Spinner className="mx-auto my-10" />}>
+                <DohCard onChange={onChange} />
+              </Suspense>
+              <HostsPage onChange={onChange} />
+            </div>
+          )}
         </div>
       </main>
     </div>

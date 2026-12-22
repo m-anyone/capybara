@@ -1,4 +1,5 @@
 import type { HostList } from "./hosts";
+import type { DohCommand, DohTest } from "./doh";
 import type { HostnameUpdate } from "./hostname";
 import type { DeviceAliasUpdate } from "./deviceAlias";
 import type { DeviceBlockUpdate } from "./deviceBlocks";
@@ -50,7 +51,7 @@ export interface Session {
 }
 
 type Action = "session" | "proxy" | "tasks" | "hostname" | "saveHostname" | "reboot" | "rebootNow" | "power" | "timezone" | "saveTimezone"
-  | "hosts" | "saveHosts" | "devices" | "deviceAlias" | "deviceBlocks" | "deviceHostname" | "deviceIP" | "deviceForget"
+  | "hosts" | "saveHosts" | "doh" | "devices" | "deviceAlias" | "deviceBlocks" | "deviceHostname" | "deviceIP" | "deviceForget"
   | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
   | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered" | "wifiHealth"
   | "limits" | "logs" | "settings" | "update" | "firmware" | "firmwareRecovery" | "firmwareUpdate" | "recovery";
@@ -64,6 +65,7 @@ type SystemSettings = {
   "/api/session/reboot-plan": RebootPlan & { expected: RebootPlan };
 };
 type Endpoint = "/api/session" | "/api/session/proxy" | TaskEndpoint | keyof SystemSettings
+  | "/api/session/doh" | "/api/session/doh/setup" | "/api/session/doh/test"
   | "/api/session/reboot" | "/api/session/power-history"
   | `/api/session/device-hostname?mac=${string}` | `/api/session/device-ip?mac=${string}`
   | "/api/session/devices" | "/api/session/device-alias" | "/api/session/device-forget"
@@ -181,6 +183,16 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     503: "时区保存失败, 请稍后重试",
   },
   hosts: { ...hostErrors, 503: "主机记录加载失败, 请稍后重试" },
+  doh: {
+    0: "加密 DNS 响应异常, 请重新加载",
+    400: "请核对服务商地址, 引导 DNS 和测试域名",
+    409: "DNS 配置存在冲突, 请核对 OpenWrt 设置",
+    412: "加密 DNS 配置已变化, 请核对最新配置后重新确认",
+    423: "DNS 配置正在变更, 请稍后重试",
+    429: "正在测试 DNS, 请稍后重试",
+    503: "加密 DNS 服务繁忙, 请稍后重试",
+    504: "DNS 测试超时, 请稍后重试",
+  },
   saveHosts: {
     ...hostErrors,
     412: "域名映射已发生变化, 请重新加载后再确认",
@@ -343,7 +355,7 @@ export function responseError(response: Response, action: Action = "session", st
 export async function request(
   path: Endpoint,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
-  body?: { password: string } | SystemSettings[keyof SystemSettings] | TaskCommand
+  body?: { password: string } | SystemSettings[keyof SystemSettings] | TaskCommand | DohCommand | DohTest
     | DeviceAliasUpdate | { mac: string; revision: string } | { expected: string } | RecoveryCommand | FirmwareCommand | ProxyCommand
     | DeviceLimitUpdate | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
   signal?: AbortSignal,

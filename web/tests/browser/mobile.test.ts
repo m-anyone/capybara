@@ -425,7 +425,7 @@ const pages = {
   "设备管理": ".device-summary",
   "WiFi": ".wifi-network",
   "重启计划": ".power-start",
-  "自定义 host": ".host-actions",
+  "DNS": ".host-actions",
   "测速": ".speed-metrics",
   "日志": ".log-row",
   "系统": ".system-row:nth-child(3)",
@@ -461,7 +461,7 @@ for (const [width, height] of [[320, 568], [390, 844], [844, 390]]) {
 test("短屏编辑表单可滚动到末尾并操作, 关闭后继续浏览", async t => {
   const page = await phone(t, 740, 320);
   for (const [title, trigger] of [
-    ["自定义 host", "添加 host"], ["WiFi", "添加 WiFi"], ["WiFi", "客厅 编辑 WiFi"], ["WiFi", "radio0 编辑网卡"],
+    ["DNS", "添加 host"], ["WiFi", "添加 WiFi"], ["WiFi", "客厅 编辑 WiFi"], ["WiFi", "radio0 编辑网卡"],
     ["系统", "编辑系统时区"], ["设置", "编辑运行端口"],
   ]) {
     await navigate(page, title);

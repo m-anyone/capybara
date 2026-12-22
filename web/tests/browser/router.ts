@@ -1,6 +1,7 @@
 import type { Page } from "playwright";
 import { simulateWiFi } from "../../dev/wifiSimulation.ts";
 import { proxyState } from "../proxyFixture.ts";
+import { presets } from "../../src/api/dohProviders.ts";
 
 const routerTime = "2026-12-20T09:10:11+08:00";
 const mac = "02:12:34:56:78:9a";
@@ -26,6 +27,9 @@ const responses = {
   hostname: { hostname: session.system.hostname, configured: session.system.hostname },
   "reboot-plan": { routerTime, time: "04:00", enabled: true, days: [1, 3, 5] },
   "power-history": { history: [{ started: routerTime, stopped: null, current: true }] },
+  doh: { revision: "c".repeat(32), state: "missing",
+    config: { enabled: false, fallback: true, strategy: "auto", providers: presets } },
+  "doh/setup": { state: "idle", reason: "" },
   hosts: { revision: "a".repeat(32), hosts: [
     { name: "home.lan", ip: "192.168.1.1" }, { name: "a".repeat(63) + ".lan", ip: ipv6 },
   ] },

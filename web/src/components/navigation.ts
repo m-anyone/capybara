@@ -19,7 +19,7 @@ export const pages = {
   ...proxyPages,
   tasks: { title: "定时任务", icon: "terminal" },
   "reboot-plan": { title: "重启计划", icon: "calendar" },
-  hosts: { title: "自定义 host", icon: "hosts" },
+  hosts: { title: "DNS", icon: "hosts" },
   speed: { title: "测速", icon: "speed" },
   logs: { title: "日志", icon: "logs" },
   system: { title: "系统", icon: "router" },
