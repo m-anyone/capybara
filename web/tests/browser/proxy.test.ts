@@ -24,11 +24,15 @@ async function open(t: TestContext, width: number) {
       writes.push(body);
       if (body.action === "subscription") {
         // 订阅地址只在提交时写入, 返回列表仅含公开元数据和新的版本.
-        const { name, autoUpdate } = body;
+        const { name, updateHours } = body;
         const revision = writes.length.toString(16).padStart(32, "0");
         const existing = state.subscriptions.find(sub => sub.id === body.id);
-        if (existing) Object.assign(existing, { name, autoUpdate, revision });
-        else state.subscriptions.push({ id: "created", name, autoUpdate, revision, nodes: [] });
+        if (body.revision !== (existing?.revision ?? "")) return route.fulfill({ status: 412 });
+        const updatedAt = existing?.updatedAt ?? 1750000000;
+        const fields = { name, revision, updateHours, autoUpdate: updateHours > 0, updatedAt,
+          nextAt: updateHours ? updatedAt + updateHours * 3600 : undefined };
+        if (existing) Object.assign(existing, fields);
+        else state.subscriptions.push({ id: "created", ...fields, nodes: [] });
       }
       if (body.action === "device") {
         if (body.revision !== (state.devices[0]?.revision ?? "")) return route.fulfill({ status: 412 });
@@ -38,6 +42,7 @@ async function open(t: TestContext, width: number) {
     return route.fulfill({ json: state });
   });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const tab = (name: string) => page.getByRole("tab", { name, exact: true });
   // Select 浮层离场动画也会短暂保留 dialog 角色, 单独等待编辑表单关闭.
   const dialog = page.locator(".modal__dialog:not(.device-dialog)");
   async function layout() {
@@ -48,7 +53,7 @@ async function open(t: TestContext, width: number) {
   async function visit(key: string) {
     await page.evaluate(k => { location.hash = k; }, key);
   }
-  return { page, button, dialog, state, writes, visit, layout };
+  return { page, button, tab, dialog, state, writes, visit, layout };
 }
 
 for (const width of [320, 1280]) {
@@ -160,21 +165,146 @@ for (const width of [320, 1280]) {
     assert.equal(await bar.count(), 0);
   });
 
+  for (const kind of ["订阅", "分组"]) {
+    test(width + "px " + kind + "标签直接切换节点列表, 同名节点按来源区分, 选中项移除后回到全部", async t => {
+      const { page, button, tab, state, visit, layout, writes } = await open(t, width);
+      const outlets = kind === "订阅" ? state.subscriptions : state.groups;
+      const rows = page.getByRole("tabpanel").getByRole("list", { name: "节点列表" }).locator("li");
+      for (let i = 2; i < 7; i++) {
+        const name = kind + " " + i + "x".repeat(60);
+        if (kind === "订阅") state.subscriptions.push({ ...state.subscriptions[0], id: "s" + i, name });
+        else state.groups.push({ ...state.groups[0], id: "g" + i, name, members: [...state.groups[0].members].reverse() });
+      }
+      async function checkView(name: string) {
+        await page.getByRole("tab", { name, exact: true, selected: true }).waitFor();
+        await rows.first().waitFor();
+        const all = name === "全部";
+        const nodes = await rows.allTextContents();
+        assert.equal(await button("编辑").count(), all ? 0 : 1);
+        if (kind === "订阅") {
+          assert.equal(nodes.length, all ? outlets.length * 2 : 2);
+          const hk = nodes.filter(row => row.includes("香港 01"));
+          if (all) {
+            for (const sub of outlets) assert.equal(hk.filter(row => row.includes(sub.name)).length, 1);
+          } else {
+            assert.equal(hk.length, 1);
+            assert.ok(hk[0].includes(name === "订阅 B" ? "32 ms" : "31 ms"));
+            assert.ok(nodes.some(row => row.includes("东京")));
+          }
+        } else if (all) {
+          // 多个分组复用相同成员, 两个来源的同名节点各展示一次.
+          assert.equal(nodes.length, 3);
+          for (const sub of state.subscriptions) {
+            assert.ok(nodes.some(row => row.includes("香港 01") && row.includes(sub.name)
+              && row.includes("工作") && row.includes(outlets[2].name)));
+          }
+        } else if (name === "已失效") {
+          assert.equal(nodes.length, 1);
+          assert.ok(nodes[0].includes("旧节点") && nodes[0].includes("已移除"));
+          await page.getByText("分组为空, 当前使用直连.").waitFor();
+        } else {
+          assert.deepEqual(nodes.map(row => row.match(/订阅 [AB]/)?.[0]),
+            name === "工作" ? ["订阅 A", "订阅 B"] : ["订阅 B", "订阅 A"]);
+        }
+        await layout();
+      }
+      await visit(kind === "订阅" ? "proxy-subscriptions" : "proxy-groups");
+      await checkView("全部");
+      const last = outlets.at(-1)!.name;
+      for (const name of [outlets[0].name, outlets[1].name, "全部", last]) {
+        await tab(name).tap();
+        await checkView(name);
+      }
+      // 模拟另一端删除正在查看的出口, 页面恢复可见时读取新的列表.
+      outlets.pop();
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await tab(last).waitFor({ state: "hidden" });
+      await checkView("全部");
+      assert.deepEqual(writes, []);
+    });
+  }
+
+  test(width + "px 离线绘制节点旗帜, 未知地区显示地球, 保存成员保留原名", async t => {
+    const { page, button, tab, dialog, state, visit, layout, writes } = await open(t, width);
+    const [sub] = state.subscriptions;
+    const name = "🇲🇴 澳门 01";
+    sub.name = "日本订阅";
+    sub.nodes[0].name = name;
+    sub.nodes[1].name = "专线 " + "x".repeat(96);
+    state.groups[0].members[0].node = name;
+    await visit("proxy-subscriptions");
+    const rows = page.getByRole("list", { name: "节点列表" }).locator("li");
+    async function checkAlignment() {
+      const offsets = await rows.evaluateAll(items => items.map(row => {
+        const name = row.querySelector("bdi")!;
+        // 首行中心独立于名称换行, 来源行数和右侧状态的宽度.
+        const firstLine = name.getBoundingClientRect().top + parseFloat(getComputedStyle(name).lineHeight) / 2;
+        const elements = row.querySelectorAll('[role="img"] svg, .chip, .tabular-nums');
+        return Array.from(elements, el => {
+          const { top, height } = el.getBoundingClientRect();
+          return Math.abs(top + height / 2 - firstLine);
+        });
+      }));
+      assert.ok(offsets.length && offsets.every(row => row.length >= 2 && row.every(delta => delta <= 1)), JSON.stringify(offsets));
+    }
+    await rows.first().locator('[data-region="MO"]').waitFor();
+    await page.waitForFunction(() => {
+      const flags = [...document.querySelectorAll<SVGUseElement>("[data-region] use")];
+      return flags.length === 3 && flags.every(flag => flag.getBBox().width > 0);
+    });
+    assert.doesNotMatch(await rows.first().innerText(), /🇲🇴/);
+    assert.equal(await rows.first().locator("bdi").first().innerText(), "澳门 01");
+    assert.equal(await rows.first().locator("bdi").first().getAttribute("title"), name);
+    await rows.nth(1).getByRole("img", { name: "地区未知" }).waitFor();
+    await checkAlignment();
+    await tab(sub.name).tap();
+    await checkAlignment();
+    await layout();
+    await visit("proxy-groups");
+    await tab("工作").tap();
+    await rows.first().locator('[data-region="MO"]').waitFor();
+    assert.ok((await rows.first().textContent())?.startsWith("澳门 01"));
+    await checkAlignment();
+    // 直接比较三个文本的中心, 按钮外框居中时字形仍可能因行高不同而偏移.
+    const centers = await page.getByRole("tabpanel").getByText(/^\d+ 台设备$/).evaluate(count => {
+      const range = document.createRange();
+      return [count, ...count.parentElement!.querySelectorAll("button")].map(element => {
+        range.selectNodeContents(element);
+        const { top, height } = range.getBoundingClientRect();
+        return top + height / 2;
+      });
+    });
+    assert.equal(centers.length, 3);
+    assert.ok(Math.max(...centers) - Math.min(...centers) < 0.1, JSON.stringify(centers));
+    await button("编辑").tap();
+    await dialog.getByRole("searchbox").fill("澳门");
+    await dialog.locator('ol [data-region="MO"]').waitFor();
+    assert.ok((await dialog.locator("ol li").first().textContent())?.startsWith("日本订阅 · 澳门 01"));
+    await dialog.locator('ul [data-region="MO"]').waitFor();
+    await dialog.getByLabel("分组名称").fill("办公");
+    await layout();
+    await button("保存").tap();
+    await dialog.waitFor({ state: "hidden" });
+    assert.deepEqual(writes, [{ action: "group", id: "g0", name: "办公", strategy: "fallback",
+      revision: state.groups[0].revision, members: state.groups[0].members }]);
+  });
+
   test(width + "px 添加和更换 Basic Auth 订阅地址时保留编码, 编辑留空沿用已保存的地址", async t => {
-    const { page, button, dialog, writes, visit, layout } = await open(t, width);
+    const { page, button, tab, dialog, writes, visit, layout } = await open(t, width);
     await visit("proxy-subscriptions");
     await button("添加订阅").tap();
-    await dialog.getByText(/支持 HTTP Basic Auth, 建议使用 HTTPS/).waitFor();
-    await dialog.getByText("https://user:password@example.com/sub").waitFor();
+    await dialog.getByLabel("订阅地址").waitFor();
+    assert.doesNotMatch(await dialog.innerText(), /Basic Auth|https:\/\/user:password@example\.com\/sub|%40/);
     const url = "https://first%40user:p%40ss%3Aword%2F%25@example.org/sub?token=ab%2Bc";
     const replacement = "https://second%2Buser:s%23cr%3Ft@example.org/list";
     const address = dialog.getByLabel("订阅地址");
     const name = "认证订阅";
-    const card = page.locator(".proxy-card").filter({ hasText: name });
+    const card = page.getByRole("tabpanel");
     async function save() {
       await layout();
       await button("保存").tap();
       await dialog.waitFor({ state: "hidden" });
+      if (writes.length === 1) await tab(name).tap();
       assert.doesNotMatch(await card.innerText(), /first|second|example\.org/);
     }
     await dialog.getByLabel("订阅名称").fill(name);
@@ -188,7 +318,8 @@ for (const width of [320, 1280]) {
     assert.equal(await address.inputValue(), "");
     await dialog.getByLabel("订阅名称").fill(name + " 2");
     await save();
-    const change = { action: "subscription", name, autoUpdate: true };
+    assert.equal(await tab(name + " 2").getAttribute("aria-selected"), "true");
+    const change = { action: "subscription", name, updateHours: 24 };
     assert.deepEqual(writes, [
       { ...change, revision: "", url },
       { ...change, id: "created", revision: "1".padStart(32, "0"), url: replacement },
@@ -196,8 +327,49 @@ for (const width of [320, 1280]) {
     ]);
   });
 
-  test(width + "px 代理子菜单, 订阅默认自动更新和跨订阅分组排序", async t => {
-    const { page, button, dialog, writes, layout } = await open(t, width);
+  test(width + "px 新增订阅选择更新周期, 编辑时保留地址并可改为手动更新", async t => {
+    const { page, button, tab, dialog, writes, visit, layout } = await open(t, width);
+    const name = "测试周期";
+    const url = "https://example.org/list";
+    const card = page.getByRole("tabpanel");
+    const period = dialog.getByRole("button", { name: /更新周期/ });
+    await visit("proxy-subscriptions");
+    await button("添加订阅").tap();
+    await dialog.getByLabel("订阅名称").fill(name);
+    await dialog.getByLabel("订阅地址").fill(url);
+    let previous = "每 24 小时";
+    for (const label of ["每 1 小时", "每 12 小时", "不自动更新"]) {
+      if (writes.length) {
+        await card.getByRole("button", { name: "编辑" }).tap();
+        assert.equal(await dialog.getByLabel("订阅地址").inputValue(), "");
+        assert.ok(await button("保存").isDisabled());
+      }
+      await period.getByText(previous, { exact: true }).waitFor();
+      await period.tap();
+      await page.getByRole("option", { name: label, exact: true }).tap();
+      await layout();
+      await button("保存").tap();
+      await dialog.waitFor({ state: "hidden" });
+      if (writes.length === 1) await tab(name).tap();
+      await card.getByText(label, { exact: true }).waitFor();
+      assert.equal(await card.getByText("下次更新").count(), label === "不自动更新" ? 0 : 1);
+      await layout();
+      previous = label;
+    }
+    const refreshed = page.waitForResponse(r => r.url().endsWith("/api/session/proxy") && r.request().method() === "POST");
+    await card.getByRole("button", { name: "立即更新" }).tap();
+    await refreshed;
+    const change = { action: "subscription", name };
+    assert.deepEqual(writes, [
+      { ...change, revision: "", url, updateHours: 1 },
+      { ...change, id: "created", revision: "1".padStart(32, "0"), updateHours: 12 },
+      { ...change, id: "created", revision: "2".padStart(32, "0"), updateHours: 0 },
+      { action: "refresh", id: "created", revision: "3".padStart(32, "0") },
+    ]);
+  });
+
+  test(width + "px 代理子菜单, 订阅默认每 24 小时更新和跨订阅分组排序", async t => {
+    const { button, tab, dialog, writes, layout } = await open(t, width);
     if (width === 320) await button("打开主菜单").tap();
     await button("代理").tap();
     await button("订阅").tap();
@@ -209,12 +381,17 @@ for (const width of [320, 1280]) {
     await layout();
     await button("保存").tap();
     await dialog.waitFor({ state: "hidden" });
-    assert.deepEqual(writes[0], { action: "subscription", revision: "", name: "第三个订阅", autoUpdate: true, url: "https://example.org/path" });
+    assert.deepEqual(writes[0], { action: "subscription", revision: "", name: "第三个订阅", updateHours: 24, url: "https://example.org/path" });
     if (width === 320) await button("打开主菜单").tap();
     await button("分组").tap();
-    await page.getByText("分组为空, 当前使用直连.").waitFor();
+    await tab("工作").tap();
     await layout();
-    await button("编辑").first().tap();
+    await button("编辑").tap();
+    assert.equal(await dialog.getByLabel("分组名称").inputValue(), "工作");
+    await dialog.getByRole("searchbox").fill("订阅 B 香港");
+    const filtered = dialog.getByRole("checkbox");
+    assert.equal(await filtered.count(), 1);
+    assert.ok(await filtered.isChecked());
     await button("上移 订阅 B · 香港 01").tap();
     await layout();
     await button("保存").tap();
@@ -329,13 +506,14 @@ test("折叠侧栏显示代理菜单, 本地上传确认, 自定义分流规则"
 });
 
 test("服务停用时保留原有分组成员, 订阅异常时避免误清理", async t => {
-  const { page, button, state, visit } = await open(t, 320);
+  const { page, button, tab, dialog, state, visit } = await open(t, 320);
   state.service.running = state.service.enabled = false;
   state.subscriptions.forEach(sub => sub.nodes = []);
   await visit("proxy-groups");
-  await page.getByText(/启动后可核对成员状态/).first().waitFor();
-  await button("编辑").first().tap();
-  await page.getByText(/订阅 A · 香港 01/).waitFor();
+  await tab("工作").tap();
+  await page.getByText(/启动后可核对成员状态/).waitFor();
+  await button("编辑").tap();
+  await dialog.getByText(/订阅 A · 香港 01/).waitFor();
   assert.equal(await button("清理已移除节点").count(), 0);
   await page.getByText("取消", { exact: true }).tap();
   await visit("proxy");
@@ -343,9 +521,10 @@ test("服务停用时保留原有分组成员, 订阅异常时避免误清理", 
   state.service.running = state.service.enabled = true;
   state.subscriptions.forEach(sub => sub.error = "首次更新失败");
   await visit("proxy-groups");
+  await tab("工作").tap();
   await page.getByText(/2 个节点暂时无法核对/).waitFor();
-  await button("编辑").first().tap();
-  await page.getByText(/订阅 A · 香港 01/).waitFor();
+  await button("编辑").tap();
+  await dialog.getByText(/订阅 A · 香港 01/).waitFor();
   assert.equal(await button("清理已移除节点").count(), 0);
 });
 

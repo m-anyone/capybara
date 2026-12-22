@@ -3,13 +3,43 @@ import { test } from "node:test";
 import { changeProxy, loadProxy } from "../src/api/proxy.ts";
 import { SessionError } from "../src/api/session.ts";
 import { currentNode, inventory, lines, memberKey } from "../src/proxy/model.ts";
+import { groupRows, subscriptionRows } from "../src/proxy/nodeRows.ts";
 import { proxyState } from "./proxyFixture.ts";
+
+test("节点列表区分同名来源, 只合并跨组重复成员, 故障转移按配置顺序标出当前节点", () => {
+  const state = proxyState();
+  const [a, b] = state.subscriptions;
+  const [work] = state.groups;
+  state.groups.push({ ...work, name: "备用", id: "g2", members: [work.members[1]] });
+  assert.deepEqual(subscriptionRows(state).map(row => row.source), [a.name, a.name, b.name, b.name]);
+  assert.deepEqual(subscriptionRows(state, a).map(row => row.status), a.nodes);
+  assert.deepEqual(groupRows(state).map(row => row.groups), [["工作"], ["工作", "备用"], ["已失效"]]);
+  work.members.reverse();
+  const [first, second] = groupRows(state, work);
+  assert.deepEqual([first.source, second.source], [b.name, a.name]);
+  assert.deepEqual([first.current, second.current], [true, false]);
+  assert.deepEqual([first.status, second.status], [b.nodes[0], a.nodes[0]]);
+});
+
+test("分组列表区分已移除和待核对, 停用时保留成员并清除当前标记", () => {
+  const state = proxyState();
+  const [work, empty] = state.groups;
+  const [a] = state.subscriptions;
+  assert.equal(groupRows(state, empty)[0].status, "removed");
+  a.nodes = [];
+  a.error = "更新失败";
+  assert.equal(groupRows(state, work)[0].status, "pending");
+  state.service.running = false;
+  const rows = groupRows(state, work);
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every(row => !row.current && row.status === "pending"));
+});
 
 test("跨订阅同名节点单独识别, 节点故障和订阅移除采用不同的回退方式", () => {
   const state = proxyState();
   const [work, empty] = state.groups;
   assert.equal(new Set(work.members.map(memberKey)).size, 2);
-  assert.equal(currentNode(work, state.subscriptions), "订阅 B · 香港 01");
+  assert.deepEqual(currentNode(work, state.subscriptions), { name: "香港 01", source: "订阅 B" });
   assert.equal(inventory(state).empty(empty), true);
   state.subscriptions.forEach(sub => sub.nodes[0].alive = false);
   assert.equal(inventory(state).empty(work), false);
@@ -46,6 +76,21 @@ test("代理配置和手动上传均按同源接口和原版本请求, 文件原
   assert.deepEqual(await changeProxy(command), state);
   assert.deepEqual(await changeProxy({ action: "upload", revision: state.service.revision, file }), state);
   assert.equal(api.mock.callCount(), 2);
+});
+
+test("订阅周期只接受 1, 12, 24 小时和手动更新", async t => {
+  const state = proxyState();
+  const sub = state.subscriptions[0];
+  const api = t.mock.method(globalThis, "fetch", async () => Response.json(state));
+  for (const hours of [1, 12, 24, 0] as const) {
+    sub.updateHours = hours;
+    sub.autoUpdate = hours > 0;
+    assert.equal((await loadProxy())?.subscriptions[0].updateHours, hours);
+  }
+  for (const updateHours of [-1, 6, 12, "1", null, undefined]) {
+    api.mock.mockImplementation(() => Response.json({ ...state, subscriptions: [{ ...sub, updateHours, autoUpdate: false }] }));
+    await assert.rejects(loadProxy(), /响应异常/);
+  }
 });
 
 test("下载进度接受从零到完整包的字节数, 拒绝越界和错误类型", async t => {

@@ -21,8 +21,11 @@ export interface ProxyService {
 
 type Destination = { id: string; name: string; revision: string; current?: string };
 export type ProxyNode = { name: string; alive: boolean; delay: number };
+export const subscriptionHours = [1, 12, 24, 0] as const;
+type UpdateHours = typeof subscriptionHours[number];
 export interface Subscription extends Destination {
   autoUpdate: boolean;
+  updateHours: UpdateHours;
   nodes: ProxyNode[];
   updatedAt?: number;
   nextAt?: number;
@@ -60,7 +63,7 @@ export interface ProxyState {
 export type ServiceAction = "install" | "check-update" | "update" | "start" | "stop" | "repair" | "rollback" | "uninstall";
 export type ProxyCommand = { revision: string } & (
   | { action: ServiceAction | "refresh-rules" }
-  | { action: "subscription"; id?: string; name: string; autoUpdate: boolean; url?: string }
+  | { action: "subscription"; id?: string; name: string; updateHours: UpdateHours; url?: string }
   | { action: "group"; id?: string; name: string; strategy: Group["strategy"]; members: Member[] }
   | { action: "delete" | "refresh" | "test"; id: string }
   | { action: "device"; mac: string; mode: DeviceProxy["mode"] | "direct"; target: string }
@@ -116,7 +119,8 @@ function valid(data: ProxyState) {
       return Array.isArray(group.members) && group.members.every(m => text(m?.subscription) && text(m.node));
     })
     && Array.isArray(data.subscriptions) && data.subscriptions.every(sub => {
-      if (!destination(sub) || typeof sub.autoUpdate !== "boolean" || (sub.error !== undefined && !text(sub.error))) return false;
+      if (!destination(sub) || !subscriptionHours.includes(sub.updateHours) || sub.autoUpdate !== (sub.updateHours > 0)
+        || (sub.error !== undefined && !text(sub.error))) return false;
       if (sub.nodes === null) sub.nodes = [];
       return Array.isArray(sub.nodes) && sub.nodes.every(n => text(n?.name) && typeof n.alive === "boolean" && count(n.delay));
     });

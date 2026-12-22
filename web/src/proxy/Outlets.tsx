@@ -1,4 +1,4 @@
-import { Button, Card, Chip } from "@heroui/react";
+import { Button, Card, Chip, Label, ListBox, Select } from "@heroui/react";
 import type { ReactNode } from "react";
 import { loadDevices } from "../api/devices";
 import { Icon } from "../components/Icon";
@@ -6,6 +6,38 @@ import { DeviceLabel } from "../devices/DeviceLabel";
 import { useSetting } from "../hooks/useSetting";
 import { Editor, type DialogProps } from "./Editor";
 import type { Outlet } from "./model";
+
+export function outletName(outlet: Outlet) {
+  return ("members" in outlet ? "分组" : "订阅") + " · " + outlet.name;
+}
+
+interface SelectProps {
+  outlets: Outlet[];
+  value: string | null;
+  onChange: (value: string) => void;
+  busy: boolean;
+  allowDirect?: boolean;
+}
+
+// 设备通过代理模式选择直连. 规则库的出口列表单独提供直连, 提交时使用空字符串.
+export function OutletSelect({ outlets, value, onChange, busy, allowDirect }: SelectProps) {
+  return (
+    <Select fullWidth isDisabled={busy} value={allowDirect && value === "" ? "direct" : value}
+      placeholder="选择分组或订阅" onChange={id => {
+        if (typeof id === "string") onChange(id === "direct" ? "" : id);
+      }}>
+      <Label>{allowDirect ? "更新出口" : "代理出口"}</Label>
+      <Select.Trigger><Select.Value className="truncate" /><Select.Indicator /></Select.Trigger>
+      <Select.Popover className="zone-popover"><ListBox>
+        {allowDirect && <ListBox.Item id="direct" textValue="直连">直连</ListBox.Item>}
+        {outlets.map(o => {
+          const label = outletName(o);
+          return <ListBox.Item key={o.id} id={o.id} textValue={label}><bdi className="wrap-anywhere">{label}</bdi></ListBox.Item>;
+        })}
+      </ListBox></Select.Popover>
+    </Select>
+  );
+}
 
 interface HeaderProps {
   name: "订阅" | "分组";

@@ -1,7 +1,8 @@
 @import "@heroui/styles/components/checkbox.css" layer(components);
-@import "@heroui/styles/components/description.css" layer(components);
 @import "@heroui/styles/components/progress-bar.css" layer(components);
 @import "@heroui/styles/components/textarea.css" layer(components);
+@import "@heroui/styles/components/scroll-shadow.css" layer(components);
+@import "@heroui/styles/components/tabs.css" layer(components);
 
 .proxy-page { font-size: 14px; overflow-wrap: anywhere; }
 .proxy-page a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
@@ -14,6 +15,17 @@
 }
 .proxy-line > *, .proxy-node > * { min-width: 0; }
 .proxy-line .button { flex-shrink: 0; }
+/* 可滚动的出口标签为两侧翻页按钮保留触控区域. */
+.outlet-tabs .tabs__list-container { display: flex; align-items: center; }
+.outlet-tabs .tabs__list-container__scroller { flex: 1; min-width: 0; }
+.outlet-tabs .tabs__list-container > button {
+  position: static;
+  translate: none;
+  width: 36px;
+  height: 40px;
+  flex-shrink: 0;
+}
+.outlet-tabs .tabs__list-container__scroll-prev { order: -1; }
 .proxy-stats, .proxy-facts {
   display: grid;
   gap: 12px 20px;
@@ -44,6 +56,8 @@
 .proxy-nodes .checkbox__control, .proxy-nodes .checkbox__content > span.text-xs { margin-top: 2px; }
 @media (max-width: 680px) {
   .proxy-card { padding: 16px; gap: 14px; }
+  .subscription-actions { gap: 4px; }
+  .subscription-actions .button { gap: 4px; padding-inline: 8px; }
   .kernel-actions { width: 100%; }
   .kernel-actions .button { flex: 1 0 auto; gap: 4px; padding-inline: 8px; }
   .kernel-actions:has(> :nth-child(4)) .button { flex-basis: 40%; }
