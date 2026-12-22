@@ -17,7 +17,7 @@ var operations = map[string]string{
 	"GET ": "system.status", "POST ": "auth.login", "DELETE ": "auth.logout",
 	"GET /hostname": "system.hostname_read", "PUT /hostname": "system.hostname",
 	"GET /timezone": "system.zones", "PUT /timezone": "system.timezone",
-	"POST /reboot": "reboot.manual", "GET /reboot-plan": "reboot.read", "PUT /reboot-plan": "reboot.save", "GET /power-history": "reboot.history",
+	"POST /reboot": "reboot.manual", "POST /tasks/reboot": "reboot.manual", "GET /power-history": "reboot.history",
 	"GET /hosts": "hosts.list", "PUT /hosts": "hosts.save", "GET /devices": "devices.list",
 	"GET /doh": "dns.read", "GET /doh/setup": "dns.read", "POST /doh/setup": "dns.setup", "POST /doh/test": "dns.test",
 	"POST /device-forget": "devices.forget", "PUT /device-alias": "devices.alias",

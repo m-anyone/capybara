@@ -35,8 +35,6 @@ type fakeRouter struct {
 	writes              int
 	writeErr, zoneErr   error
 	reboot              func(context.Context) error
-	plan                store.RebootPlan
-	cronErr             error
 	setupTraffic        func(context.Context) error
 }
 

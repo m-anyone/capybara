@@ -18,9 +18,10 @@ func (w *planDeadlineWriter) SetWriteDeadline(deadline time.Time) error {
 	return nil
 }
 
-func TestRebootPlanWriteDeadline(t *testing.T) {
-	router := &fakeRouter{}
-	h := newHandler(t, router)
+func TestTaskWriteDeadline(t *testing.T) {
+	manager := &fakeTasks{}
+	h := newHandler(t, &fakeRouter{}).(*api)
+	h.runtime.Tasks = manager
 	cookie := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 	check := func(method, body string, session *http.Cookie, status int, extend bool) {
 		t.Helper()
@@ -30,7 +31,11 @@ func TestRebootPlanWriteDeadline(t *testing.T) {
 			h.ServeHTTP(&writer, r)
 		})
 		earliest := time.Now().Add(45 * time.Second)
-		res := planRequest(handler, session, method, body, nil)
+		path := tasksPath
+		if method == "POST" {
+			path += "/save"
+		}
+		res := settingRequest(handler, session, path, method, body, archiveHeaders)
 		latest := time.Now().Add(45 * time.Second)
 		if res.Code != status {
 			t.Fatalf("%s: status=%d, want %d", method, res.Code, status)
@@ -44,11 +49,9 @@ func TestRebootPlanWriteDeadline(t *testing.T) {
 		}
 	}
 	check("GET", "", cookie, 200, false)
-	check("PUT", planBody, nil, 401, false)
-	check("PUT", `{"enabled":true,"time":"25:00","days":[1]}`, cookie, 400, false)
-	check("PUT", planBody, cookie, 200, true)
-
-	// 取时是校验后的第一次系统调用, 即使此处失败也应已延长响应期限.
-	router.failure = errors.New("clock unavailable")
-	check("PUT", planBody, cookie, 503, true)
+	check("POST", rebootTaskBody, nil, 401, false)
+	check("POST", `{"action":"reboot"}`, cookie, 400, false)
+	check("POST", rebootTaskBody, cookie, 200, true)
+	manager.failure = errors.New("clock unavailable")
+	check("POST", rebootTaskBody, cookie, 503, true)
 }

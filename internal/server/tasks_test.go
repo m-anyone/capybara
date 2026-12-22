@@ -53,7 +53,7 @@ func TestTaskRequest(t *testing.T) {
 	h.runtime.Tasks = f
 	c := request(h, "POST", valid, nil, "http://example.com").Result().Cookies()[0]
 	target := `{"id":"` + strings.Repeat("a", 32) + `","revision":"` + strings.Repeat("1", 64) + `"}`
-	for _, action := range []string{"/run", "/save", "/repair", "/delete", "/history", "/preview", "/detail", "/output"} {
+	for _, action := range []string{"/run", "/reboot", "/save", "/repair", "/delete", "/history", "/preview", "/detail", "/output"} {
 		body := target
 		if action == "/save" {
 			body = sampleTask

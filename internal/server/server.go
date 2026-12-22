@@ -27,8 +27,6 @@ type router interface {
 	Hostname(context.Context) (openwrt.HostnameState, error)
 	SetHostname(context.Context, openwrt.HostnameState, string) error
 	Reboot(context.Context) error
-	RebootPlan(context.Context) (store.RebootPlan, error)
-	SetRebootPlan(context.Context, store.RebootPlan, store.RebootPlan) error
 	BootInfo(context.Context) (openwrt.BootInfo, error)
 	Timezones(context.Context) (openwrt.Timezones, error)
 	SetTimezone(context.Context, string, string) error
@@ -87,6 +85,7 @@ type api struct {
 	checkingWiFi      atomic.Bool
 	recovery          recoveryQueue
 	rebootPending     atomic.Bool
+	rebootBlocked     atomic.Bool
 	updateBlocked     atomic.Bool
 	migrationIssue    atomic.Pointer[openwrt.MigrationIssue]
 	deviceNameBlocked atomic.Bool
@@ -132,10 +131,9 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/logs", origin.Handler(a.setting(a.logsPage)))
 	mux.Handle(sessionPath+"/hostname", origin.Handler(a.setting(a.hostname)))
 	mux.Handle(sessionPath+"/reboot", origin.Handler(http.HandlerFunc(a.reboot)))
-	for _, suffix := range []string{"", "/save", "/delete", "/run", "/detail", "/history", "/output", "/repair", "/preview"} {
+	for _, suffix := range []string{"", "/save", "/delete", "/run", "/reboot", "/detail", "/history", "/output", "/repair", "/preview"} {
 		mux.Handle(tasksPath+suffix, origin.Handler(http.HandlerFunc(a.taskRequest)))
 	}
-	mux.Handle(sessionPath+"/reboot-plan", origin.Handler(a.setting(a.rebootPlan)))
 	mux.Handle(sessionPath+"/power-history", origin.Handler(http.HandlerFunc(a.powerHistory)))
 	mux.Handle(sessionPath+"/timezone", origin.Handler(a.setting(a.timezone)))
 	mux.Handle(sessionPath+"/hosts", origin.Handler(a.setting(a.hosts)))

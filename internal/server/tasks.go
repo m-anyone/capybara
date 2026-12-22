@@ -21,6 +21,7 @@ type taskManager interface {
 	Clock(context.Context) (time.Time, string, error)
 	Change(context.Context, openwrt.TaskChange) (string, error)
 	Start(context.Context, string, string) (tasks.Run, error)
+	RebootTask(context.Context, string, string, func() error) error
 	History(context.Context, string, int64) (any, error)
 	Recover(context.Context) error
 }
@@ -118,7 +119,7 @@ func (a *api) taskRequest(w http.ResponseWriter, r *http.Request) {
 		} else {
 			result, err = m.History(ctx, *id, runID)
 		}
-	case "/save", "/delete", "/run", "/repair":
+	case "/save", "/delete", "/run", "/repair", "/reboot":
 		a.taskWrite(w, r, action)
 		return
 	default:
@@ -132,8 +133,10 @@ func (a *api) taskRequest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, result)
 }
 
-func (a *api) taskWrite(w http.ResponseWriter, r *http.Request, action string) {
+func readTaskChange(w http.ResponseWriter, r *http.Request, action string) (*openwrt.TaskChange, bool) {
 	var id, rev *string
+	var preset, code, interpreter *string
+	var timeout *int
 	var change openwrt.TaskChange
 	var d tasks.Definition
 	fields := map[string]any{"id": &id, "revision": &rev}
@@ -141,20 +144,48 @@ func (a *api) taskWrite(w http.ResponseWriter, r *http.Request, action string) {
 	if action == "/save" {
 		limit = 512 << 10
 		fields["timezone"] = &change.Timezone
-		fields["name"], fields["code"] = &d.Name, &d.Code
-		fields["interpreter"], fields["timeout"] = &d.Interpreter, &d.Timeout
+		fields["name"], fields["action"] = &d.Name, &optionalField{&preset}
+		fields["code"] = &optionalField{&code}
+		fields["interpreter"], fields["timeout"] = &optionalField{&interpreter}, &optionalField{&timeout}
 		fields["plans"] = (*taskPlans)(&d.Plans)
 		change.Definition = &d
 	}
 	if !readObject(w, r, limit, fields) {
-		return
+		return nil, false
 	}
-	if id == nil || rev == nil || !(action == "/save" && *id == "" && *rev == "" || tasks.ValidID(*id) && tasks.ValidRevision(*rev)) ||
-		action == "/save" && (d.Validate() != nil || change.Timezone == "") {
+	if id == nil || rev == nil || !(action == "/save" && *id == "" && *rev == "" || tasks.ValidID(*id) && tasks.ValidRevision(*rev)) {
 		w.WriteHeader(400)
-		return
+		return nil, false
+	}
+	if action == "/save" {
+		// 预设和脚本各自有一组完整的运行参数. 显式空值也要按提交的类型核对.
+		switch {
+		case preset != nil && code == nil && interpreter == nil && timeout == nil:
+			d.Action = *preset
+		case preset == nil && code != nil && interpreter != nil && timeout != nil:
+			d.Code, d.Interpreter, d.Timeout = *code, *interpreter, *timeout
+		default:
+			w.WriteHeader(400)
+			return nil, false
+		}
+		if d.Validate() != nil || change.Timezone == "" {
+			w.WriteHeader(400)
+			return nil, false
+		}
 	}
 	change.ID, change.Revision, change.Repair = *id, *rev, action == "/repair"
+	return &change, true
+}
+
+func (a *api) taskWrite(w http.ResponseWriter, r *http.Request, action string) {
+	change, ok := readTaskChange(w, r, action)
+	if !ok {
+		return
+	}
+	if action == "/reboot" {
+		a.confirmReboot(w, r, change.ID, change.Revision)
+		return
+	}
 	finish := a.beginActivity(w, sharedChange)
 	if finish == nil {
 		w.WriteHeader(503)
@@ -167,10 +198,10 @@ func (a *api) taskWrite(w http.ResponseWriter, r *http.Request, action string) {
 	var result any
 	var err error
 	if action == "/run" {
-		result, err = a.runtime.Tasks.Start(ctx, *id, *rev)
+		result, err = a.runtime.Tasks.Start(ctx, change.ID, change.Revision)
 	} else {
 		var saved string
-		saved, err = a.runtime.Tasks.Change(ctx, change)
+		saved, err = a.runtime.Tasks.Change(ctx, *change)
 		if action == "/save" {
 			result = map[string]string{"id": saved}
 		}
@@ -199,7 +230,13 @@ func taskError(w http.ResponseWriter, err error) {
 		w.WriteHeader(423)
 	case errors.Is(err, openwrt.ErrTaskNotFound), errors.Is(err, sql.ErrNoRows):
 		w.WriteHeader(404)
+	case errors.Is(err, openwrt.ErrCronConflict):
+		w.WriteHeader(http.StatusConflict)
+	case errors.Is(err, openwrt.ErrCronMissing):
+		w.WriteHeader(http.StatusFailedDependency)
+	case errors.Is(err, openwrt.ErrCronRollback):
+		w.WriteHeader(http.StatusInternalServerError)
 	default:
-		cronFailure(w, err)
+		failure(w, err)
 	}
 }
