@@ -25,6 +25,7 @@ func (a *api) devices(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
+	a.devicePolicyStatus(r.Context(), rows)
 	// 时间读取独立于设备列表. 有离线历史时才查询 OpenWrt 当前时区.
 	var routerTime string
 	for _, row := range rows {
@@ -94,6 +95,48 @@ func (a *api) deviceList(ctx context.Context) ([]openwrt.Device, string, error) 
 	return devices, zone, nil
 }
 
+// 只在有对应策略的设备在线时核验一次系统状态. 查询超时仍返回配置, 由详情页提供诊断.
+func (a *api) devicePolicyStatus(ctx context.Context, rows []openwrt.Device) {
+	checkLimits, checkProxy := false, false
+	for _, d := range rows {
+		if d.Online {
+			checkLimits = checkLimits || d.LimitConfigured
+			checkProxy = checkProxy || d.ProxyConfigured
+		}
+	}
+	if checkLimits {
+		check, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		config, err := a.router.DeviceLimits(check)
+		cancel()
+		if err == nil {
+			limits := make(map[string]openwrt.DeviceLimit, len(config.Limits))
+			for _, limit := range config.Limits {
+				limits[limit.MAC] = limit
+			}
+			for i := range rows {
+				d := &rows[i]
+				// 两次读取之间可能发生编辑. 只为完全匹配的配置展示生效状态.
+				limit := limits[d.MAC]
+				if d.Online && d.LimitConfigured && limit.Upload == d.LimitUpload && limit.Download == d.LimitDownload {
+					d.LimitActive = &config.Active
+				}
+			}
+		}
+	}
+	if checkProxy && a.proxy != nil {
+		check, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		running, err := a.proxy.DeviceProxyRunning(check)
+		cancel()
+		if err == nil {
+			for i := range rows {
+				if rows[i].Online && rows[i].ProxyConfigured {
+					rows[i].ProxyRunning = &running
+				}
+			}
+		}
+	}
+}
+
 // 调用方持有 history.mu. 写入故障期间仍展示现有数据, 清理须等所有观测值落盘.
 func (a *api) deviceViews(ctx context.Context, cleanup bool) (map[string]deviceView, string, error) {
 	now := time.Now()
@@ -124,6 +167,10 @@ func (a *api) deviceViews(ctx context.Context, cleanup bool) (map[string]deviceV
 	}
 	for _, d := range inventory.Online {
 		d.Online, d.LastSeen = true, now.Unix()
+		if since := a.history.recent[d.MAC].since; d.ConnectedSeconds == nil && !since.IsZero() && !since.After(now) {
+			seconds := uint64(now.Sub(since) / time.Second)
+			d.ObservedSeconds = &seconds
+		}
 		views[d.MAC] = deviceView{row: d}
 	}
 	// 仅有配置的设备也可设置别名. 系统配置移除后保留别名, 仍可在离线列表中清空或忘记.
@@ -149,6 +196,8 @@ func (a *api) deviceViews(ctx context.Context, cleanup bool) (map[string]deviceV
 			v.row.Hostname = cfg.Hostname
 		}
 		v.row.FixedIP = cfg.FixedIP
+		v.row.LimitUpload, v.row.LimitDownload = cfg.LimitUpload, cfg.LimitDownload
+		v.row.LimitConfigured = cfg.LimitUpload > 0 || cfg.LimitDownload > 0
 		v.row.Blocked, v.row.ConfigError = cfg.Blocked, cfg.ConfigError || inventory.ConfigError
 		v.plan = store.DeviceCleanup{MAC: cfg.MAC, LastSeen: v.row.LastSeen, Hostname: cfg.Hostname,
 			IP: cfg.FixedIP, Upload: cfg.LimitUpload, Download: cfg.LimitDownload}
@@ -167,6 +216,7 @@ func (a *api) deviceViews(ctx context.Context, cleanup bool) (map[string]deviceV
 				v.plan.MAC = d.MAC
 			}
 			v.row.ProxyConfigured = true
+			v.row.ProxyMode = d.Mode
 			v.plan.ProxyRevision = openwrt.Revision(d)
 			views[d.MAC] = v
 		}

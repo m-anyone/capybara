@@ -19,6 +19,7 @@ const (
 type observation struct {
 	store.DeviceHistory
 	saved int64
+	since time.Time
 }
 
 type deviceHistory struct {
@@ -76,7 +77,14 @@ func (h *deviceHistory) observe(ctx context.Context, db *store.Store, rows []ope
 				row.LastSeen = e.at.Unix()
 			}
 		}
-		live[d.MAC] = observation{row, prev.saved}
+		// 缺少系统连接时长时, 仅用内存中同一接口的连续观测估算. 设备离线或重新关联后重新计时.
+		since := prev.since
+		if since.IsZero() || prev.Interface != row.Interface || prev.Connection != row.Connection ||
+			(prev.SSID != "" && row.SSID != prev.SSID) ||
+			events[d.MAC].Kind == openwrt.DeviceWiFiJoin {
+			since = now
+		}
+		live[d.MAC] = observation{DeviceHistory: row, saved: prev.saved, since: since}
 	}
 
 	var batch []store.DeviceHistory
@@ -95,7 +103,7 @@ func (h *deviceHistory) observe(ctx context.Context, db *store.Store, rows []ope
 	if err := db.RecordDeviceHistory(ctx, batch); err != nil {
 		// 保留尚未落盘的观测值, 下一次采样重试, 包括已经离线的设备.
 		for _, row := range batch {
-			live[row.MAC] = observation{DeviceHistory: row}
+			live[row.MAC] = observation{DeviceHistory: row, since: live[row.MAC].since}
 		}
 		h.recent = live
 		h.report(ctx, "database")

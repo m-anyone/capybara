@@ -9,6 +9,7 @@ import { DeviceHostnameDialog } from "./DeviceHostnameDialog";
 import { DeviceIPDialog } from "./DeviceIPDialog";
 import { DeviceDetailsDialog, type DeviceAction } from "./DeviceDetailsDialog";
 import { DeviceTable } from "./DeviceTable";
+import { useDeviceRates } from "./useDeviceRates";
 import type { DeviceList, SessionExpired } from "./useDeviceList";
 
 const time = new Intl.DateTimeFormat("zh-CN", { timeStyle: "medium", hourCycle: "h23" });
@@ -45,6 +46,7 @@ export function DevicesPage({ list, onChange }: { list: DeviceList; onChange: Se
   const device = selected ? list.rows?.find(row => row.mac === selected) : undefined;
   if (selected && !device) setSelected(undefined);
   const [editing, setEditing] = useState<{ device: Device; field: DeviceAction }>();
+  const rates = useDeviceRates(!!list.online?.length && !device && !editing && !list.offlineOpen && !list.blockTarget, onChange);
   function backToList() {
     setEditing(undefined);
     setSelected(undefined);
@@ -53,7 +55,7 @@ export function DevicesPage({ list, onChange }: { list: DeviceList; onChange: Se
     <>
       <Card className="device-list">
         <DeviceTools list={list} />
-        <DeviceTable list={list} onOpen={setSelected} rows={list.online} />
+        <DeviceTable list={list} onOpen={setSelected} rows={list.online} rates={rates} />
       </Card>
       {/* 离线弹窗保持挂载, 关闭详情后保留原有筛选和滚动位置. */}
       {list.offlineOpen && (

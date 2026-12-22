@@ -41,6 +41,7 @@ const responses = {
     connectedSeconds: null, addresses: [ipv6], hostname: "a".repeat(63),
   }] },
   "device-blocks": { devices: [] },
+  "device-rates": { [mac]: { download: 1048576, upload: 1024 } },
   "device-limits": { limits: [{ mac, download: 102400, upload: 20480 }], offloading: false, active: true },
   "traffic-reset": { revision: "b".repeat(32) },
   "device-traffic": { mac, start: routerTime, daily: [], totals: Array(5).fill({ download: 8765432109, upload: 123456789 }) },

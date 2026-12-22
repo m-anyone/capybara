@@ -26,7 +26,7 @@ func New() *Manager {
 	return &Manager{root: Root, apply: platformApply, ready: coreReady, check: platformCheck, preflight: platformPreflight}
 }
 
-// 设备页只读取本地版本. 内核运行情况由代理页单独查询, 保持设备列表独立可用.
+// 设备配置只读取本地版本. 运行情况由列表在持有设备历史锁的操作结束后单独核验.
 func (m *Manager) Devices() ([]Device, error) {
 	c, _, err := m.load()
 	// 列表仍可展示现有设备. 跨服务清理须等到服务确认完成, 避免把中间状态当作已删除.
@@ -34,6 +34,19 @@ func (m *Manager) Devices() ([]Device, error) {
 		return c.Devices, ErrBusy
 	}
 	return c.Devices, err
+}
+
+// 列表只探测本机控制器版本. 订阅, 规则和节点详情由代理面板按需加载.
+func (m *Manager) DeviceProxyRunning(ctx context.Context) (bool, error) {
+	c, _, err := m.load()
+	if err != nil {
+		return false, err
+	}
+	if m.Pending() {
+		return false, ErrBusy
+	}
+	running := c.Enabled && m.ready(ctx, c)
+	return running, ctx.Err()
 }
 
 func (m *Manager) State(ctx context.Context) (State, error) {

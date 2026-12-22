@@ -69,7 +69,8 @@ type History struct {
 	idle    *time.Timer
 	idleAt  time.Time
 	current map[string]*deviceSample
-
+	rateMu  sync.Mutex
+	rates   rateSample
 	storage storageMonitor
 }
 

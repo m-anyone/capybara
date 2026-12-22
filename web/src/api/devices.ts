@@ -12,6 +12,11 @@ export interface Device {
   traffic3d?: number;
   blocked?: boolean;
   proxyConfigured?: boolean;
+  proxyMode?: "smart" | "global";
+  proxyRunning?: boolean;
+  limitConfigured?: boolean;
+  limitActive?: boolean;
+  observedSeconds?: number;
   // 仅有手动配置的设备可能没有历史快照. 最后在线时间以 Unix 秒计.
   lastSeen?: number;
   lastAddresses?: string[];
@@ -80,6 +85,12 @@ function readDevice(row: Device, response: Response): Device {
   if (row.alias) device.alias = row.alias;
   if (row.blocked !== undefined) device.blocked = row.blocked;
   if (row.proxyConfigured !== undefined) device.proxyConfigured = row.proxyConfigured;
+  if (row.proxyConfigured && (row.proxyMode === "smart" || row.proxyMode === "global")) device.proxyMode = row.proxyMode;
+  if (row.limitConfigured === true) device.limitConfigured = true;
+  if (online && device.proxyConfigured && typeof row.proxyRunning === "boolean") device.proxyRunning = row.proxyRunning;
+  if (online && device.limitConfigured && typeof row.limitActive === "boolean") device.limitActive = row.limitActive;
+  if (online && row.connectedSeconds === null && row.observedSeconds !== undefined &&
+    Number.isSafeInteger(row.observedSeconds) && row.observedSeconds >= 0) device.observedSeconds = row.observedSeconds;
   if (row.lastSeen !== undefined) device.lastSeen = row.lastSeen;
   if (!online && row.lastAddresses !== undefined) device.lastAddresses = row.lastAddresses;
   if (row.forgetRevision !== undefined) device.forgetRevision = row.forgetRevision;

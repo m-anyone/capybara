@@ -22,6 +22,7 @@ const proxyPath = sessionPath + "/proxy"
 type proxyManager interface {
 	State(context.Context) (proxy.State, error)
 	Devices() ([]proxy.Device, error)
+	DeviceProxyRunning(context.Context) (bool, error)
 	Check(proxy.Command) error
 	Execute(context.Context, proxy.Command, io.Reader, func(proxy.Progress)) error
 	Recover(context.Context) error

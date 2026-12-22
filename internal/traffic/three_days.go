@@ -35,6 +35,7 @@ func (h *History) ThreeDayTotals(ctx context.Context, src Source, rows []openwrt
 				return nil
 			}
 		}
+		sampledAt := time.Now()
 		current, err := src.TrafficDay(ctx, "")
 		if err != nil {
 			h.discardMismatchedCache(err)
@@ -66,6 +67,7 @@ func (h *History) ThreeDayTotals(ctx context.Context, src Source, rows []openwrt
 		} else if err != nil {
 			return nil
 		}
+		h.seedRates(sampledAt, rows, current)
 		values := make(map[string]uint64, len(rows))
 		for _, row := range rows {
 			mac := openwrt.DeviceMAC(row.MAC)

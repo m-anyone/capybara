@@ -38,6 +38,7 @@ function DeviceFacts({ device, list }: Pick<Props, "device" | "list">) {
         <div><dt>{online ? "网络接口" : "上次接口"}</dt><dd>{device.interface || "—"}</dd></div>
         {signal !== null && <div><dt>信号强度</dt><dd>{signal} dBm</dd></div>}
         {connectedSeconds !== null && <div><dt>连接时长</dt><dd>{duration(connectedSeconds)}</dd></div>}
+        {device.observedSeconds !== undefined && <div><dt>连续观测时长</dt><dd>{duration(device.observedSeconds)}</dd></div>}
         {fixedIp && <div><dt>固定 IP</dt><dd>{fixedIp}</dd></div>}
         <div className="col-span-full">
           <dt>{online ? "IP 地址" : "上次 IP 地址"}</dt>

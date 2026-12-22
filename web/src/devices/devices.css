@@ -1,5 +1,6 @@
 @import "./traffic.css";
 @import "./limits.css";
+@import "./deviceMetrics.css";
 
 .device-tools { @apply flex items-center gap-2; }
 .device-tools .button { @apply w-auto px-3 text-accent; }

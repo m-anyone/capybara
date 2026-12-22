@@ -22,6 +22,7 @@ var operations = map[string]string{
 	"GET /device-ip": "devices.ip_read", "PUT /device-ip": "devices.ip",
 	"GET /device-blocks": "devices.blocks", "PUT /device-blocks": "devices.block",
 	"GET /device-limits": "devices.limits", "PUT /device-limits": "devices.limit", "GET /device-traffic": "traffic.read",
+	"GET /device-rates":    "traffic.read",
 	"GET /traffic-reset":   "traffic.baseline",
 	"POST /traffic-reset":  "traffic.reset",
 	"GET /traffic-archive": "traffic.archive_status", "POST /traffic-archive": "traffic.repair",

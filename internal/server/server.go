@@ -137,6 +137,7 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(proxyPath, origin.Handler(http.HandlerFunc(a.proxyRequest)))
 	mux.Handle(proxyPath+"/upload", origin.Handler(http.HandlerFunc(a.proxyUpload)))
 	mux.Handle(sessionPath+"/devices", origin.Handler(http.HandlerFunc(a.devices)))
+	mux.Handle(sessionPath+"/device-rates", origin.Handler(http.HandlerFunc(a.deviceRates)))
 	mux.Handle(sessionPath+"/device-forget", origin.Handler(a.setting(a.forgetDevice)))
 	mux.Handle(sessionPath+"/device-blocks", origin.Handler(a.deviceSetting(a.deviceBlocks)))
 	mux.Handle(sessionPath+"/device-alias", origin.Handler(a.deviceSetting(a.deviceAlias)))
