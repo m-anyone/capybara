@@ -51,6 +51,8 @@ func (m *TaskManager) Start(ctx context.Context, id, revision string) (tasks.Run
 		return *result.Run, nil
 	}
 	switch result.Failure {
+	case "invalid":
+		return tasks.Run{}, ErrTaskInvalid
 	case "changed":
 		return tasks.Run{}, ErrTaskChanged
 	case "busy":
@@ -79,6 +81,8 @@ func (m *TaskManager) Dispatch(trigger, id, revision string, ack io.Writer) erro
 	if trigger == "manual" && !started {
 		reason := "failed"
 		switch {
+		case errors.Is(err, ErrTaskInvalid):
+			reason = "invalid"
 		case errors.Is(err, ErrTaskChanged):
 			reason = "changed"
 		case errors.Is(err, tasks.ErrBusy):
@@ -96,7 +100,13 @@ func (m *TaskManager) Dispatch(trigger, id, revision string, ack io.Writer) erro
 func (m *TaskManager) execute(trigger, id, revision string, started func(tasks.Run) error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	h, release, err := m.acquire(ctx, syscall.LOCK_SH)
+	// 先探测触发时是否有任务写入. 等待写锁释放后再核对类型和版本,
+	// 脚本可照常执行, 重启则只登记本次跳过.
+	h, release, err := m.acquire(ctx, syscall.LOCK_SH|syscall.LOCK_NB)
+	writing := errors.Is(err, syscall.EWOULDBLOCK)
+	if writing {
+		h, release, err = m.acquire(ctx, syscall.LOCK_SH)
+	}
 	if err != nil {
 		return err
 	}
@@ -108,6 +118,13 @@ func (m *TaskManager) execute(trigger, id, revision string, started func(tasks.R
 	}
 	if e.Revision != revision || trigger == "scheduled" && !scheduledTask(e.Task) {
 		return ErrTaskChanged
+	}
+	if e.Action == tasks.ActionReboot {
+		// 手动重启由专用确认接口执行. cron 独立进程和系统页共用独占锁及保护期.
+		if trigger != "scheduled" {
+			return ErrTaskInvalid
+		}
+		return m.scheduledReboot(ctx, h, e.Task, writing)
 	}
 	if trigger == "manual" && !slices.Contains(m.interpreters(), e.Interpreter) {
 		return ErrCronMissing

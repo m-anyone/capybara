@@ -36,8 +36,8 @@ func newTaskFixture(t *testing.T) *taskFixture {
 	probe := s.client.stat
 	s.client.stat = func(path string) (os.FileInfo, error) {
 		switch path {
-		case "/bin/sh":
-			return os.Stat(path)
+		case "/bin/sh", "/bin/ubus":
+			return os.Stat("/bin/sh")
 		case "/bin/bash", "/usr/bin/python3":
 			return nil, os.ErrNotExist
 		}

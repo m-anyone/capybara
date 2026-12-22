@@ -48,7 +48,7 @@ func (m *TaskManager) acquire(ctx context.Context, mode int) (tasks.History, fun
 		if err == nil {
 			return h, func() { f.Close() }, nil
 		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
+		if mode&syscall.LOCK_NB != 0 || !errors.Is(err, syscall.EWOULDBLOCK) {
 			f.Close()
 			return h, nil, err
 		}
@@ -61,11 +61,19 @@ func (m *TaskManager) acquire(ctx context.Context, mode int) (tasks.History, fun
 	}
 }
 
+func (m *TaskManager) executable(path string) bool {
+	info, err := m.client.stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0
+}
+
+func (m *TaskManager) actionAvailable(action string) bool {
+	return action == "" || action == tasks.ActionReboot && m.executable("/bin/ubus")
+}
+
 func (m *TaskManager) interpreters() []string {
 	out := []string{}
 	for _, key := range []string{"sh", "bash", "python3"} {
-		info, err := m.client.stat(tasks.InterpreterPath(key))
-		if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
+		if m.executable(tasks.InterpreterPath(key)) {
 			out = append(out, key)
 		}
 	}
@@ -78,51 +86,58 @@ type TaskChange struct {
 	Repair                 bool
 }
 
-// 所有写请求都先恢复上次事务, 再在时区锁和 cron 写锁内核对当前任务.
-func (m *TaskManager) Change(ctx context.Context, change TaskChange) (string, error) {
+// 迁移与用户写入共用锁和恢复入口. 锁内重新读取任务表, 直到服务核验和清理完成.
+func (m *TaskManager) editTasks(ctx context.Context, edit func(tasks.History, cronFile) error) error {
 	unlock, err := lockTimezone(ctx)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer unlock()
 	if err = m.resumeTimezone(ctx); err != nil {
-		return "", err
+		return err
 	}
 	h, release, err := m.acquire(ctx, syscall.LOCK_EX)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer release()
 	if err = m.resumeTask(ctx, h); err != nil {
-		return "", errors.Join(ErrTaskPending, err)
+		return errors.Join(ErrTaskPending, err)
 	}
+	old, err := readCronFile(m.path)
+	if err != nil {
+		return err
+	}
+	return edit(h, old)
+}
+
+func (m *TaskManager) Change(ctx context.Context, change TaskChange) (string, error) {
 	id := change.ID
 	if id == "" && change.Revision == "" && change.Definition != nil {
 		var b [16]byte
-		if _, err = rand.Read(b[:]); err != nil {
+		if _, err := rand.Read(b[:]); err != nil {
 			return "", err
 		}
 		id = hex.EncodeToString(b[:])
 	} else if !tasks.ValidID(id) || !tasks.ValidRevision(change.Revision) {
 		return "", ErrTaskInvalid
 	}
-	old, err := readCronFile(m.path)
-	if err != nil {
-		return "", err
-	}
-	e, err := currentTask(h.Dir, old.body, id)
-	if err != nil {
-		return "", err
-	}
-	if e.Revision != change.Revision {
-		return "", ErrTaskChanged
-	}
 	change.ID = id
-	next, script, err := m.prepareTask(ctx, h, e.Task, change)
-	if err != nil {
-		return "", err
-	}
-	return id, m.commitTask(ctx, h, old, e, next, script)
+	err := m.editTasks(ctx, func(h tasks.History, old cronFile) error {
+		e, err := currentTask(h.Dir, old.body, id)
+		if err != nil {
+			return err
+		}
+		if e.Revision != change.Revision {
+			return ErrTaskChanged
+		}
+		next, script, err := m.prepareTask(ctx, h, e.Task, change)
+		if err != nil {
+			return err
+		}
+		return m.commitTask(ctx, h, old, e, next, script)
+	})
+	return id, err
 }
 
 func (m *TaskManager) prepareTask(ctx context.Context, h tasks.History, e tasks.Task, change TaskChange) (tasks.Task, string, error) {
@@ -136,7 +151,8 @@ func (m *TaskManager) prepareTask(ctx context.Context, h tasks.History, e tasks.
 		next = e
 	case change.Definition != nil:
 		next.Definition = *change.Definition
-		if next.Plans == nil || next.Validate() != nil {
+		// 同一任务的历史和手动确认始终对应同一类操作.
+		if e.ID != "" && e.Action != next.Action || next.Plans == nil || next.Validate() != nil {
 			return next, "", ErrTaskInvalid
 		}
 		_, zone, err := m.clock(ctx)
@@ -146,7 +162,7 @@ func (m *TaskManager) prepareTask(ctx context.Context, h tasks.History, e tasks.
 		if zone != change.Timezone {
 			return next, "", ErrTaskChanged
 		}
-		if !slices.Contains(m.interpreters(), next.Interpreter) {
+		if next.Action == "" && !slices.Contains(m.interpreters(), next.Interpreter) {
 			if e.Interpreter != next.Interpreter || scheduledTask(next) {
 				return next, "", ErrCronMissing
 			}
@@ -162,8 +178,11 @@ func (m *TaskManager) prepareTask(ctx context.Context, h tasks.History, e tasks.
 	return next, script, nil
 }
 
-// 先发布新脚本, 再通过原子替换任务表切换版本. 直到服务核验成功才清理旧文件.
+// 先发布新定义, 再通过原子替换任务表切换版本. 直到服务核验成功才清理旧文件.
 func (m *TaskManager) commitTask(ctx context.Context, h tasks.History, old cronFile, e taskEntry, next tasks.Task, script string) error {
+	if (e.ID == "" || scheduledTask(next)) && !m.actionAvailable(next.Action) {
+		return ErrCronMissing
+	}
 	id := next.ID
 	block := ""
 	if next.Revision != "" {
@@ -174,15 +193,15 @@ func (m *TaskManager) commitTask(ctx context.Context, h tasks.History, old cronF
 	target := cronFile{exists: true, body: e.replace(old.body, block)}
 	record := taskRecord{ID: id, Before: e.Revision, After: next.Revision,
 		Original: Revision(old.body), Reload: scheduledTask(e.Task) || scheduledTask(next)}
+	enable := record.enableCron(next)
 	var state cronState
 	if record.Reload {
-		var deps []string
-		if scheduledTask(next) {
-			deps = []string{layout.Bin}
+		if scheduledTask(next) && !m.executable(layout.Bin) {
+			return ErrCronMissing
 		}
 		var err error
-		state, err = m.state(ctx, deps...)
-		if err != nil && (!errors.Is(err, ErrCronMissing) || scheduledTask(next)) {
+		state, err = m.state(ctx)
+		if err != nil && (!errors.Is(err, ErrCronMissing) || enable) {
 			return err
 		}
 		record.Running, record.Enabled = state.running, state.enabled
@@ -211,13 +230,13 @@ func (m *TaskManager) commitTask(ctx context.Context, h tasks.History, old cronF
 		err = installManagedFile(path, script)
 	}
 	if err == nil {
-		err = m.commit(ctx, old, target, state, scheduledTask(next))
+		err = m.commit(ctx, old, target, state, enable)
 	}
 	// 服务操作完成后再读实际指针. 回滚失败时保留记录, 由同一恢复入口重新核对.
 	if errors.Is(err, ErrCronRollback) {
 		return errors.Join(ErrTaskPending, err)
 	}
-	if err == nil && scheduledTask(next) {
+	if err == nil && enable {
 		current, check := m.state(context.WithoutCancel(ctx), layout.Bin)
 		if check != nil {
 			return errors.Join(ErrTaskPending, check)

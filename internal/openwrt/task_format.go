@@ -21,7 +21,7 @@ const (
 	taskHeader  = "# capybara-task-v1 "
 )
 
-// 脚本首行是单行注释. 脚本与解释器、超时及停用的计划始终属于同一版本.
+// 首行注释保存任务定义. 内置动作只含这一行, 脚本任务的正文与首行共同确定版本.
 func taskScript(d tasks.Definition) (body, revision string) {
 	code := d.Code
 	d.Code = ""

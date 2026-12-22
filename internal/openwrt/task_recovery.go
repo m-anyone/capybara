@@ -82,8 +82,9 @@ func (m *TaskManager) resumeTask(ctx context.Context, h tasks.History) error {
 		return r.clean(h, applied)
 	}
 	if r.Reload {
+		enable := r.enableCron(e.Task)
 		state, err := m.state(ctx)
-		if err != nil && !(errors.Is(err, ErrCronMissing) && !scheduledTask(e.Task)) {
+		if err != nil && !(errors.Is(err, ErrCronMissing) && !enable) {
 			return err
 		}
 		if !applied {
@@ -101,12 +102,12 @@ func (m *TaskManager) resumeTask(ctx context.Context, h tasks.History) error {
 					return err
 				}
 			}
-		} else if r.Running && !state.running && !scheduledTask(e.Task) {
+		} else if r.Running && !state.running && !enable {
 			// 停用或删除时若在重载中断, 其它任务仍依赖原来运行的 cron.
 			if err = m.start(ctx, "start"); err != nil {
 				return err
 			}
-		} else if err = m.apply(ctx, state, scheduledTask(e.Task), true); err != nil {
+		} else if err = m.apply(ctx, state, enable, true); err != nil {
 			return err
 		}
 	}

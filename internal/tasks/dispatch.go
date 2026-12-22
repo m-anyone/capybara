@@ -12,6 +12,38 @@ import (
 // Execute 在配置锁内接收已核对版本的脚本快照. 登记成功后由 started 释放配置锁,
 // 独立执行器持有任务锁直到保存结果, 期间允许其它任务执行或修改配置.
 func (h History) Execute(t Task, trigger string, started func(Run) error) error {
+	if t.Action != "" {
+		return os.ErrInvalid
+	}
+	return h.execute(t, trigger, started, func() outcome {
+		return runScript(t.Definition, time.Duration(t.Timeout)*time.Minute)
+	})
+}
+
+// 重启和脚本共享去重和历史记录. 成功表示系统已受理重启, 实际开机时间由系统页核对.
+func (h History) ExecuteReboot(t Task, trigger string, request func() error) error {
+	if t.Action != ActionReboot || request == nil {
+		return os.ErrInvalid
+	}
+	var commandErr error
+	err := h.execute(t, trigger, nil, func() outcome {
+		commandErr = request()
+		switch {
+		case commandErr == nil:
+			return outcome{status: "success", output: "系统已受理重启请求"}
+		case errors.Is(commandErr, rebootlock.ErrBusy):
+			return outcome{status: "skipped", output: "系统忙, 已跳过本次重启"}
+		default:
+			return outcome{status: "failed", output: "重启请求失败"}
+		}
+	})
+	if trigger == "scheduled" && errors.Is(commandErr, rebootlock.ErrBusy) {
+		return err
+	}
+	return errors.Join(commandErr, err)
+}
+
+func (h History) execute(t Task, trigger string, started func(Run) error, execute func() outcome) error {
 	if !ValidID(t.ID) || trigger != "manual" && trigger != "scheduled" {
 		return os.ErrInvalid
 	}
@@ -32,7 +64,7 @@ func (h History) Execute(t Task, trigger string, started func(Run) error) error 
 		}
 	}
 	start := time.Now()
-	result := runScript(t.Definition, time.Duration(t.Timeout)*time.Minute)
+	result := execute()
 	return h.finish(run.ID, time.Since(start).Milliseconds(), result)
 }
 

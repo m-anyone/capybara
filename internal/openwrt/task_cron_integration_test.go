@@ -58,6 +58,8 @@ func TestTaskNativeCrond(t *testing.T) {
 	put("/etc/passwd", []byte("root:x:0:0:root:/root:/bin/sh\n"))
 	put("/etc/group", []byte("root:x:0:\n"))
 	put("/dev/null", nil)
+	// 隔离根目录只提供命令替身. 每轮 crond 的重启请求只追加参数到测试文件.
+	put("/bin/ubus", []byte("#!/bin/sh\necho \"$@\" >> /tmp/reboots\n"))
 	put(layout.Bin, []byte(`#!/bin/sh
 export CAPYBARA_CROND_WORKER=1
 exec /worker.test -test.run='^TestTaskCrondWorker$' "$@" >>/tmp/report 2>&1
@@ -69,7 +71,7 @@ exec /worker.test -test.run='^TestTaskCrondWorker$' "$@" >>/tmp/report 2>&1
 	probe := cron.client.stat
 	cron.client.stat = func(path string) (os.FileInfo, error) {
 		switch path {
-		case "/bin/sh", "/bin/bash", "/usr/bin/python3", layout.Bin:
+		case "/bin/sh", "/bin/bash", "/usr/bin/python3", "/bin/ubus", layout.Bin:
 			return os.Stat(filepath.Join(root, path))
 		}
 		return probe(path)
@@ -84,10 +86,25 @@ exec /worker.test -test.run='^TestTaskCrondWorker$' "$@" >>/tmp/report 2>&1
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 两次启动独立 crond, 各等待一分钟的两个重合触发. 期间没有面板服务.
+	rebootID, err := m.Change(t.Context(), TaskChange{Timezone: "UTC", Definition: &tasks.Definition{
+		Name: "重启路由器", Action: tasks.ActionReboot,
+		Plans: []tasks.Plan{{Kind: "cron", Enabled: true, Cron: "* * * * *"}, {Kind: "cron", Enabled: true, Cron: "*/1 * * * *"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 两次启动独立 crond, 每轮让脚本和预设分别触发两条重合计划. 期间没有面板服务.
 	for round := 1; round <= 2; round++ {
 		runIsolatedCrond(t, root, id, round)
 		h := tasks.History{Dir: filepath.Join(root, layout.DataLink)}
+		requests, err := os.ReadFile(filepath.Join(root, "/tmp/reboots"))
+		if err != nil || string(requests) != strings.Repeat("call system reboot\n", round) {
+			t.Fatal("unexpected reboot requests", string(requests), err)
+		}
+		reboots, err := h.List(rebootID)
+		if err != nil || len(reboots) != round || reboots[0].Status != "success" || reboots[0].Trigger != "scheduled" {
+			t.Fatal("unexpected reboot runs", reboots, err)
+		}
 		runs, err := h.List(id)
 		if err != nil || len(runs) != 2*round-1 || runs[0].Status != "success" || runs[0].Trigger != "scheduled" {
 			t.Fatal("unexpected runs", runs, err)
@@ -98,7 +115,7 @@ exec /worker.test -test.run='^TestTaskCrondWorker$' "$@" >>/tmp/report 2>&1
 		if output, err := h.Output(id, runs[0].ID); err != nil || output != "testdone" {
 			t.Fatal("script output", output, err)
 		}
-		t.Logf("crond round %d: two invocations, one completed run, %d saved", round, len(runs))
+		t.Logf("crond round %d: one reboot request, one deduplicated script, %d runs saved", round, len(runs)+len(reboots))
 	}
 }
 
@@ -125,7 +142,7 @@ func runIsolatedCrond(t *testing.T, root, id string, round int) {
 			log, _ := os.ReadFile(filepath.Join(root, "/tmp/crond.log"))
 			t.Fatalf("crond failed, worker=%s log=%s", report, log)
 		}
-		if strings.Count(string(report), "PASS\n") == 2*round {
+		if strings.Count(string(report), "PASS\n") == 4*round {
 			return
 		}
 		select {

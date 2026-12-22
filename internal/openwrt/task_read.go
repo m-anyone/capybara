@@ -11,9 +11,10 @@ import (
 
 type TaskInfo struct {
 	tasks.Task
-	Next     []int64    `json:"next"`
-	Last     *tasks.Run `json:"last"`
-	Timezone string     `json:"timezone,omitempty"`
+	Next          []int64    `json:"next"`
+	Last          *tasks.Run `json:"last"`
+	Timezone      string     `json:"timezone,omitempty"`
+	MissingAction bool       `json:"missingAction,omitempty"`
 }
 
 type TaskIndex struct {
@@ -63,7 +64,7 @@ func (m *TaskManager) Index(ctx context.Context, id string) (TaskIndex, error) {
 		if err != nil {
 			return index, err
 		}
-		info := TaskInfo{Task: e.Task, Next: next, Last: last[e.ID]}
+		info := TaskInfo{Task: e.Task, Next: next, Last: last[e.ID], MissingAction: !m.actionAvailable(e.Action)}
 		if id == "" {
 			info.Code = ""
 		} else {
