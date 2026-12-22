@@ -5,6 +5,7 @@ var actions = map[string]string{
 	"tasks.read": "读取定时任务", "tasks.preview": "预览运行计划", "tasks.save": "保存定时任务", "tasks.delete": "删除定时任务",
 	"tasks.run": "手动运行任务", "tasks.repair": "修复定时任务服务", "tasks.history": "查看任务运行记录",
 	"proxy.read": "读取代理状态", "proxy.edit": "管理代理", "proxy.upload": "上传代理内核", "proxy.task": "代理后台操作",
+	"service.webdav": "管理 WebDAV 连接", "proxy.sync": "同步分流规则", "hosts.sync": "同步域名映射",
 	"service.settings": "读取服务设置", "service.port": "修改运行端口",
 	"service.updates": "查询更新进度", "service.update": "更新服务", "service.check": "检查更新",
 	"service.download": "下载更新", "service.restart": "重启服务",

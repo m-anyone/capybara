@@ -172,6 +172,9 @@ func (a *api) saveProxy(ctx context.Context, q proxy.Command) error {
 	defer cancel()
 	err := a.proxy.Execute(ctx, q, nil, nil)
 	a.proxyResult(err)
+	if err == nil && (q.Action == "rules" || q.Action == "rule" || q.Action == "delete-rule") {
+		a.syncAfterSave(ctx, false)
+	}
 	return err
 }
 

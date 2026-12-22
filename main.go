@@ -28,7 +28,7 @@ var assets embed.FS
 // 发布构建与侧边栏共用同一个版本标签.
 var version string
 
-const usage = "usage: capybara install | capybara uninstall | capybara [-db path] [-listen address] [config [options] | version | record-shutdown | sample-traffic | archive-traffic | run-task trigger id revision]"
+const usage = "usage: capybara install | capybara uninstall | capybara [-db path] [-listen address] [config [options] | version | record-shutdown | sample-traffic | archive-traffic | sync-rules | sync-hosts | run-task trigger id revision]"
 
 func main() {
 	flag.Usage = func() {
@@ -69,6 +69,9 @@ func main() {
 
 func run(addr, path string, args []string) error {
 	// 独立执行器只读取已保存版本, 在面板停服和系统重启后仍由 cron 调用.
+	if len(args) == 1 && (args[0] == "sync-rules" || args[0] == "sync-hosts") && addr == "" && path == store.DefaultPath {
+		return syncWebDAV(args[0] == "sync-hosts")
+	}
 	if len(args) == 4 && args[0] == "run-task" && addr == "" && path == store.DefaultPath {
 		if os.Geteuid() != 0 {
 			return os.ErrPermission

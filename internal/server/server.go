@@ -12,6 +12,7 @@ import (
 	"capybara/internal/diagnostics"
 	"capybara/internal/openwrt"
 	"capybara/internal/proxy"
+	"capybara/internal/rulesync"
 	"capybara/internal/store"
 	"capybara/internal/traffic"
 )
@@ -66,6 +67,9 @@ type api struct {
 	testingDoH   atomic.Bool
 	proxy        proxyManager
 	proxyTask    proxyTask
+	dav          *rulesync.Manager
+	davTasks     syncTasks
+	davBlocked   atomic.Bool
 	proxyBlocked atomic.Bool
 	tasksBlocked atomic.Bool
 	logs         *diagnostics.Service
@@ -110,11 +114,15 @@ func New(client router, web fs.FS, db *store.Store) Handler {
 }
 
 func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handler {
+	manager := proxy.New()
 	a := &api{
-		runtime: rt, proxy: proxy.New(),
+		runtime: rt, proxy: manager,
 		traffic: traffic.History{Resets: db},
 		router:  client, db: db, state: state{attempts: make(map[string][]time.Time)},
 		logs: diagnostics.Default, readLogs: diagnostics.Read, reading: make(chan struct{}, 2),
+	}
+	if device, ok := client.(rulesync.Device); ok {
+		a.dav = rulesync.New("/", device, manager)
 	}
 	a.updates.init(rt)
 	a.traffic.BeginResetRecovery = func() func() { return a.beginActivity(nil, exclusiveChange) }
@@ -134,6 +142,9 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(dohPath, origin.Handler(http.HandlerFunc(a.dohStatus)))
 	mux.Handle(dohPath+"/setup", origin.Handler(http.HandlerFunc(a.dohSetup)))
 	mux.Handle(dohPath+"/test", origin.Handler(http.HandlerFunc(a.dohTest)))
+	mux.Handle(webdavPath, origin.Handler(http.HandlerFunc(a.webdavSettings)))
+	mux.Handle(rulesSyncPath, origin.Handler(http.HandlerFunc(a.syncRequest)))
+	mux.Handle(hostsSyncPath, origin.Handler(http.HandlerFunc(a.syncRequest)))
 	mux.Handle(proxyPath, origin.Handler(http.HandlerFunc(a.proxyRequest)))
 	mux.Handle(proxyPath+"/upload", origin.Handler(http.HandlerFunc(a.proxyUpload)))
 	mux.Handle(sessionPath+"/devices", origin.Handler(http.HandlerFunc(a.devices)))
