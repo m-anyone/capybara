@@ -49,7 +49,7 @@ Vite 会在终端显示开发地址, 默认是 [127.0.0.1:5173](http://127.0.0.1
 CAPYBARA_TEST_CROND=1 ./openwrt-tasks.test -test.run '^TestTaskNativeCrond$' -test.timeout=160s -test.v
 ```
 
-测试使用独立的挂载和 PID 命名空间, 在临时根目录启动 BusyBox crond. 两轮调度各等待一次分钟切换, 中间重启测试用 crond 并确认手动运行回执. 检查两份重合计划每分钟只执行一次, 并从同一份历史库核对输出. 使用 `go test -race ./internal/tasks ./internal/openwrt ./internal/server ./internal/firmware` 验证任务编辑, 运行锁, 中断恢复和升级备份. 前端构建后可在 `web` 目录运行 `node --test tests/browser/tasks.test.ts` 检查桌面端和移动端.
+测试使用独立的挂载和 PID 命名空间, 在临时根目录启动 BusyBox crond. 两轮调度各等待一次分钟切换, 中间重启测试用 crond 并确认手动运行回执. 脚本和重启预设各配置两条重合计划, 每轮核对每个任务仅执行一次. 临时根目录中的 `/bin/ubus` 替身将重启请求写入临时文件, 逐轮核对命令参数和两类任务的运行记录. 使用 `go test -race ./internal/tasks ./internal/openwrt ./internal/server ./internal/firmware` 验证任务编辑, 运行锁, 中断恢复和升级备份. 前端构建后可在 `web` 目录运行 `node --test tests/browser/tasks.test.ts tests/browser/reboot.test.ts tests/browser/mobile.test.ts` 检查脚本, 预设和开关机记录弹窗的桌面端和移动端交互.
 
 ## 本地调试 WiFi
 

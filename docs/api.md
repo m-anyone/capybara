@@ -33,7 +33,6 @@ SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/
 - `GET /api/session/hostname` 返回运行名称 `hostname` 和已保存名称 `configured`. PUT 提交新名称 `hostname`, 并将读取的原值分别填入 `expectedHostname` 和 `expectedConfigured`. 409 表示结果待确认, 412 表示设备名已变化, 423 表示 OpenWrt 有待应用的系统配置.
 - `GET /api/session/timezone` 返回时区名称和规则对应的 `revision`. PUT 提交 `zone` 和原 `revision`. HTTP 412 表示时区配置已变化.
 - `GET /api/session/hosts` 返回自定义 DNS 记录和版本. PUT 提交 `hosts` 数组和原 `revision`. 每条记录包含 `name` 和 `ip`. HTTP 409 表示同名冲突, 412 表示列表已变化, 423 表示有待应用的 DHCP 修改.
-- `GET /api/session/reboot-plan` 读取定时重启计划. `PUT /api/session/reboot-plan` 提交目标计划的 `enabled`, `time` 和 `days`, 并在 `expected` 对象中提供读取时的这三个字段. 收到 HTTP 412 后重新读取计划, 核对后再提交. HTTP 409 表示 cron 任务表存在冲突.
 - `GET /api/session/power-history` 查询开关机记录, `POST /api/session/reboot` 请求立即重启.
 
 ## 加密 DNS
@@ -53,22 +52,23 @@ SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/
 
 日志接口返回 `dns` 模块的故障, 回退和恢复事件. `dns.fallback` 表示切换至系统 DNS, `dns.upstream` 的 `failed` 和 `recovered` 分别表示加密解析失败和恢复.
 
-## 自定义定时任务
+## 定时任务
 
 [任务接口](../internal/server/tasks.go)统一使用 `/api/session/tasks` 前缀, 校验同源和当前登录会话. POST 提交 JSON 并携带 `X-Capybara-Request: 1`. 任务 ID 为 32 位小写十六进制字符串, 版本为 64 位小写十六进制字符串. 时间使用 Unix 秒.
 
 | 方法与路径 | 参数和返回值 |
 | --- | --- |
 | `GET /api/session/tasks` | 返回 `time`, `timezone`, `interpreters` 和任务摘要数组 `tasks`. 已启用计划的 cron 异常时附带 `cronIssue` (`missing` 或 `stopped`). |
-| `POST /detail` | 提交 `id`, 获取任务摘要, 完整脚本 `code` 和时区 `timezone`. |
+| `POST /detail` | 提交 `id`, 获取任务摘要和时区 `timezone`. 自定义任务附带完整脚本 `code`, 重启预设附带 `action: "reboot"`. |
 | `POST /preview` | 提交 `plans`, 返回 `time`, `timezone` 和去重的接下来 3 次运行时间 `next`. |
-| `POST /save` | 提交 `id`, `revision`, `timezone`, `name`, `code`, `interpreter`, `timeout` (分钟) 和 `plans`. 新建时 ID 和版本均传空串. 返回保存的 `id`. |
-| `POST /run` | 提交 `id` 和 `revision`, 独立执行器登记后返回运行记录. 断线时先查历史再决定是否重新运行. |
+| `POST /save` | 提交 `id`, `revision`, `timezone`, `name` 和 `plans`. 自定义脚本另传 `code`, `interpreter`, `timeout` (分钟), 重启预设另传 `action: "reboot"`. 新建时 ID 和版本均传空串, 编辑时保留任务类型. 返回保存的 `id`. |
+| `POST /run` | 提交自定义脚本的 `id` 和 `revision`, 独立执行器登记后返回运行记录. 断线时先查历史再决定是否重新运行. |
+| `POST /reboot` | 提交重启预设的 `id` 和 `revision`. 受理返回 202, 系统忙返回 423, 重复请求返回 429. 断线后通过会话状态核对重启结果. |
 | `POST /delete`, `POST /repair` | 提交 `id` 和 `revision`. 删除任务或恢复已启用计划的 cron 服务, 成功返回 204. |
-| `POST /history` | 提交 `id` 获取单个任务最近 100 条记录. 空串返回全部自定义任务最近 30 条记录. |
+| `POST /history` | 提交 `id` 获取单个任务最近 100 条记录. 空串返回所有定时任务最近 30 条记录. |
 | `POST /output` | 提交任务 `id` 和运行记录 `runId`, 返回合并输出 `output`. |
 
-`interpreter` 可选 `sh`, `bash` 或 `python3`. 每条计划包含 `kind` (`step`, `hour`, `daily`, `week`, `month` 或 `cron`), 布尔值 `enabled` 和[五字段表达式](openwrt.md#自定义任务) `cron`. 仅手动运行可提交空数组.
+任务列表和详情通过 `action` 区分预设. 缺少 `/bin/ubus` 时重启预设带有 `missingAction: true`. 自定义脚本的 `interpreter` 可选 `sh`, `bash` 或 `python3`. 每条计划包含 `kind` (`step`, `hour`, `daily`, `week`, `month` 或 `cron`), 布尔值 `enabled` 和[五字段表达式](openwrt.md#任务和运行计划) `cron`. 仅手动运行可提交空数组.
 
 HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423 表示任务正在运行, 424 表示缺少所需的命令或服务. 发生冲突时重新读取最新配置, 核对后重新确认. 对应的系统恢复任务 ID 为 `tasks`.
 
