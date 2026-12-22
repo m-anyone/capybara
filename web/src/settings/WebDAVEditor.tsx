@@ -74,10 +74,9 @@ export function WebDAVEditor({ saved, close, reload, apply }: Props) {
                     <Label>WebDAV 地址</Label>
                     <Input inputMode="url" placeholder="https://dav.example.com/dav/" spellCheck={false}
                       autoCapitalize="none" autoComplete="off" />
-                    <p className={address && invalidAddress ? "text-danger" : "text-muted"}>
-                      {address && invalidAddress ? "请输入完整的 HTTP 或 HTTPS 目录地址, 账号和密码请单独填写." :
-                        "请填写包含同步目录的地址. 可在分流规则和域名映射中分别开启同步."}
-                    </p>
+                    {address && invalidAddress && (
+                      <p className="text-danger">请输入完整的 HTTP 或 HTTPS 目录地址, 账号和密码请单独填写.</p>
+                    )}
                   </TextField>
                   <TextField fullWidth value={username} isReadOnly={locked} isInvalid={needsName}
                     onChange={username => edit({ username })}>
@@ -102,16 +101,10 @@ export function WebDAVEditor({ saved, close, reload, apply }: Props) {
                       </InputGroup.Suffix>
                     </InputGroup>
                   </TextField>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Button type="button" size="sm" variant="secondary" isDisabled={disabled} isPending={sending === "test"}
-                      onPress={() => submit("test")}>
-                      {sending === "test" ? <Spinner size="sm" color="current" /> : <Icon name="activity" />}测试连接
-                    </Button>
-                    {saved.address && (
-                      <Button type="button" size="sm" variant="ghost" className="text-danger" isDisabled={locked}
-                        onPress={() => { setError(""); setClearing(true); }}>清除配置</Button>
-                    )}
-                  </div>
+                  {saved.address && (
+                    <Button type="button" size="sm" variant="ghost" className="self-end text-danger" isDisabled={locked}
+                      onPress={() => { setError(""); setClearing(true); }}>清除配置</Button>
+                  )}
                   {tested && <p role="status" className="text-accent">连接成功, 已验证文件读写和并发修改保护.</p>}
                 </>
               )}
@@ -120,6 +113,12 @@ export function WebDAVEditor({ saved, close, reload, apply }: Props) {
             <Modal.Footer>
               {stale ? <Button type="button" onPress={reload}>重新加载</Button> : (
                 <>
+                  {!clearing && (
+                    <Button type="button" className="mr-auto" size="sm" variant="secondary" isDisabled={disabled}
+                      isPending={sending === "test"} onPress={() => submit("test")}>
+                      {sending === "test" ? <Spinner size="sm" color="current" /> : <Icon name="activity" />}测试连接
+                    </Button>
+                  )}
                   <Button type="button" variant="secondary" isDisabled={locked} onPress={close}>取消</Button>
                   <Button type="submit" variant={clearing ? "danger" : "primary"} isPending={!!sending && sending !== "test"}
                     isDisabled={clearing ? locked : disabled || (same && !password)}>

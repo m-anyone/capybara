@@ -55,8 +55,15 @@ for (const width of [320, 1280]) {
     await button("配置 WebDAV").tap();
     const url = dialog.getByLabel("WebDAV 地址");
     const password = dialog.locator('input[type="password"]');
-    const probe = button("测试连接");
+    const footer = dialog.locator(".modal__footer");
+    const probe = footer.getByRole("button", { name: "测试连接" });
     assert.ok(await probe.isDisabled());
+    assert.ok(await footer.evaluate(el => {
+      const [test, cancel, save] = Array.from(el.querySelectorAll("button"), b => b.getBoundingClientRect());
+      const center = (r: DOMRect) => r.y + r.height / 2;
+      return Math.abs(test.left - el.getBoundingClientRect().left) < 1 && test.right < cancel.left && cancel.right < save.left
+        && Math.abs(center(test) - center(cancel)) < 1 && Math.abs(center(test) - center(save)) < 1;
+    }));
     await url.fill("https://name:secret@nas.lan/");
     assert.ok(await probe.isDisabled());
     await url.fill(address);
@@ -88,6 +95,7 @@ for (const width of [320, 1280]) {
     await dialog.getByText(/连接成功/).waitFor();
     await button("清除配置").tap();
     await dialog.getByText(/请先关闭/).waitFor();
+    assert.ok(await probe.isHidden());
     await layout();
     await button("确认清除").tap();
     await button("配置 WebDAV").waitFor();
