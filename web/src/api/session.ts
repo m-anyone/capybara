@@ -1,3 +1,5 @@
+import type { DnsCommand } from "./dnsRules";
+import type { EnhancedCommand } from "./dnsStats";
 import type { HostList } from "./hosts";
 import type { DohCommand, DohTest } from "./doh";
 import type { HostnameUpdate } from "./hostname";
@@ -56,7 +58,7 @@ export interface Session {
 }
 
 type Action = "session" | "proxy" | "webdav" | "tasks" | "hostname" | "saveHostname" | "rebootNow" | "power" | "timezone" | "saveTimezone"
-  | "hosts" | "saveHosts" | "doh" | "devices" | "deviceAlias" | "deviceBlocks" | "deviceHostname" | "deviceIP" | "deviceForget"
+  | "dnsRules" | "dnsStats" | "hosts" | "saveHosts" | "doh" | "devices" | "deviceAlias" | "deviceBlocks" | "deviceHostname" | "deviceIP" | "deviceForget"
   | "traffic" | "proxyTraffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
   | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered" | "wifiHealth"
   | "limits" | "logs" | "settings" | "update" | "firmware" | "firmwareRecovery" | "firmwareUpdate" | "recovery";
@@ -71,6 +73,8 @@ type SystemSettings = {
 type Endpoint = "/api/session" | "/api/session/proxy" | TaskEndpoint | keyof SystemSettings
   | `/api/session/proxy-traffic?${string}`
   | "/api/session/webdav" | "/api/session/proxy/rules-sync" | "/api/session/hosts/sync"
+  | "/api/session/dns-rules" | `/api/session/dns-rules/lookup?name=${string}` | "/api/session/dns-subscriptions/sync"
+  | `/api/session/dns-stats?range=${string}`
   | "/api/session/doh" | "/api/session/doh/setup" | "/api/session/doh/test"
   | "/api/session/reboot" | "/api/session/tasks/reboot" | "/api/session/power-history"
   | `/api/session/device-hostname?mac=${string}` | `/api/session/device-ip?mac=${string}`
@@ -197,6 +201,22 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     503: "时区保存失败, 请稍后重试",
   },
   hosts: { ...hostErrors, 503: "主机记录加载失败, 请稍后重试" },
+  dnsStats: {
+    0: "DNS 统计响应异常, 请重新加载",
+    400: "请核对 DNS 统计范围和设置",
+    404: "请更新卡皮巴拉以查看 DNS 统计",
+    412: "增强统计已在另一端更改, 请核对最新状态后重新确认",
+    423: "DNS 统计正在更新, 请稍后重试",
+    503: "DNS 统计暂时不可用, 请稍后重试",
+  },
+  dnsRules: {
+    0: "域名规则响应异常, 请重新加载",
+    400: "请核对域名规则或订阅配置",
+    409: "域名规则与已有配置冲突, 请核对后重试",
+    412: "域名规则或订阅已变化, 请重新加载后核对",
+    423: "域名规则正在更新, 请稍后重试",
+    503: "域名规则暂时不可用, 请稍后重试",
+  },
   doh: {
     0: "加密 DNS 响应异常, 请重新加载",
     400: "请核对服务商地址, 引导 DNS 和测试域名",
@@ -371,7 +391,7 @@ export async function request(
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | SystemSettings[keyof SystemSettings] | TaskCommand | DohCommand | DohTest
     | DeviceAliasUpdate | { mac: string; revision: string } | { expected: string } | RecoveryCommand | FirmwareCommand | ProxyCommand
-    | WebDAVCommand | SyncCommand
+    | WebDAVCommand | SyncCommand | DnsCommand | EnhancedCommand
     | DeviceLimitUpdate | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {

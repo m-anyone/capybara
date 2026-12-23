@@ -16,6 +16,7 @@ const names = {
   proxy: "代理服务",
   "rules-sync": "WebDAV 同步",
   doh: "加密 DNS",
+  "dns-rules": "域名规则",
 };
 
 function description({ id, state, reason, path }: RecoveryTask) {
@@ -38,6 +39,7 @@ function description({ id, state, reason, path }: RecoveryTask) {
   if (state === "running") return "正在核对并恢复配置.";
   switch (id) {
     case "wifi": return "无线网络配置尚未完成, 请查看 WiFi 日志.";
+    case "dns-rules": return "域名规则与 DNS 服务状态仍待核对.";
     case "doh": return "正在核对 DNS 上游和加密 DNS 服务配置.";
     case "proxy": return "代理配置仍待核对, 可在代理概览查看服务状态.";
     case "rules-sync": return "WebDAV 配置和每小时的同步计划仍待恢复.";
