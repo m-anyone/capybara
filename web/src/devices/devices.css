@@ -21,6 +21,15 @@
   align-items: center;
 }
 .device-count { @apply shrink-0 text-xs opacity-80; }
+.device-scopes { @apply self-start; }
+.device-scopes .button { @apply gap-1.5; }
+@container (max-width: 540px) {
+  .device-scopes { @apply w-full; }
+  .device-scopes .button { @apply flex-1 px-1; }
+}
+@media (max-width: 980px), (pointer: coarse) {
+  .device-scopes .button { min-height: 40px; }
+}
 .device-networks { @apply flex flex-wrap items-center gap-2; }
 .device-networks .button { @apply h-auto min-h-8 max-w-full py-1.5; }
 .device-network-name { @apply flex min-w-0 items-start gap-2 text-left; }

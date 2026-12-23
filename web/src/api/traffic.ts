@@ -1,5 +1,5 @@
 import { isRevision } from "./revision.ts";
-import { validMAC } from "./devices.ts";
+import { validMAC, type DeviceScope } from "./devices.ts";
 import { readJSON, request, responseError, SessionError } from "./session.ts";
 import { routerClock, validRouterTime } from "./time.ts";
 import { archiveIssue, type ArchiveIssue } from "./trafficArchive.ts";
@@ -30,6 +30,14 @@ export interface TrafficHistory {
 
 export interface DeviceTraffic extends TrafficHistory {
   mac: string;
+  classified?: boolean;
+  meterUnavailable?: boolean;
+  trafficInternet?: TrafficHistory;
+  trafficLAN?: TrafficHistory;
+}
+
+export function deviceHistory(data: DeviceTraffic, scope: DeviceScope) {
+  return scope === "traffic" ? data : data[scope];
 }
 
 export function validBytes(value?: Bytes | null): value is Bytes {
@@ -116,9 +124,17 @@ export async function loadTraffic(mac: string, signal?: AbortSignal): Promise<De
   if (response.status === 401) return null;
   if (!response.ok) throw responseError(response, "traffic");
   const data = await readJSON<DeviceTraffic>(response, "traffic");
-  const history = readTrafficHistory(data);
+  const history = readTrafficHistory(data, data?.classified === true);
   if (!history || !validMAC(data.mac) || data.mac.toLowerCase() !== address) throw responseError(response, "traffic", 0);
-  return { mac: address, ...history };
+  const result: DeviceTraffic = { mac: address, ...history };
+  if (data.classified === true) result.classified = true;
+  if (data.meterUnavailable === true) result.meterUnavailable = true;
+  for (const key of ["trafficInternet", "trafficLAN"] as const) {
+    const sample = data[key];
+    const part = readTrafficHistory(sample, true);
+    if (part && part.start === history.start) result[key] = part;
+  }
+  return result;
 }
 
 // 单独读取重置基准, 当天的 nlbwmon 数据损坏时也能确认重置.
@@ -151,13 +167,15 @@ export function trafficRetryDelay(status: number, attempt: number): number | nul
   return [0, 408, 429, 500, 503, 504].includes(status) ? Math.min(30_000, 2000 * 2 ** attempt) : null;
 }
 
-export function transferRate(prev: DeviceTraffic, next: DeviceTraffic, elapsedMs: number): Bytes | null {
+export function transferRate(prev: DeviceTraffic, next: DeviceTraffic, elapsedMs: number, scope: DeviceScope = "traffic"): Bytes | null {
   // 同一设备和统计日内按相同基准取差值. 找回零点快照后重新采样.
-  if (prev.mac !== next.mac || prev.states[0] !== next.states[0] || prev.resetAt !== next.resetAt
+  const a = deviceHistory(prev, scope), b = deviceHistory(next, scope);
+  if (!a || !b || prev.meterUnavailable || next.meterUnavailable || prev.mac !== next.mac || prev.classified !== next.classified ||
+    a.states[0] !== b.states[0] || b.states[0] === "loading" || a.resetAt !== b.resetAt
     || Date.parse(prev.start) !== Date.parse(next.start)
     || !Number.isFinite(elapsedMs) || elapsedMs < 1 || elapsedMs > 120_000) return null;
-  const upload = next.totals[0].upload - prev.totals[0].upload;
-  const download = next.totals[0].download - prev.totals[0].download;
+  const upload = b.totals[0].upload - a.totals[0].upload;
+  const download = b.totals[0].download - a.totals[0].download;
   if (upload < 0 || download < 0) return null;
   return { upload: upload * 1000 / elapsedMs, download: download * 1000 / elapsedMs };
 }

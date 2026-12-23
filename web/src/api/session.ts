@@ -79,6 +79,7 @@ type Endpoint = "/api/session" | "/api/session/proxy" | TaskEndpoint | keyof Sys
   | "/api/session/reboot" | "/api/session/tasks/reboot" | "/api/session/power-history"
   | `/api/session/device-hostname?mac=${string}` | `/api/session/device-ip?mac=${string}`
   | "/api/session/devices" | "/api/session/device-rates" | "/api/session/device-alias" | "/api/session/device-forget"
+  | `/api/session/device-rates?scope=${"trafficInternet" | "trafficLAN"}`
   | `/api/session/device-traffic?mac=${string}` | "/api/session/traffic-setup" | "/api/session/traffic-archive"
   | "/api/session/traffic-reset" | `/api/session/traffic-reset?mac=${string}`
   | "/api/session/recovery" | "/api/session/wifi" | "/api/session/wifi-health" | "/api/session/device-limits"
