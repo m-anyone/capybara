@@ -10,6 +10,10 @@ import (
 	"time"
 
 	"capybara/internal/diagnostics"
+	"capybara/internal/dnsconfig"
+	"capybara/internal/dnsrules/platform"
+	dnsruntime "capybara/internal/dnsrules/runtime"
+	"capybara/internal/dnsstats"
 	"capybara/internal/openwrt"
 	"capybara/internal/proxy"
 	"capybara/internal/rulesync"
@@ -60,6 +64,10 @@ type router interface {
 }
 
 type api struct {
+	dns          *dnsconfig.Manager
+	dnsStats     dnsstats.Collector
+	dnsTask      dnsTask
+	dnsBlocked   atomic.Bool
 	dohTask      dohTask
 	dohBlocked   atomic.Bool
 	testingDoH   atomic.Bool
@@ -126,6 +134,13 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	}
 	if device, ok := client.(rulesync.Device); ok {
 		a.dav = rulesync.New("/", device, manager)
+		if native, ok := client.(*openwrt.Client); ok {
+			a.dns = dnsconfig.New(dnsconfig.Root, native, manager, platform.Apply)
+			manager.BindDNSRules(a.dns.UsesOutlet)
+			a.dns.BindLookup(dnsruntime.Explain)
+			a.dnsStats = dnsstats.Collector{Dir: dnsstats.RunDir, Rules: dnsruntime.Stats, DoH: native.SampleDoH}
+			a.dav.BindDNS(a.dns)
+		}
 	}
 	a.updates.init(rt)
 	a.traffic.BeginResetRecovery = func() func() { return a.beginActivity(nil, exclusiveChange) }
@@ -141,6 +156,10 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(sessionPath+"/power-history", origin.Handler(http.HandlerFunc(a.powerHistory)))
 	mux.Handle(sessionPath+"/timezone", origin.Handler(a.setting(a.timezone)))
 	mux.Handle(sessionPath+"/hosts", origin.Handler(a.setting(a.hosts)))
+	mux.Handle(dnsStatsPath, origin.Handler(http.HandlerFunc(a.dnsStatsRequest)))
+	mux.Handle(dnsPath, origin.Handler(http.HandlerFunc(a.dnsRequest)))
+	mux.Handle(dnsPath+"/lookup", origin.Handler(http.HandlerFunc(a.dnsLookup)))
+	mux.Handle(feedSyncPath, origin.Handler(http.HandlerFunc(a.syncRequest)))
 	mux.Handle(dohPath, origin.Handler(http.HandlerFunc(a.dohStatus)))
 	mux.Handle(dohPath+"/setup", origin.Handler(http.HandlerFunc(a.dohSetup)))
 	mux.Handle(dohPath+"/test", origin.Handler(http.HandlerFunc(a.dohTest)))

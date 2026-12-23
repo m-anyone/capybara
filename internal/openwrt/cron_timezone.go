@@ -38,7 +38,7 @@ func (m cronManager) timezoneState(ctx context.Context) (cronState, error) {
 	syncRules, _ := rulesCommand.present(file.body)
 	syncHosts, _ := hostsCommand.present(file.body)
 	if (err != nil || !section.plan.Enabled) && !strings.Contains(file.body, taskCommand) &&
-		!archiveCommand.present(file.body) && !sampleCommand.present(file.body) && !syncRules && !syncHosts {
+		!archiveCommand.present(file.body) && !sampleCommand.present(file.body) && !dnsSampleCommand.present(file.body) && !syncRules && !syncHosts {
 		return cronState{}, nil
 	}
 	state, err := m.state(ctx)

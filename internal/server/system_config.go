@@ -35,6 +35,9 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 	if a.recoverProxy(ctx) {
 		a.scheduleRecovery(recoverProxy)
 	}
+	if a.recoverDNS(ctx) {
+		a.scheduleRecovery(recoverDNS)
+	}
 	if a.recoverSync(ctx) {
 		a.scheduleRecovery(recoverSync)
 	}

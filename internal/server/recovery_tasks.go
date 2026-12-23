@@ -27,6 +27,7 @@ const (
 	recoverTasks
 	recoverDoH
 	recoverSync
+	recoverDNS
 	recoveryCount
 )
 
@@ -41,6 +42,7 @@ var recoveryNames = [recoveryCount]string{
 	recoverTasks:         "tasks",
 	recoverDoH:           "doh",
 	recoverSync:          "rules-sync",
+	recoverDNS:           "dns-rules",
 }
 
 func (id recoveryKind) mode() activityMode {
@@ -81,6 +83,8 @@ func (a *api) retryRecovery(ctx context.Context, id recoveryKind) bool {
 		return a.recoverTasks(ctx)
 	case recoverProxy:
 		return a.recoverProxy(ctx)
+	case recoverDNS:
+		return a.recoverDNS(ctx)
 	case recoverSync:
 		return a.recoverSync(ctx)
 	case recoverDoH:

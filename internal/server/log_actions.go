@@ -7,6 +7,9 @@ import (
 
 // 仅使用固定动作名. 请求路径、查询串、正文和 Cookie 都留在业务处理函数内.
 var operations = map[string]string{
+	"GET /dns-stats": "hosts.list", "POST /dns-stats": "hosts.save",
+	"GET /dns-rules": "hosts.list", "POST /dns-rules": "hosts.save", "GET /dns-rules/lookup": "hosts.list",
+	"GET /dns-subscriptions/sync": "hosts.list", "POST /dns-subscriptions/sync": "hosts.sync",
 	"GET /tasks": "tasks.read", "POST /tasks/detail": "tasks.read", "POST /tasks/preview": "tasks.preview",
 	"POST /tasks/save": "tasks.save", "POST /tasks/delete": "tasks.delete", "POST /tasks/run": "tasks.run", "POST /tasks/repair": "tasks.repair",
 	"POST /tasks/history": "tasks.history", "POST /tasks/output": "tasks.history",
