@@ -111,9 +111,11 @@
 
 首次使用新连接时会自动验证强 ETag 和并发写入保护. 需要登录的服务应支持 HTTP Basic 认证. 卡皮巴拉优先使用 `If-Match` 和 `If-None-Match` 条件写入.
 
-对于 123 云盘这类服务, 如果条件写入测试失败, 卡皮巴拉会验证 `MOVE` 配合 `Overwrite: F` 能否保留已有文件. 通过后, 每次上传先用这个操作取得对应文件的写锁, 重新核对内容版本, 再写入并读回确认. 此方式协调使用同一套写锁的卡皮巴拉实例. 手动编辑远端文件前请暂停各台路由器的同步.
+如果服务忽略条件写入, 卡皮巴拉会先测试 `MOVE` 配合 `Overwrite: F` 能否保留已有文件. 这适用于 123 云盘等服务. 如果这项测试失败, 再测试 `COPY` 的同名保护, 并用 `PROPFIND` 确认目录列表包含两份测试文件. 建议使用专用目录, 目录列表的响应上限为 2 MiB.
 
-写入期间, 目录中会短暂出现 `capybara-write-<随机编号>.json` 和 `capybara-lock-proxy-rules.json`, `capybara-lock-hosts.json`, `capybara-lock-dns-subscriptions.json` 或 `capybara-lock-tasks.json`. 中断后由原路由器按编号清理自己的标记. 如提示文件正在写入, 请先在写入的路由器上查看 "系统恢复", 稍后再试.
+写入期间, 每台路由器用 `capybara-write-<随机编号>.json` (MOVE) 或 `capybara-write-<文件名>-<随机编号>.json` (COPY) 登记本次写入. COPY 模式要求服务能及时完整地列出当前目录. 若多台路由器同时申请写入同一文件, 本轮会暂停, 稍后可重试.
+
+两种方式共用 `capybara-lock-<文件名>` 写锁. 取得锁后重新核对内容版本, 再写入并读回确认. 中断后由原路由器按编号清理自己的标记. 如持续提示文件正在写入, 请在写入的路由器上查看 "系统恢复". 手动编辑远端文件前请暂停各台路由器的同步.
 
 三项整点计划分别调用 `/usr/bin/capybara` 的 `sync-rules`, `sync-hosts` 和 `sync-dns-subscriptions` 命令. 面板停运后, 只要程序, 配置和 cron 保留, 独立进程仍可执行. 任务共用代理或 DHCP 配置的写锁, 同步后由 Mihomo, dnsmasq 或域名规则服务执行. 计划和本地写入中断时, 可在设置页的 "系统恢复" 中查看 WebDAV 同步任务.
 
