@@ -168,14 +168,18 @@ func TestRelayUpgradeService(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(entry.path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	a, b := bytes.Index(entry.content, []byte("    if [ -s ")), bytes.Index(entry.content, []byte("    procd_open_instance monitor"))
+	previous, err := os.ReadFile("testdata/service-meter")
+	if err != nil || !entry.legacy(previous) {
+		t.Fatal("旧服务入口未匹配", err)
+	}
+	a, b := bytes.Index(previous, []byte("    if [ -s ")), bytes.Index(previous, []byte("    procd_open_instance monitor"))
 	if a < 0 || b < a {
 		t.Fatal("服务未定义 DNS 进程")
 	}
 	// 旧版的服务入口先后增加了 DNS 转发进程和选中节点的内存目录.
 	paths := []byte("    procd_set_param env SAFE_PATHS=" + runDir + "/picked\n")
-	before := bytes.Replace(append(bytes.Clone(entry.content[:a]), entry.content[b:]...), paths, nil, 1)
-	withDNS := bytes.Replace(entry.content, paths, nil, 1)
+	before := bytes.Replace(append(bytes.Clone(previous[:a]), previous[b:]...), paths, nil, 1)
+	withDNS := bytes.Replace(previous, paths, nil, 1)
 	if !entry.legacy(withDNS) {
 		t.Fatal("升级前的 DNS 服务脚本摘要不匹配")
 	}

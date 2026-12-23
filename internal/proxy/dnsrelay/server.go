@@ -26,6 +26,7 @@ type relayServer struct {
 	udp       *net.UDPConn
 	resolve   func(context.Context, netip.Addr, []byte) []byte
 	providers *dohRuntime
+	nodes     *nodeRuntime
 	jobs      sync.WaitGroup
 }
 
@@ -44,6 +45,15 @@ func serve(ctx context.Context, addr string, resolve func(context.Context, netip
 		return err
 	}
 	s.resolve, s.providers = resolve, providers
+	if providers != nil {
+		s.nodes = &nodeRuntime{dir: providers.dir}
+		if err := s.nodes.ready(); err != nil {
+			s.tcp.Close()
+			s.udp.Close()
+			return err
+		}
+		defer s.nodes.close()
+	}
 	return s.run(ctx)
 }
 
@@ -86,6 +96,9 @@ func (s *relayServer) answer(ctx context.Context, peer, dst netip.Addr, query []
 	ctx, cancel := context.WithTimeout(ctx, relayTimeout)
 	defer cancel()
 	peer = peer.Unmap().WithZone("")
+	if peer.IsLoopback() && dst.Unmap() == nodeAddress && s.nodes != nil {
+		return s.nodes.query(ctx, query)
+	}
 	if i := providerIndex(peer, dst.Unmap()); i >= 0 && s.providers != nil {
 		return s.providers.query(ctx, i, query)
 	}

@@ -116,9 +116,10 @@ CAPYBARA_TEST_MIHOMO="$PWD/build/mihomo" go test -race ./internal/proxy/... -cou
 - [`TestCoreMihomoSubscriptionAuth`](../internal/proxy/core_auth_test.go) 验证 HTTP Basic Auth 订阅的首次下载, 定时更新, 手动刷新和认证失败后保留节点.
 - [`TestCoreMihomoSubscriptionHours`](../internal/proxy/core_subscription_update_test.go) 用不同缓存时间验证内核启动时按各订阅的更新周期刷新, 并检查手动更新.
 - [`TestCoreMihomoRuleUpdate`](../internal/proxy/core_rule_update_test.go) 模拟规则源直连失败, 验证订阅出口手动更新, 分组出口定时更新和分组变空后保留本地规则.
+- [`TestCoreMihomoNodeDNS`](../internal/proxy/core_node_dns_test.go) 用独立解析器核对订阅首次下载、自动更新、手动更新、节点连接及普通直连域名的解析路径.
 - [`TestCoreMihomoDNSTunnels`](../internal/proxy/core_dns_test.go) 核对两个回环隧道的出口, 以及空分组和未知来源的拒绝行为.
 
-执行 `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go test -c -o build/dns-proxy.test ./internal/proxy`, 将测试程序放到 OpenWrt 调试机的私有临时目录. 在该目录运行 `CAPYBARA_TEST_MIHOMO=/opt/capybara-proxy/mihomo ./dns-proxy.test -test.run '^TestPlatform(SystemDoH|DNSRelay|Lifecycle|Netfilter|Traffic)$' -test.v`. [DNS 转发集成测试](../internal/proxy/relay_linux_test.go)使用独立网络命名空间, 真实 Mihomo 和模拟 HTTPS 上游, 验证切换系统 DNS, 多出口隔离, 本地解析和空分组直连. [系统 DoH 集成测试](../internal/proxy/doh_linux_test.go) 验证无代理时的失败、按服务商选择出口、dnsmasq 转发、TCP 与 UDP 查询、切换分组和空分组拒绝.
+执行 `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go test -c -o build/dns-proxy.test ./internal/proxy`, 将测试程序放到 OpenWrt 调试机的私有临时目录. 在该目录运行 `CAPYBARA_TEST_MIHOMO=/opt/capybara-proxy/mihomo ./dns-proxy.test -test.run '^TestPlatform(NodeDNS|NodeDNSWAN|SystemDoH|DNSRelay|Lifecycle|Netfilter|Traffic)$' -test.v`. [节点与订阅 DNS 测试](../internal/proxy/node_dns_linux_test.go) 使用本地 TLS 证书和独立 WAN DNS 验证顺序切换、全部故障时按需回退及恢复. [DNS 转发集成测试](../internal/proxy/relay_linux_test.go)使用独立网络命名空间, 真实 Mihomo 和模拟 HTTPS 上游, 验证切换系统 DNS, 多出口隔离, 本地解析和空分组直连. [系统 DoH 集成测试](../internal/proxy/doh_linux_test.go) 验证无代理时的失败、按服务商选择出口、dnsmasq 转发、TCP 与 UDP 查询、切换分组和空分组拒绝.
 
 [代理流量集成测试](../internal/proxy/traffic_linux_test.go)使用两个模拟设备和两个含同名节点的订阅, 核对上下行计数, 订阅切换和卡皮巴拉自身的四类用量. 单独编译 `./internal/proxy/meter` 的测试程序后, 设置 `CAPYBARA_TEST_PROXY_METER=1` 并运行 `-test.run '^TestProxyMeterOpenWrt$' -test.v` 可验证已知长度的 UDP 包, 路由掩码冲突和计数表恢复. 这两项测试均在独立网络命名空间内运行.
 

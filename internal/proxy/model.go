@@ -24,6 +24,7 @@ type Config struct {
 	Devices           []Device          `json:"devices"`
 	Rules             Rules             `json:"rules"`
 	RuleIDs           map[string]string `json:"ruleIds,omitempty"`
+	NodeDNS           *NodeDNS          `json:"nodeDNS,omitempty"`
 
 	// 卡皮巴拉更新与分流规则更新分别选择出口. 空值表示直连.
 	ProgramUpdateTarget string `json:"programUpdateTarget,omitempty"`
@@ -38,6 +39,7 @@ type State struct {
 	GroupOrderRevision        string         `json:"groupOrderRevision"`
 	Devices                   []Device       `json:"devices"`
 	Rules                     Rules          `json:"rules"`
+	NodeDNS                   NodeDNS        `json:"nodeDNS"`
 	ProgramUpdateTarget       string         `json:"programUpdateTarget"`
 	ProgramUpdateRevision     string         `json:"programUpdateRevision"`
 }

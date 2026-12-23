@@ -134,7 +134,9 @@ func buildConfig(c Config) ([]byte, error) {
 	if c.Enabled && c.Relay != "" && c.Relay == relayDigest() {
 		main["x-meter"] = c.Relay
 	}
-	configureCoreDNS(main, c)
+	if err := configureCoreDNS(main, c); err != nil {
+		return nil, err
+	}
 	if err := configureSystemDoH(main, c); err != nil {
 		return nil, err
 	}

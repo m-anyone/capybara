@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"capybara/internal/doh"
 	"capybara/internal/openwrt"
 )
 
@@ -44,6 +45,10 @@ type Command struct {
 	Remark      *string    `json:"remark,omitempty"`
 	syncIDs     map[string]string
 	syncRemarks map[string]string
+
+	Enabled   bool           `json:"enabled"`
+	Fallback  bool           `json:"fallback"`
+	Providers []doh.Provider `json:"providers"`
 }
 
 func randomHex(n int) string {
@@ -105,6 +110,8 @@ func (c Config) check(q Command) error {
 		expected = openwrt.Revision(c.Rules.UpdateTarget)
 	case "program-update-target":
 		expected = openwrt.Revision(c.ProgramUpdateTarget)
+	case "node-dns":
+		expected = c.nodeDNSState().Revision
 	case "install", "check-update", "start", "stop", "repair", "rollback", "uninstall":
 		expected = c.serviceRevision()
 	default:
@@ -243,6 +250,12 @@ func (c *Config) edit(q Command) error {
 			}
 			c.Devices = append(c.Devices, d)
 		}
+	case "node-dns":
+		settings := q.NodeDNS()
+		if !settings.Valid() {
+			return ErrInvalid
+		}
+		c.NodeDNS = &settings
 	case "rule-update-target", "program-update-target":
 		if q.Target != "" && !c.hasOutlet(q.Target) {
 			return ErrChanged

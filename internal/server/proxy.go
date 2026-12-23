@@ -132,6 +132,7 @@ func readProxyCommand(w http.ResponseWriter, r *http.Request) (proxy.Command, bo
 		return q, false
 	}
 	var revision, updateTarget *string
+	var enabled, fallback *bool
 	var original json.RawMessage
 	fields := map[string]any{"action": &q.Action, "revision": &revision}
 	switch head.Action {
@@ -152,6 +153,11 @@ func readProxyCommand(w http.ResponseWriter, r *http.Request) (proxy.Command, bo
 		fields["mac"] = &q.MAC
 		fields["mode"] = &q.Mode
 		fields["target"] = &q.Target
+	case "node-dns":
+		fields["enabled"] = &enabled
+		fields["fallback"] = &fallback
+		fields["strategy"] = &q.Strategy
+		fields["providers"] = (*nodeDNSProviders)(&q.Providers)
 	case "rules":
 		fields["direct"] = &q.Direct
 		fields["proxy"] = &q.Proxy
@@ -178,6 +184,17 @@ func readProxyCommand(w http.ResponseWriter, r *http.Request) (proxy.Command, bo
 		return q, false
 	}
 	q.Revision = *revision
+	if q.Action == "node-dns" {
+		if q.Revision == "" || enabled == nil || fallback == nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return q, false
+		}
+		q.Enabled, q.Fallback = *enabled, *fallback
+		if !q.NodeDNS().Valid() {
+			w.WriteHeader(http.StatusBadRequest)
+			return q, false
+		}
+	}
 	if (q.Action == "subscription-order" || q.Action == "group-order") && (q.Revision == "" || len(q.IDs) == 0) {
 		w.WriteHeader(http.StatusBadRequest)
 		return q, false
@@ -210,7 +227,7 @@ func (a *api) proxyRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(95 * time.Second))
 	switch q.Action {
-	case "subscription", "group", "subscription-order", "group-order", "device", "delete", "rules", "rule", "delete-rule", "rule-update-target", "program-update-target":
+	case "subscription", "group", "subscription-order", "group-order", "device", "delete", "rules", "rule", "delete-rule", "rule-update-target", "program-update-target", "node-dns":
 		finish := a.beginActivity(w, sharedChange)
 		if finish == nil {
 			proxyError(w, proxy.ErrBusy)

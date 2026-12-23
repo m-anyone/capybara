@@ -144,6 +144,9 @@ func loadConfig(data []byte) (Config, error) {
 	if c.Relay != "" && (c.Version == "" || !keyPattern.MatchString(c.Relay)) {
 		return c, ErrConflict
 	}
+	if c.NodeDNS != nil && (c.NodeDNS.Revision != "" || c.NodeDNS.LastResult != "" || !c.NodeDNS.Valid()) {
+		return c, ErrConflict
+	}
 	if !loadKernel(c.Version, &c.Kernel) || !loadKernel(c.Previous, &c.PreviousKernel) ||
 		c.Previous != "" && (c.Version == "" || c.Previous == c.Version) {
 		return c, ErrConflict

@@ -42,6 +42,9 @@ func platformCheck(c Config, installed bool) error {
 		if c.Relay != "" && (!sameRelay(c) || !exists(runDir+"/dns.json")) {
 			return errRelay
 		}
+		if !nodeDNSReady(runDir, c.NodeDNS) {
+			return errors.New("节点与订阅 DNS 配置未生效, 请修复并启动")
+		}
 		if !exists(runDir+"/active") || !exists(runDir+"/applied") {
 			return errFirewall
 		}

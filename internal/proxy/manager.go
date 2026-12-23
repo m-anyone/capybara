@@ -79,7 +79,7 @@ func (m *Manager) State(ctx context.Context) (State, error) {
 		Service: svc, Task: Task{State: "idle"},
 		Subscriptions: orderedOutlets(c.Subscriptions, subIDs), SubscriptionOrderRevision: openwrt.Revision(subIDs),
 		Groups: orderedOutlets(c.Groups, groupIDs), GroupOrderRevision: openwrt.Revision(groupIDs),
-		Devices: slices.Clone(c.Devices), Rules: c.Rules,
+		Devices: slices.Clone(c.Devices), Rules: c.Rules, NodeDNS: c.nodeDNSState(),
 		ProgramUpdateTarget: c.ProgramUpdateTarget, ProgramUpdateRevision: openwrt.Revision(c.ProgramUpdateTarget),
 	}
 	if s.Devices == nil {
@@ -109,6 +109,9 @@ func (m *Manager) State(ctx context.Context) (State, error) {
 		ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 		defer cancel()
 		readCore(ctx, c, &s)
+		if m.root == Root && s.Service.Running && s.NodeDNS.Enabled {
+			s.NodeDNS.LastResult = readNodeDNSResult(runDir + "/node-dns.result")
+		}
 	}
 	if svc.Installed {
 		if _, err := m.snapshot(c, nil); err != nil {

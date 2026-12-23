@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"capybara/internal/doh"
 )
 
 // 模拟冷启动, 续租, fw4 重建与重复停用. 只替换系统配置来源和文件位置,
@@ -45,12 +47,20 @@ func TestPlatformLifecycle(t *testing.T) {
 	if err := m.ensureRelay(conf.Relay); err != nil {
 		t.Fatal(err)
 	}
-	img, err := render(conf)
-	if err != nil {
-		t.Fatal(err)
+	writePolicy := func(prefix string, enabled, fallback bool) {
+		t.Helper()
+		conf.NodeDNS = &NodeDNS{Enabled: enabled, Fallback: fallback, Strategy: "ordered", Providers: doh.Default().Providers[:2]}
+		img, err := render(conf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(prefix+"config.json", img.Settings)
+		write(prefix+"template.json", img.Template)
 	}
-	write("config.json", img.Settings)
-	write("template.json", img.Template)
+	writePolicy("", true, true)
+	writePolicy("strict-", true, false)
+	writePolicy("off-", false, false)
+	write("wan.json", []byte(`["192.0.2.53","fe80::1"]`))
 	write("firewall", []byte(`config zone 'lan'
     option name 'lan'
     list network 'lan'
@@ -71,8 +81,8 @@ config forwarding 'lan_wan'
 		"/tmp/dhcp.leases", dir+"/leases", "/etc/config/firewall", dir+"/firewall", "/etc/config/dhcp", dir+"/dhcp", "/etc/hosts", dir+"/hosts",
 		"uci.cursor()", `uci.cursor("`+dir+`","`+dir+`/changes")`,
 		`require("ubus").connect(null, 2)`, `{call:function() {return {interface:[
-     {interface:"lan",device:"br-lan",proto:"static",up:true},
-     {interface:"wan",device:"eth1",proto:"dhcp",up:true}
+     {interface:"lan",device:"br-lan",proto:"static",up:true,"dns-server":["192.168.1.1"]},
+     {interface:"wan",device:"eth1",proto:"dhcp",up:true,"dns-server":json(fs.readfile(root + "/wan.json"))}
      ]};}}`)
 	if !exists("/sys/module/nft_tproxy") {
 		data = strings.ReplaceAll(data, "tproxy ' + family + ' to :19092", "counter")
@@ -80,6 +90,18 @@ config forwarding 'lan_wan'
 	write("network.uc", []byte(edit.Replace(data)))
 	write("register.uc", []byte(edit.Replace(script("register.uc"))))
 	platformNetTest(t, dir, `
+check_node_dns() {
+    test -s run/node-dns.json
+    servers=$(ucode -e 'let fs = require("fs"), policy = json(fs.readfile("run/node-dns.json"));
+    let expected = json(fs.readfile("config.json")).nodeDNS;
+    if (type(policy.wan) !== "array" || sprintf("%J",policy.config) !== sprintf("%J",expected)) die("node DNS policy mismatch");
+    print(join(",",policy.wan));')
+    test "$servers" = "$1" || { echo "Unexpected node DNS servers: $servers"; exit 1; }
+}
+check_node_dns_removed() {
+    test ! -e run/node-dns.json
+    test ! -e run/node-dns.result
+}
 check_rule_proxy() {
     ucode -e 'let cfg = json(require("fs").readfile("run/config.json")), rules = cfg["rule-providers"];
     for (let name in ["domain-cn", "ip-cn"]) if (rules[name].proxy != "rule-update") exit(1);
@@ -106,6 +128,8 @@ check_meter() {
     nft list map inet capybara_proxy_meter dispatch >/dev/null
 }
 check_stopped() {
+    check_node_dns_removed
+    test ! -e run/dns.ready
     test ! -e run/meter.ready
     test ! -e run/meter.helper
     test ! -e run/dns.json
@@ -120,7 +144,12 @@ nft add chain inet fw4 input
 ucode - probe <register.uc
 ucode - on <register.uc
 ucode - check <register.uc
+printf failed >run/node-dns.result
+printf 1 >run/dns.ready
 ucode network.uc start
+test ! -e run/dns.ready
+test ! -e run/node-dns.result
+check_node_dns '192.0.2.53,fe80::1%eth1'
 epoch=$(meter_epoch)
 check_meter
 check_rule_proxy
@@ -128,6 +157,15 @@ grep -q 'test.lan' run/dns.json
 grep -q '192.168.1.101' run/dns.json
 nft list chain inet capybara_proxy select_device | grep -q 'fib daddr type local'
 grep -q '192.168.1.101' run/config.json
+# 仅 WAN 续租时, 即使内核尚未启动也应独立更新解析策略. 无变化时沿用最近结果.
+printf wan >run/node-dns.result
+ucode network.uc watch
+test "$(cat run/node-dns.result)" = wan
+echo '["192.0.2.54","192.0.2.54"]' >wan.json
+ucode network.uc watch
+check_node_dns 192.0.2.54
+test ! -e run/node-dns.result
+check_meter
 ./mihomo -d "$PWD/data" -f "$PWD/run/config.json" &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || :' EXIT
@@ -145,7 +183,17 @@ nft flush chain inet fw4 input
 ucode network.uc event
 ucode network.uc event
 nft list chain inet fw4 input | grep -q cb-proxy-input-v1
+printf wan >run/node-dns.result
+cp strict-config.json config.json
+cp strict-template.json template.json
 ucode network.uc reload
+check_node_dns ""
+test ! -e run/node-dns.result
+printf doh >run/node-dns.result
+echo '["192.0.2.55"]' >wan.json
+ucode network.uc watch
+check_node_dns ""
+test "$(cat run/node-dns.result)" = doh
 check_meter
 check_rule_proxy
 # 策略路由临时占用统计位时, 代理仍沿用原分组. 冲突解除后监控自行恢复.
@@ -162,11 +210,23 @@ ucode network.uc event
 test "$(meter_epoch)" != "$epoch"
 epoch=$(meter_epoch)
 check_meter
+printf 1 >run/dns.ready
 ucode network.uc stop
 check_stopped
+ucode network.uc watch
+check_node_dns_removed
 ucode network.uc stop
 check_stopped
 ucode network.uc start
+check_node_dns ""
+check_meter
+# 单独停用节点解析, 设备 DNS 与流量统计继续运行.
+printf doh >run/node-dns.result
+cp off-config.json config.json
+cp off-template.json template.json
+ucode network.uc reload
+check_node_dns_removed
+test -s run/dns.json
 check_meter
 ucode network.uc stop
 check_stopped

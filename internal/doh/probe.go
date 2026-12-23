@@ -21,8 +21,9 @@ import (
 const TestDomain = "example.com"
 const mimeDNS = "application/dns-message"
 
-// 在用户指定的引导 DNS 上解析服务主机, 并直接连接已核对的 IP. TLS 仍按原域名校验证书.
-func dialResolver(servers []string) func(context.Context, string, string) (net.Conn, error) {
+// DirectDialer 供连接测试和独立转发器使用. 仅通过指定的引导 DNS 解析服务商,
+// 连接已核对的公网 IP, TLS 仍按服务商原域名校验证书.
+func DirectDialer(servers []string) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil {
@@ -127,7 +128,7 @@ func probe(ctx context.Context, p Provider, domain string, client *http.Client) 
 func probeClient(p Provider, endpoint *url.URL) *http.Client {
 	tr := &http.Transport{ForceAttemptHTTP2: true, DisableCompression: true, MaxResponseHeaderBytes: 16384}
 	if p.Target == "" {
-		tr.DialContext = dialResolver(p.Bootstrap)
+		tr.DialContext = DirectDialer(p.Bootstrap)
 	} else {
 		// 仅接受服务端生成的本机认证入口. 出口缺失时该项立即失败.
 		if endpoint == nil || endpoint.Scheme != "http" || endpoint.Port() == "" || endpoint.User.Username() == "" {
