@@ -24,10 +24,13 @@ const (
 	ProxyRules Resource = iota
 	Hosts
 	Subscriptions
+	Tasks
 )
 
 func (r Resource) file() string {
 	switch r {
+	case Tasks:
+		return "tasks.json"
 	case Hosts:
 		return hostsFile
 	case Subscriptions:
@@ -117,8 +120,8 @@ func (c Config) WriteLocked(ctx context.Context, resource Resource, owner string
 	if !validOwner.MatchString(owner) {
 		return errWriteLock
 	}
-	if len(data) > maxSize {
-		return errSize
+	if limit, sizeErr := fileLimit(resource.file()); len(data) > limit {
+		return sizeErr
 	}
 	src, lock, marker := markers(resource, owner)
 	if err := c.put(ctx, src, marker, ""); err != nil {
