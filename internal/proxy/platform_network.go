@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"os/exec"
+	"strconv"
 	"strings"
 
 	"capybara/internal/openwrt"
@@ -82,14 +83,20 @@ func commitInclude(ctx context.Context, action string) error {
 	return nil
 }
 
-// 服务启用前检查端口冲突, 避免接管已存在的管理页或其它代理服务.
-func checkPorts(ctx context.Context, ports ...string) error {
-	if len(ports) == 0 {
-		ports = []string{"19053", "19054", "19055", "19091", "19092"}
+func servicePorts(c Config) []int {
+	ports := []int{19053, 19054, 19055, 19091, 19092}
+	if c.ProgramUpdateTarget != "" {
+		ports = append(ports, programUpdatePort)
 	}
-	for _, port := range ports {
+	return ports
+}
+
+// 服务启用前检查端口冲突, 避免接管已存在的管理页或其它代理服务.
+func checkPorts(ctx context.Context, ports ...int) error {
+	for _, number := range ports {
+		port := strconv.Itoa(number)
 		addr := ":" + port
-		loopback := port == "19091" || port == "19054" || port == "19055"
+		loopback := number == 19091 || number == 19054 || number == 19055 || number == programUpdatePort
 		if loopback {
 			addr = "127.0.0.1:" + port
 		}

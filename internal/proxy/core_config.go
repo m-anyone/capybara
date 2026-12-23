@@ -131,5 +131,8 @@ func buildConfig(c Config) ([]byte, error) {
 		},
 	}
 	configureCoreDNS(main, c)
+	if err := configureProgramUpdate(main, c); err != nil {
+		return nil, err
+	}
 	return json.Marshal(main)
 }

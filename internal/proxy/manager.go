@@ -79,6 +79,7 @@ func (m *Manager) State(ctx context.Context) (State, error) {
 		Subscriptions: orderedOutlets(c.Subscriptions, subIDs), SubscriptionOrderRevision: openwrt.Revision(subIDs),
 		Groups: orderedOutlets(c.Groups, groupIDs), GroupOrderRevision: openwrt.Revision(groupIDs),
 		Devices: slices.Clone(c.Devices), Rules: c.Rules,
+		ProgramUpdateTarget: c.ProgramUpdateTarget, ProgramUpdateRevision: openwrt.Revision(c.ProgramUpdateTarget),
 	}
 	if s.Devices == nil {
 		s.Devices = []Device{}
@@ -279,6 +280,7 @@ func changeService(c *Config, action string) error {
 	case "uninstall":
 		c.Enabled, c.Version, c.Previous = false, "", ""
 		c.Kernel, c.PreviousKernel = nil, nil
+		c.ProgramUpdateTarget = ""
 	case "stop":
 		c.Enabled = false
 	case "rollback":

@@ -102,7 +102,13 @@ func (m *Manager) checkRelayChange(ctx context.Context, before image, next Confi
 			return errRelayCA
 		}
 		if len(next.Devices) > 0 && (!prev.Enabled || prev.Relay == "" || len(prev.Devices) == 0) {
-			if err := checkPorts(ctx, "19054", "19055"); err != nil {
+			if err := checkPorts(ctx, 19054, 19055); err != nil {
+				return err
+			}
+		}
+		// 仅首次启用更新入口时探测端口. 热切换出口时继续使用原监听地址.
+		if next.ProgramUpdateTarget != "" && (!prev.Enabled || prev.ProgramUpdateTarget == "") {
+			if err := checkPorts(ctx, programUpdatePort); err != nil {
 				return err
 			}
 		}

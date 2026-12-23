@@ -5,10 +5,46 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestProgramUpdatePort(t *testing.T) {
+	if !exists(caBundle) {
+		t.Skip("需要路由器上的 CA 证书包")
+	}
+	ctx := t.Context()
+	c := Config{Enabled: true, Version: recommended, Secret: randomHex(32),
+		Subscriptions: []Subscription{{ID: "s0123456789abcdef", URL: "https://example.org/list"}}}
+	m := New()
+	ln, err := net.Listen("tcp4", "127.0.0.1:19056")
+	if err != nil {
+		t.Skip("更新端口正在使用", err)
+	}
+	defer ln.Close()
+	if err := m.checkRelayChange(ctx, image{}, c); err != nil {
+		t.Fatal("直连可独立启用", err)
+	}
+	c.ProgramUpdateTarget = c.Subscriptions[0].ID
+	if err := m.checkRelayChange(ctx, image{}, c); err == nil || !strings.Contains(err.Error(), "19056") {
+		t.Fatal("应提示端口冲突", err)
+	}
+	before, err := render(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 已启用的出口复用当前监听. 直连时允许该端口由其他服务继续使用.
+	if err := m.checkRelayChange(ctx, before, c); err != nil {
+		t.Fatal("热重载", err)
+	}
+	c.ProgramUpdateTarget = ""
+	if err := m.checkRelayChange(ctx, before, c); err != nil {
+		t.Fatal("恢复直连", err)
+	}
+}
 
 // 使用升级前的设置和模板, 在写入脚本和程序后模拟启动失败及恢复中断.
 func legacyProxy(t *testing.T) (*Manager, image) {
