@@ -274,7 +274,7 @@ test("多端同时编辑, 过期配置被拒绝, 另一端核对最新策略后�
   assert.notEqual(writes[2].revision, writes[1].revision);
 });
 
-test("缺少组件仍可停用, 已安装可修复, UCI 待处理时域名映射保持独立可用", async t => {
+test("缺少组件仍可停用, 已安装可修复, UCI 待处理时域名规则保持独立可用", async t => {
   const { open, current, writes } = router(t);
   current.config.enabled = true;
   const missing = await open();
@@ -291,7 +291,7 @@ test("缺少组件仍可停用, 已安装可修复, UCI 待处理时域名映射
   current.state = "pending";
   const pending = await open();
   await pending.card.getByText(/待应用的 DHCP/).waitFor();
-  await pending.button("添加 host").tap();
+  await pending.button("添加规则").tap();
   await pending.dialog.getByPlaceholder("nas.lan").waitFor();
 });
 
@@ -308,7 +308,7 @@ test("返回前台自动同步故障和恢复状态, 仅查看页面时保留配
   assert.equal(writes.length, 0);
 });
 
-test("重开页面接续后台任务, DoH 状态读取失败时仍可打开域名映射", async t => {
+test("重开页面接续后台任务, DoH 状态读取失败时仍可打开域名规则", async t => {
   const page = await browser.newPage({ reducedMotion: "reduce", locale: "zh-CN" });
   t.after(() => page.close());
   page.setDefaultTimeout(6000);
@@ -327,7 +327,7 @@ test("重开页面接续后台任务, DoH 状态读取失败时仍可打开域�
   state = "success";
   await card.getByText(/服务繁忙/).waitFor();
   assert.ok(requests >= 2);
-  await page.getByText("添加 host", { exact: true }).click();
+  await page.getByText("添加规则", { exact: true }).click();
   await page.getByRole("dialog").getByText("取消").click();
   await card.getByText("重新检查").click();
   await card.getByText("安装并启用").waitFor();

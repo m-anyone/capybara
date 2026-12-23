@@ -1,5 +1,6 @@
 import type { Page } from "playwright";
 import { simulateWiFi } from "../../dev/wifiSimulation.ts";
+import { dnsState, mapped } from "../dnsFixture.ts";
 import { proxyState } from "../proxyFixture.ts";
 import { proxyReport } from "../proxyTrafficFixture.ts";
 import { presets } from "../../src/api/dohProviders.ts";
@@ -26,6 +27,8 @@ export const session = {
 const responses = {
   proxy: proxyState(),
   "proxy/rules-sync": { revision: "a".repeat(32), configured: false, enabled: false, running: false, lastAt: 0, nextAt: 0 },
+  "dns-rules": dnsState([mapped("home.lan", "192.168.1.1"), mapped("a".repeat(63) + ".lan", "", ipv6)]),
+  "dns-subscriptions/sync": { revision: "a".repeat(32), configured: false, enabled: false, running: false, lastAt: 0, nextAt: 0 },
   "hosts/sync": { revision: "a".repeat(32), configured: false, enabled: false, running: false, lastAt: 0, nextAt: 0 },
   hostname: { hostname: session.system.hostname, configured: session.system.hostname },
   tasks: { time: Date.parse(routerTime) / 1000, timezone: "Asia/Shanghai", interpreters: ["sh"], tasks: [] },
