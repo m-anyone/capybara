@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { DohCommand, DohConfig, DohState } from "../api/doh";
 import { Icon } from "../components/Icon";
 import { ServiceSetupButton } from "../components/ServiceSetup";
+import { StatsPanel } from "../dnsStats/StatsPanel";
 import { DohSettings } from "./DohSettings";
 import type { Edit } from "./ProviderEditor";
 import { useDohOutlets } from "./ProviderOutlet";
@@ -95,6 +96,7 @@ export default function DohCard({ onChange }: { onChange: SessionChange }) {
           {health.changedAt > 0 && <span>状态变更 {clock(health.changedAt)}</span>}
         </div>}
       </div>
+      <StatsPanel doh />
       {!blocked && <DohSettings config={config} health={health} disabled={disabled} proxy={proxy}
         edit={edit} setEdit={setEdit} onChange={onChange} update={update} />}
       {readError && <div className="doh-line"><span className="text-danger">{readError}</span>
