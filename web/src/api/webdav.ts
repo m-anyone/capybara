@@ -9,6 +9,7 @@ const syncEndpoints = {
   rules: "/api/session/proxy/rules-sync",
   hosts: "/api/session/hosts/sync",
   subscriptions: "/api/session/dns-subscriptions/sync",
+  tasks: "/api/session/tasks/backup",
 } as const;
 export type SyncResource = keyof typeof syncEndpoints;
 
@@ -33,6 +34,7 @@ export interface SyncConflict {
 }
 export interface SyncStatus {
   revision: string;
+  deleteRevision?: string;
   configured: boolean;
   enabled: boolean;
   running: boolean;
@@ -58,7 +60,7 @@ export function validAddress(value: string) {
   }
 }
 
-async function read<T>(response: Response, valid: (data: T) => boolean): Promise<T | null> {
+export async function readWebDAV<T>(response: Response, valid: (data: T) => boolean): Promise<T | null> {
   if (response.status === 401) return null;
   if (!response.ok) {
     const error = responseError(response, "webdav");
@@ -121,28 +123,34 @@ function validSync(data: SyncStatus, resource: SyncResource) {
     && (data.error === undefined || typeof data.error === "string")
     && (data.missing === undefined || typeof data.missing === "boolean")
     && (data.cron === undefined || ["", "missing", "stopped", "pending", "conflict"].includes(data.cron))
+    && (resource !== "tasks" || (!data.missing && data.conflicts === undefined
+      && (data.enabled ? isRevision(data.deleteRevision) : data.deleteRevision === undefined)))
     && (data.conflicts === undefined || (Array.isArray(data.conflicts) && data.conflicts.every(row => validConflict(row, resource))
       && new Set(data.conflicts.map(row => row.id)).size === data.conflicts.length));
 }
 
 export async function loadWebDAV(signal?: AbortSignal) {
-  return read(await request(endpoint, "GET", undefined, signal), validSettings);
+  return readWebDAV(await request(endpoint, "GET", undefined, signal), validSettings);
 }
 
 export async function changeWebDAV(command: WebDAVCommand) {
   if (!isRevision(command.revision) || (command.action !== "clear" && !validAddress(command.address))) {
     throw new SessionError(400, "webdav");
   }
-  return read(await request(endpoint, "POST", command, AbortSignal.timeout(60_000)), validSettings);
+  return readWebDAV(await request(endpoint, "POST", command, AbortSignal.timeout(60_000)), validSettings);
 }
 
 export async function loadSync(resource: SyncResource, signal: AbortSignal) {
   const response = await request(syncEndpoints[resource], "GET", undefined, signal);
-  return read<SyncStatus>(response, data => validSync(data, resource));
+  return readWebDAV<SyncStatus>(response, data => validSync(data, resource));
 }
 
 export async function changeSync(resource: SyncResource, command: SyncCommand) {
   if (!isRevision(command.revision)) throw new SessionError(400, "webdav");
-  const response = await request(syncEndpoints[resource], "POST", command, AbortSignal.timeout(60_000));
-  return read<SyncStatus>(response, data => validSync(data, resource));
+  // 定时任务单向备份, 单条恢复由独立的核对流程提交.
+  const { action, revision } = command;
+  if (resource === "tasks" && (action === "resolve" || action === "restore")) throw new SessionError(400, "webdav");
+  const body = resource === "tasks" ? { action, revision } : command;
+  const response = await request(syncEndpoints[resource], "POST", body, AbortSignal.timeout(60_000));
+  return readWebDAV<SyncStatus>(response, data => validSync(data, resource));
 }

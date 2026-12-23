@@ -32,6 +32,7 @@ const responses = {
   "hosts/sync": { revision: "a".repeat(32), configured: false, enabled: false, running: false, lastAt: 0, nextAt: 0 },
   hostname: { hostname: session.system.hostname, configured: session.system.hostname },
   tasks: { time: Date.parse(routerTime) / 1000, timezone: "Asia/Shanghai", interpreters: ["sh"], tasks: [] },
+  "tasks/backup": { revision: "a".repeat(32), configured: false, enabled: false, running: false, lastAt: 0, nextAt: 0 },
   "power-history": { history: [{ started: routerTime, stopped: null, current: true }] },
   doh: { revision: "c".repeat(32), state: "missing",
     config: { enabled: false, fallback: true, strategy: "auto", providers: presets } },

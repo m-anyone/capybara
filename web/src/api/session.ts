@@ -77,6 +77,7 @@ type Endpoint = "/api/session" | "/api/session/proxy" | TaskEndpoint | keyof Sys
   | `/api/session/dns-stats?range=${string}`
   | "/api/session/doh" | "/api/session/doh/setup" | "/api/session/doh/test"
   | "/api/session/reboot" | "/api/session/tasks/reboot" | "/api/session/power-history"
+  | "/api/session/tasks/backup" | "/api/session/tasks/remote" | "/api/session/tasks/restore"
   | `/api/session/device-hostname?mac=${string}` | `/api/session/device-ip?mac=${string}`
   | "/api/session/devices" | "/api/session/device-rates" | "/api/session/device-alias" | "/api/session/device-forget"
   | `/api/session/device-rates?scope=${"trafficInternet" | "trafficLAN"}`
@@ -116,6 +117,7 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     400: "WebDAV 请求无效, 请检查后重试",
     412: "WebDAV 设置或同步内容已变化, 请核对最新状态后重新确认",
     423: "系统正在处理其他任务, 请稍后重试",
+    424: "缺少任务所需的解释器或 ubus, 请检查路由器上的运行组件",
     503: "WebDAV 同步暂时不可用, 请稍后重试",
   },
   proxyTraffic: {
@@ -392,7 +394,7 @@ export async function request(
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   body?: { password: string } | SystemSettings[keyof SystemSettings] | TaskCommand | DohCommand | DohTest
     | DeviceAliasUpdate | { mac: string; revision: string } | { expected: string } | RecoveryCommand | FirmwareCommand | ProxyCommand
-    | WebDAVCommand | SyncCommand | DnsCommand | EnhancedCommand
+    | WebDAVCommand | SyncCommand | Pick<SyncCommand, "action" | "revision"> | Record<string, never> | DnsCommand | EnhancedCommand
     | DeviceLimitUpdate | WiFiBody | { debug: boolean; expectedDebugUntil: string | null } | { port: number; expectedPort: number } | UpdateCommand,
   signal?: AbortSignal,
 ) {
