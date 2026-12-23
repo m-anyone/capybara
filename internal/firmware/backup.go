@@ -148,8 +148,8 @@ func checkNative(root string, entries map[string]string) error {
 			return os.ErrInvalid
 		}
 	}
-	// DoH、管理入口和限速脚本已由 keep.d 登记. 新布局还需同时保留链接指向的文件.
-	for _, group := range [][]string{openwrt.DoHAssetPaths, openwrt.AccessAssetPaths, {openwrt.LimitHookPath, openwrt.LimitKeepPath}} {
+	// DoH, 管理入口, WiFi 统计和限速脚本已由 keep.d 登记. 新布局还需同时保留链接指向的文件.
+	for _, group := range [][]string{openwrt.DoHAssetPaths, openwrt.AccessAssetPaths, openwrt.WiFiMeterAssetPaths, {openwrt.LimitHookPath, openwrt.LimitKeepPath}} {
 		for _, name := range group {
 			if _, err := os.Lstat(filepath.Join(root, name)); os.IsNotExist(err) {
 				continue
