@@ -128,6 +128,7 @@ func run(addr, path string, args []string) error {
 			defer stop()
 			_ = traffic.CaptureWAN(ctx, device, db)
 			_ = sampleProxyTraffic(ctx, device, db)
+			_ = traffic.SampleWiFi(ctx, device, db)
 			return powerErr
 		}
 		return configure(context.Background(), db, args[1:], os.Stdout)

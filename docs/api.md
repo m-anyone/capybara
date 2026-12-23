@@ -171,6 +171,7 @@ HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423
 ## WiFi
 
 - `/api/session/wifi` 通过 GET 读取, POST 新增, PATCH 编辑, PUT 更新访问权限, DELETE 删除.
+  - 热点和网卡配置响应按当前热点 `id` 返回[每日流量](network.md#wifi-流量). 可选字段 `traffic`, `trafficInternet` 和 `trafficLAN` 分别为总流量, 公网和局域网. 每类按首次采样时间单独起算, 缺少分类历史时可读取总量. `start`, `resetAt`, `daily`, `totals` 和 `states` 沿用设备的日期和五档范围. `upload` 和 `download` 按终端视角以字节计量. 双频热点合并计算. `ready` 表示完整, `loading` 表示等待首次采样, `incomplete` 保留已确认的部分用量. 统计更新时热点版本保持有效.
   - 新增开放热点时指定 `"encryption":"none"`, `password` 可省略或传空字符串. WPA2, WPA2+3 和 WPA3 都需要密码.
   - POST 的 `limit` 和 PATCH 的 `update.access.limit` 使用相同格式, 例如 `{"upload":2000,"download":10000}`. 两个方向都要填写整数 Kbps. 编辑时省略 `limit` 沿用原值, 两项均为 0 取消限速. 热点的 `revision` 包含限速配置.
   - PATCH, PUT 和 DELETE 均需在顶层提交原始 `id`, `radio`, `ssid`, `revision` 和 `expectedRadios`. 数组 `expectedRadios` 包含打开弹窗时的全部网卡 ID, 可以按任意顺序提供. 缺失或格式无效时返回 400, 与当前分组或热点版本冲突时返回 409.

@@ -30,10 +30,10 @@ func reportWAN(ctx context.Context, db *store.Store, o openwrt.WANObservation) (
 	last := h.Base.Observed.Format(time.DateOnly)
 	if o.BootID == "" || today < last {
 		// 在线计数暂不可读时保留已结算的历史. 下一次读数可从原基准继续.
-		markWANGap(&h, today)
-		markWANGap(&h, last)
+		markInterfaceGap(h.Daily, today)
+		markInterfaceGap(h.Daily, last)
 	} else if now.After(h.Base.Observed) {
-		advanceWAN(&h, o)
+		advanceInterface(&h.Base, h.Daily, o)
 	}
 	return dailyReport(now, h.Base.Started, false, func(date string) (openwrt.Traffic, bool) {
 		day, ok := h.Daily[date]

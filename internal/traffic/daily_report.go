@@ -6,7 +6,7 @@ import (
 	"capybara/internal/openwrt"
 )
 
-// WAN 与代理统计共用本地日期窗口. 代理在记录缺失时仍展示可核实的部分,
+// WAN, WiFi 和代理统计共用本地日期窗口. WiFi 和代理在记录缺失时仍展示可核实的部分,
 // 完整性由每日和汇总窗口各自的状态表示.
 func dailyReport(now, started time.Time, includePartial bool, lookup func(string) (openwrt.Traffic, bool)) Report {
 	today := now.Format(time.DateOnly)
