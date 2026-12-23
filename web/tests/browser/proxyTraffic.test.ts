@@ -105,6 +105,29 @@ for (const width of [320, 390, 1280]) {
   });
 }
 
+test("关闭内核更新弹窗后, 保留已选日期、设备和流量明细", async t => {
+  const { page, visit, list, button, totals, anchored } = await open(t, 390);
+  const state = proxyState();
+  state.service.version = "v1.19.34";
+  await page.route("**/api/session/proxy", route => route.fulfill({ json: state }));
+  await visit("proxy?days=7&source=capybara&date=2026-12-19");
+  await list("功能").waitFor();
+  await anchored();
+  const link = page.url();
+  const before = await totals.allTextContents();
+  await button("更新内核").tap();
+  const update = page.getByRole("dialog", { name: "更新 Mihomo 内核", exact: true });
+  await update.getByText(/可更新至 v1.19.35/).waitFor();
+  await page.keyboard.press("Escape");
+  await update.waitFor({ state: "hidden" });
+  await button("手动上传").waitFor();
+  assert.equal(page.url(), link);
+  assert.deepEqual(await totals.allTextContents(), before);
+  await button("移除卡皮巴拉").waitFor();
+  await page.locator(".traffic-bar[data-selected=true][data-date='2026-12-19']").waitFor();
+  await list("功能").getByText("分流规则库更新").waitFor();
+});
+
 test("订阅和设备的近 7 天摘要跳至代理概览并定位流量, 删除订阅时提示历史保留", async t => {
   const { page, visit, list, totals, layout, anchored } = await open(t, 320);
   const state = proxyState();

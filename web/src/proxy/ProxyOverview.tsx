@@ -1,6 +1,5 @@
 import { Card, Chip, Label, Switch } from "@heroui/react";
 import { useState } from "react";
-import type { ProxyChange } from "../api/proxy";
 import { Icon } from "../components/Icon";
 import { ServiceSetupButton } from "../components/ServiceSetup";
 import { capacity } from "../format";
@@ -14,10 +13,9 @@ import type { ProxyPanel, SessionChange } from "./useProxy";
 function ProxyService({ panel, stop }: { panel: ProxyPanel; stop: () => void }) {
   const { state, busy, save } = panel;
   const { service, task, subscriptions, groups, devices } = state;
-  const { revision, installed, running, enabled, recommended, version } = service;
+  const { revision, installed, running, enabled } = service;
   const installing = task.state === "running" && isKernelInstall(task);
   const serviceStatus = running ? "运行中" : !installed ? "未安装" : enabled ? "启动异常" : "已停用";
-  const installStatus = task.action === "update" || (installed && version !== recommended) ? "更新中" : "安装中";
   const empty = groups.filter(inventory(state).empty);
   const errors = subscriptions.filter(sub => sub.error);
 
@@ -25,8 +23,8 @@ function ProxyService({ panel, stop }: { panel: ProxyPanel; stop: () => void }) 
     <Card className="proxy-card">
       <div className="proxy-line justify-between">
         <Card.Title><Icon name="exchange" />代理服务
-          <Chip size="sm" variant="soft" color={installing ? "accent" : running ? "success" : "default"}>
-            {installing ? installStatus : serviceStatus}
+          <Chip size="sm" variant="soft" color={running ? "success" : "default"}>
+            {serviceStatus}
           </Chip>
         </Card.Title>
         {installed && (
@@ -60,28 +58,26 @@ interface Props {
   panel?: ProxyPanel;
   pending: boolean;
   onChange: SessionChange;
+  openUpdate: () => void;
 }
 
-export function ProxyOverview({ panel, pending, onChange }: Props) {
-  const [dialog, setDialog] = useState<{ command: ProxyChange; title: string; message: string }>();
-  function ask(command: ProxyChange, title: string, message: string) {
-    panel?.clearError();
-    setDialog({ command, title, message });
-  }
-  const kernel = panel && <KernelCard panel={panel} confirm={ask} />;
+export function ProxyOverview({ panel, pending, onChange, openUpdate }: Props) {
+  const [stopRevision, setStopRevision] = useState<string>();
+  const kernel = panel && <KernelCard panel={panel} openUpdate={openUpdate} />;
   const installed = panel?.state.service.installed;
   return (
     <>
-      {panel && <ProxyService panel={panel} stop={() =>
-        ask({ action: "stop", revision: panel.state.service.revision }, "停用代理", "停用后, 已设置代理的设备将使用直连.")} />}
+      {panel && <ProxyService panel={panel} stop={() => {
+        panel.clearError();
+        setStopRevision(panel.state.service.revision);
+      }} />}
       {!installed && kernel}
       <ProxyTrafficSection onChange={onChange} pendingService={pending} />
       {installed && kernel}
-      {panel && dialog && (
-        <Editor panel={panel} command={dialog.command} close={() => setDialog(undefined)}
-          title={dialog.title} action="确认" danger={dialog.command.action === "uninstall"}>
-          {dialog.command.action === "upload" && <p>{dialog.command.file.name} · {capacity(dialog.command.file.size)}</p>}
-          <p>{dialog.message}</p>
+      {panel && stopRevision && (
+        <Editor panel={panel} command={{ action: "stop", revision: stopRevision }} close={() => setStopRevision(undefined)}
+          title="停用代理" action="确认">
+          <p>停用后, 已设置代理的设备将使用直连.</p>
         </Editor>
       )}
     </>
