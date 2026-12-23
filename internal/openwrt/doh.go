@@ -66,7 +66,7 @@ func (c *Client) readDoH(ctx context.Context) (dohSnapshot, error) {
 		}
 		image.Files[path] = value
 		info, err := os.Lstat(c.dohPath(path))
-		if value != content && !settings.legacyDirectAsset(path, value) || err != nil || info.Mode() != dohMode(path) {
+		if value != content && !settings.compatibleAsset(path, value) || err != nil || info.Mode() != dohMode(path) {
 			snapshot.Drift = true
 		}
 	}

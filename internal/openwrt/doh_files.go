@@ -27,9 +27,16 @@ func (s dohSettings) valid() bool {
 	return s.Generation == Revision(s.Config) && s.Config.Valid() && (!s.Enabled || s.Original.supported())
 }
 
-// 上一版脚本可以继续处理全直连配置. 下次保存时在同一事务内更新脚本和上游.
-func (s dohSettings) legacyDirectAsset(path, body string) bool {
-	if body == "" || len(dohTargets(s.Providers)) != 0 {
+// 上一版支持代理, 可从最近一轮健康结果采样. 更早版本仅适用全直连配置.
+// 下次保存时在同一事务内更新脚本和上游.
+func (s dohSettings) compatibleAsset(path, body string) bool {
+	if body == "" {
+		return false
+	}
+	if path == dohDir+"/monitor.uc" && Revision(body) == "0877603dafe06e9b9b74d10fc0ef003e" {
+		return true
+	}
+	if len(dohTargets(s.Providers)) != 0 {
 		return false
 	}
 	switch path {
