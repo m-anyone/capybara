@@ -135,6 +135,9 @@ func buildConfig(c Config) ([]byte, error) {
 		main["x-meter"] = c.Relay
 	}
 	configureCoreDNS(main, c)
+	if err := configureSystemDoH(main, c); err != nil {
+		return nil, err
+	}
 	if err := configureProgramUpdate(main, c); err != nil {
 		return nil, err
 	}

@@ -42,11 +42,13 @@ SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/
 | 方法与路径 | 参数和返回值 |
 | --- | --- |
 | `GET /api/session/doh` | 返回 `revision`, `state`, `config` 和可选的 `health`. 首次配置默认选中全部 7 家[预设服务商](doh.md#选择服务商), DoH 处于停用状态, 故障回退默认开启. |
-| `POST /api/session/doh/test` | 提交 `providers` 和可选的 `domain` (默认 `example.com`), 直接测试候选服务商. 按提交顺序返回 `results`. 同时只能运行一组测试, 重复请求返回 HTTP 429. |
+| `POST /api/session/doh/test` | 提交 `providers` 和可选的 `domain` (默认 `example.com`), 通过各自的请求出口测试候选服务商. 按提交顺序返回 `results`. 同时只能运行一组测试, 重复请求返回 HTTP 429. |
 | `POST /api/session/doh/setup` | 提交 `action`, 打开编辑器时的 `revision` 和完整的 `config`. HTTP 202 表示后台任务已受理, 重复提交相同请求共享进度. |
 | `GET /api/session/doh/setup` | 返回任务状态 `state` 和失败原因 `reason`. 状态为 `idle`, `running`, `success`, `failed` 或 `changed`. 收到 `changed` 后重新读取并确认. |
 
-`action` 可选安装并启用 `install`, 保存或启用 `apply`, 修复并启用 `repair`, 停用并恢复原上游 `disable`. `config` 必填开关 `enabled`, 故障回退开关 `fallback`, 策略 `strategy` (自动选择 `auto`, 故障转移 `ordered`, 并发查询 `parallel`) 和有序的 `providers` 数组. 服务商限 1-8 个, 每项包含 `name`, HTTPS 地址 `url` 和 1-4 个引导 DNS 地址组成的 `bootstrap` 数组.
+`action` 可选安装并启用 `install`, 保存或启用 `apply`, 修复并启用 `repair`, 停用并恢复原上游 `disable`. `config` 必填开关 `enabled`, 故障回退开关 `fallback`, 策略 `strategy` (自动选择 `auto`, 故障转移 `ordered`, 并发查询 `parallel`) 和有序的 `providers` 数组. 服务商限 1-8 个, 每项包含 `name`, HTTPS 地址 `url`, 引导 DNS 数组 `bootstrap` 和可选的 `target`.
+
+`target` 缺省或为空字符串时直连, `bootstrap` 要求 1-4 个公网 DNS 地址. 选择代理时, `target` 提交已有订阅或分组的 ID, `bootstrap` 可传 `[]` 或保留直连地址. 服务端在代理锁内核对出口, 为各出口生成本机凭据. 代理服务不可用时返回 `proxy` 原因, 启用时发现出口已移除则返回 `changed`.
 
 服务运行时 `state` 为 `running` (加密解析), `fallback` (使用系统 DNS, 查询可能以明文传输) 或 `failed` (加密上游不可用). `health` 提供最近检查时间 `checkedAt` 和状态切换时间 `changedAt` (Unix 秒), `results` 按服务商顺序返回延迟 `latencyMs` 和故障原因 `reason`. 支持 `servers.bind` 统计的 dnsmasq 还会提供各上游累计的 `queries` 和 `errors`. 配置操作中断后可在[系统恢复](#服务设置与恢复)中查看 `doh` 任务.
 

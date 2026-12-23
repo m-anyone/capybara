@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -112,5 +113,9 @@ func (rt *runtime) query(ctx context.Context, ip netip.Addr, packet []byte) []by
 
 func RunAt(ctx context.Context, root, dir string) error {
 	rt := &runtime{root: root, dir: dir}
-	return Serve(ctx, "[::]:19053", rt.query)
+	providers := &dohRuntime{
+		config: filepath.Join(root, "../capybara-doh/config.json"),
+		active: filepath.Join(dir, "../capybara-doh/active"), dir: dir,
+	}
+	return serve(ctx, "[::]:19053", rt.query, providers)
 }

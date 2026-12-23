@@ -115,6 +115,9 @@ func New(client router, web fs.FS, db *store.Store) Handler {
 
 func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handler {
 	manager := proxy.New()
+	if device, ok := client.(*openwrt.Client); ok {
+		manager.BindDoH(device)
+	}
 	a := &api{
 		runtime: rt, proxy: manager,
 		traffic: traffic.History{Resets: db},

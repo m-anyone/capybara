@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"capybara/internal/doh"
 	"capybara/internal/openwrt"
 )
 
@@ -83,10 +84,18 @@ func commitInclude(ctx context.Context, action string) error {
 	return nil
 }
 
+// 升级中断后可能恢复旧模板及旧转发器. 只为当前版本要求新增监听.
+func expectsDoHListener(c Config) bool {
+	return hasDoHOutlets(c) && c.Relay == relayDigest()
+}
+
 func servicePorts(c Config) []int {
 	ports := []int{19053, 19054, 19055, 19091, 19092}
 	if c.ProgramUpdateTarget != "" {
 		ports = append(ports, programUpdatePort)
+	}
+	if expectsDoHListener(c) {
+		ports = append(ports, doh.ProxyPort)
 	}
 	return ports
 }
@@ -96,7 +105,7 @@ func checkPorts(ctx context.Context, ports ...int) error {
 	for _, number := range ports {
 		port := strconv.Itoa(number)
 		addr := ":" + port
-		loopback := number == 19091 || number == 19054 || number == 19055 || number == programUpdatePort
+		loopback := number == 19091 || number == 19054 || number == 19055 || number == programUpdatePort || number == doh.ProxyPort
 		if loopback {
 			addr = "127.0.0.1:" + port
 		}

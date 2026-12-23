@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"capybara/internal/doh"
 )
 
 var (
@@ -47,6 +49,9 @@ func platformCheck(c Config, installed bool) error {
 		defer cancel()
 		if !programListenerReady(ctx, c) {
 			return errors.New("卡皮巴拉更新代理未就绪, 请修复并启动")
+		}
+		if !dohListenerReady(ctx, c) {
+			return errors.New("系统 DoH 代理未就绪, 请修复并启动")
 		}
 		if err := firewallInclude(ctx, "check"); err != nil {
 			return err
@@ -133,7 +138,7 @@ func platformApply(ctx context.Context, c Config, installed bool) error {
 	}
 	// procd 接收请求后异步拉起核心. 等到本机控制器版本与目标一致, 由上层事务再次回读.
 	for deadline := time.Now().Add(25 * time.Second); time.Now().Before(deadline); {
-		if sameCore() && sameRelay(c) && coreReady(ctx, c) && relayReady(ctx, c) && programListenerReady(ctx, c) {
+		if sameCore() && sameRelay(c) && coreReady(ctx, c) && relayReady(ctx, c) && programListenerReady(ctx, c) && dohListenerReady(ctx, c) {
 			return platformCheck(c, installed)
 		}
 		select {
@@ -212,6 +217,10 @@ func relayReady(ctx context.Context, c Config) bool {
 
 func programListenerReady(ctx context.Context, c Config) bool {
 	return c.ProgramUpdateTarget == "" || localPortReady(ctx, programUpdatePort)
+}
+
+func dohListenerReady(ctx context.Context, c Config) bool {
+	return !expectsDoHListener(c) || localPortReady(ctx, doh.ProxyPort)
 }
 
 func localPortReady(ctx context.Context, port int) bool {

@@ -103,19 +103,9 @@ func probeHTTPProxy(t *testing.T, addr string, user *url.Userinfo, target, want 
 	}
 }
 
-func TestCoreMihomoProgramUpdate(t *testing.T) {
-	binary := os.Getenv("CAPYBARA_TEST_MIHOMO")
-	if binary == "" {
-		t.Skip("设置 CAPYBARA_TEST_MIHOMO 运行内核集成测试")
-	}
-	dir := t.TempDir()
-	if err := seedRules(dir); err != nil {
-		t.Fatal(err)
-	}
-	c := coreExample()
-	c.Rules = Rules{}
-	c.Groups[0].Members = []Member{{Subscription: "s2", Node: "HK"}}
-	c.ProgramUpdateTarget = "s1"
+// 测试本机认证入口时, 用回环节点和离线规则库替代订阅与联网更新.
+func localHTTPProxy(t *testing.T, c Config) (coreMap, string, int) {
+	t.Helper()
 	cfg := runtimeTemplate(t, c)
 	for _, sub := range c.Subscriptions {
 		cfg["proxy-providers"].(map[string]any)["src-"+sub.ID] = coreMap{
@@ -135,6 +125,23 @@ func TestCoreMihomoProgramUpdate(t *testing.T) {
 	port := listener.Addr().(*net.TCPAddr).Port
 	listener.Close()
 	cfg["listeners"].([]any)[0].(map[string]any)["port"] = port
+	return cfg, addr, port
+}
+
+func TestCoreMihomoProgramUpdate(t *testing.T) {
+	binary := os.Getenv("CAPYBARA_TEST_MIHOMO")
+	if binary == "" {
+		t.Skip("设置 CAPYBARA_TEST_MIHOMO 运行内核集成测试")
+	}
+	dir := t.TempDir()
+	if err := seedRules(dir); err != nil {
+		t.Fatal(err)
+	}
+	c := coreExample()
+	c.Rules = Rules{}
+	c.Groups[0].Members = []Member{{Subscription: "s2", Node: "HK"}}
+	c.ProgramUpdateTarget = "s1"
+	cfg, addr, port := localHTTPProxy(t, c)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	api, _ := launchLocalCore(ctx, t, binary, dir, c, cfg)

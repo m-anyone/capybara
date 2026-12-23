@@ -15,17 +15,18 @@ import (
 )
 
 type Manager struct {
-	mu        sync.Mutex
-	verified  verifiedBinary
-	latest    atomic.Pointer[kernelRelease]
-	client    *http.Client
-	deps      func(context.Context) error
-	inspect   func(context.Context, string, string) error
-	root      string
-	apply     func(context.Context, Config, bool) error
-	ready     func(context.Context, Config) bool
-	check     func(Config, bool) error
-	preflight func(context.Context, Config) error
+	mu           sync.Mutex
+	verified     verifiedBinary
+	latest       atomic.Pointer[kernelRelease]
+	client       *http.Client
+	deps         func(context.Context) error
+	inspect      func(context.Context, string, string) error
+	root         string
+	apply        func(context.Context, Config, bool) error
+	ready        func(context.Context, Config) bool
+	check        func(Config, bool) error
+	preflight    func(context.Context, Config) error
+	dohReference func(string) (bool, error)
 }
 
 func New() *Manager {
@@ -184,6 +185,15 @@ func (m *Manager) Execute(ctx context.Context, q Command, upload io.Reader, prog
 	target := targetKernel(c, m.latest.Load())
 	if err := target.check(c, q); err != nil {
 		return err
+	}
+	if q.Action == "delete" && m.dohReference != nil {
+		used, err := m.dohReference(q.ID)
+		if err != nil {
+			return errors.New("读取加密 DNS 配置失败, 请核对后重试")
+		}
+		if used {
+			return errors.New("加密 DNS 正在使用此出口, 请先在 DNS 页面更换出口或停用 DoH")
+		}
 	}
 	if progress == nil {
 		progress = func(Progress) {}

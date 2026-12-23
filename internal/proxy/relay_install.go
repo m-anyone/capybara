@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,8 @@ import (
 	"io/fs"
 	"os"
 	"sync"
+
+	"capybara/internal/doh"
 )
 
 // 每版转发器按内容命名, 保留原程序直至事务提交. 升级或回滚从同一份配置选择版本.
@@ -112,6 +115,9 @@ func (m *Manager) checkRelayChange(ctx context.Context, before image, next Confi
 				return err
 			}
 		}
+		if err := checkDoHPort(ctx, before.Template, next); err != nil {
+			return err
+		}
 	}
 	if prev.Relay == next.Relay {
 		return nil
@@ -127,4 +133,13 @@ func (m *Manager) checkRelayChange(ctx context.Context, before image, next Confi
 		}
 	}
 	return nil
+}
+
+// 首次新增出口或从旧模板迁移时检查端口. 已启用入口的模板由 buildConfig
+// 编码, 后续升级即使转发器摘要变化也可复用原监听.
+func checkDoHPort(ctx context.Context, previous []byte, next Config) error {
+	if !hasDoHOutlets(next) || bytes.Contains(previous, []byte(`"rule":"`+dohListener+`"`)) {
+		return nil
+	}
+	return checkPorts(ctx, doh.ProxyPort)
 }

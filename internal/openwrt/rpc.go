@@ -41,6 +41,7 @@ type Client struct {
 	limitsCleared        bool
 	dohVerify            func(context.Context) error
 	dohRoot              string
+	dohProxy             DoHProxy
 	limitRoot            string
 	wifiRoot             string
 	// wifiWrites 保护. 等待频段启动时只重查运行状态, 保留正在进行的 DFS 检测.

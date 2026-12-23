@@ -27,6 +27,20 @@ func (s dohSettings) valid() bool {
 	return s.Generation == Revision(s.Config) && s.Config.Valid() && (!s.Enabled || s.Original.supported())
 }
 
+// 上一版脚本可以继续处理全直连配置. 下次保存时在同一事务内更新脚本和上游.
+func (s dohSettings) legacyDirectAsset(path, body string) bool {
+	if body == "" || len(dohTargets(s.Providers)) != 0 {
+		return false
+	}
+	switch path {
+	case dohService:
+		return Revision(body) == "8b2040776ce10c6b9e6f9fa760c0d206"
+	case dohDir + "/monitor.uc":
+		return Revision(body) == "cf13acfc3d3c3f3a03144a891be36965"
+	}
+	return false
+}
+
 // 升级清单同时保留 procd 启动入口和脚本. 软件包由系统软件源恢复.
 var DoHAssetPaths = func() []string {
 	paths := []string{dohFile, dohKeep, dohJournal, dohStartLink, dohStopLink}

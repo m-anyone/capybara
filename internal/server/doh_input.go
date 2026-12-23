@@ -35,6 +35,7 @@ func (list *dohProviders) UnmarshalJSON(raw []byte) error {
 		var p doh.Provider
 		if !decodeFields(dec, map[string]any{
 			"name": (*wifiText)(&p.Name), "url": (*wifiText)(&p.URL), "bootstrap": &p.Bootstrap,
+			"target": &optionalField{(*wifiText)(&p.Target)},
 		}) || p.Bootstrap == nil {
 			return doh.ErrInvalid
 		}
