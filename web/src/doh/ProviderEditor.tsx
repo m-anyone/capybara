@@ -11,7 +11,7 @@ export type Edit = { index: number; remove?: boolean };
 interface Props {
   edit: Edit;
   rows: DohProvider[];
-  proxy: DohOutlets;
+  proxy?: DohOutlets;
   onChange: SessionChange;
   close: () => void;
   update: (rows: DohProvider[]) => void;
@@ -25,7 +25,7 @@ export function ProviderEditor({ edit: { index, remove }, rows, proxy, onChange,
   const original = rows[index];
   const [draft, setDraft] = useState(() => fields(original));
   // 更换预设时保留已选择的出口. 选回直连时恢复引导地址草稿.
-  const [target, setTarget] = useState(original?.target ?? "");
+  const [target, setTarget] = useState(proxy ? original?.target ?? "" : "");
   const [preset, setPreset] = useState(() => presets.find(p => p.url === original?.url)?.name ?? "custom");
   const probe = useProbe(onChange);
   const result = probe.results?.[0];
@@ -36,7 +36,7 @@ export function ProviderEditor({ edit: { index, remove }, rows, proxy, onChange,
   // 首次配置已包含全部预设. 删除后可重新添加, 编辑时保留当前服务商.
   const available = presets.filter(p => !others.some(other => other.url === p.url));
   const invalid = providerError(row, others);
-  const blocked = !!invalid || !!(target && proxy.problem(target));
+  const blocked = !!invalid || !!(target && proxy?.problem(target));
   const disabled = blocked || (row.name === original?.name && row.url === original.url
     && row.bootstrap.join() === original.bootstrap.join() && target === (original.target ?? ""));
   const title = remove ? "删除服务商" : original ? "编辑服务商" : "添加服务商";
@@ -89,8 +89,8 @@ export function ProviderEditor({ edit: { index, remove }, rows, proxy, onChange,
                     <Input inputMode="url" autoCapitalize="none" spellCheck="false" autoComplete="off"
                       placeholder="https://dns.example.com/..." />
                   </TextField>
-                  <ProviderOutlet proxy={proxy} target={target} busy={probe.busy}
-                    onChange={id => { probe.clear(); setTarget(id); }} />
+                  {proxy && <ProviderOutlet proxy={proxy} target={target} busy={probe.busy}
+                    onChange={id => { probe.clear(); setTarget(id); }} />}
                   {!target && <>
                     <TextField fullWidth value={draft.bootstrap} isReadOnly={probe.busy} onChange={bootstrap => change({ bootstrap })}>
                       <Label>引导 DNS (Bootstrap)</Label>

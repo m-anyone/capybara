@@ -10,7 +10,7 @@ import { useProbe } from "./useProbe";
 
 interface Props {
   config: DohConfig;
-  proxy: DohOutlets;
+  proxy?: DohOutlets;
   health?: DohState["health"];
   disabled: boolean;
   onChange: SessionChange;
@@ -64,11 +64,13 @@ export function Providers({ config, health, disabled, proxy, onChange, edit, upd
           onPress={() => edit({ index: providers.length })}><Icon name="plus" />添加服务商</Button>
       </div>
       <p className="text-muted">
-        路由器定期自动检测, 可复用已有的 HTTPS 连接. 手动测试会计入解析服务商域名和新建连接的耗时.
+        {proxy ? "路由器定期自动检测, 可复用已有的 HTTPS 连接. 手动测试会计入解析服务商域名和新建连接的耗时."
+          : "路由器直连以下服务商, 先用明文引导 DNS 解析服务商域名, 再通过 HTTPS 发送查询."}
       </p>
       {providers.some(p => p.target) && <p role="status" className="rounded-lg bg-warning-soft p-3 text-warning-soft-foreground">
         {providers.every(p => p.target)
-          ? "全部服务商通过代理请求. 如果代理节点使用域名, 路由器开机时可能无法解析. 建议使用 IP 节点或保留一家直连服务商."
+          ? <>全部服务商通过代理请求. {!proxy?.nodeDNS && <>若代理节点使用域名, 建议在
+            <a href="#proxy" target="_blank" rel="noopener" className="text-accent underline">代理概览</a>为节点和订阅启用独立 DoH, 以便路由器开机时解析.</>}</>
           : "直连服务商也可能收到查询, 并看到你的公网 IP."}
         {config.fallback && " 故障回退开启时, 原系统 DNS 也可能收到明文查询."}
       </p>}
@@ -82,7 +84,7 @@ export function Providers({ config, health, disabled, proxy, onChange, edit, upd
             <div className="flex min-w-0 flex-col gap-1">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <strong className="font-medium">{ordered && (i + 1) + ". "}<bdi>{row.name}</bdi></strong>
-                <ProviderRoute proxy={proxy} target={row.target} />
+                {proxy && <ProviderRoute proxy={proxy} target={row.target} />}
               </div>
               <span className="text-muted">{new URL(row.url).host}</span>
               {filtering(row.url) && <span className="text-muted">{filtering(row.url)}</span>}

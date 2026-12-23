@@ -1,11 +1,11 @@
-import { Button, Card, Chip, Label, ListBox, Select, Spinner, Switch } from "@heroui/react";
+import { Button, Card, Chip, Label, Spinner, Switch } from "@heroui/react";
 import { useState } from "react";
-import { strategies, type DohCommand, type DohConfig, type DohState } from "../api/doh";
+import type { DohCommand, DohConfig, DohState } from "../api/doh";
 import { Icon } from "../components/Icon";
 import { ServiceSetupButton } from "../components/ServiceSetup";
-import { ProviderEditor, type Edit } from "./ProviderEditor";
+import { DohSettings } from "./DohSettings";
+import type { Edit } from "./ProviderEditor";
 import { useDohOutlets } from "./ProviderOutlet";
-import { Providers } from "./Providers";
 import { useDoh, type SessionChange } from "./useDoh";
 
 const status = {
@@ -25,12 +25,6 @@ function stateColor(state: DohState["state"]) {
   if (state === "disabled" || state === "missing") return "default";
   return state === "fallback" || state === "pending" ? "warning" : "danger";
 }
-
-const strategyHelp = {
-  auto: "由 dnsmasq 优先选择可用的服务商.",
-  ordered: "按列表顺序依次尝试. 拖动服务商或使用箭头调整顺序.",
-  parallel: "同时向所有服务商查询, 使用最先返回的结果.",
-};
 
 function actionLabel(action: DohCommand["action"], state: DohState, config: DohConfig) {
   if (action === "install") return "安装并启用";
@@ -101,38 +95,8 @@ export default function DohCard({ onChange }: { onChange: SessionChange }) {
           {health.changedAt > 0 && <span>状态变更 {clock(health.changedAt)}</span>}
         </div>}
       </div>
-      {!blocked && (
-        <>
-          <div className="doh-settings">
-            <div>
-              <Select fullWidth isDisabled={disabled} value={config.strategy} onChange={key => {
-                if (key === "auto" || key === "ordered" || key === "parallel") update({ strategy: key });
-              }}>
-                <Label>选择策略</Label>
-                <Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger>
-                <Select.Popover><ListBox>
-                  {Object.entries(strategies).map(([id, label]) => (
-                    <ListBox.Item key={id} id={id} textValue={label}>{label}</ListBox.Item>
-                  ))}
-                </ListBox></Select.Popover>
-              </Select>
-              <p className="text-muted">{strategyHelp[config.strategy]}</p>
-            </div>
-            <div>
-              <Switch isSelected={config.fallback} isDisabled={disabled} onChange={fallback => update({ fallback })}>
-                <Switch.Content><Label>故障回退</Label><Switch.Control><Switch.Thumb /></Switch.Control></Switch.Content>
-              </Switch>
-              <p className="text-muted">{config.fallback
-                ? "所有服务商连续 3 次检查失败时, 临时使用原系统 DNS, 查询可能以明文传输. 任一家连续 2 次检查成功后自动切回."
-                : "严格加密. 所有服务商不可用时, 默认上游解析暂停, 直到加密服务恢复."}</p>
-            </div>
-          </div>
-          <Providers key={JSON.stringify(config.providers)} config={config} health={health} disabled={disabled} proxy={proxy}
-            onChange={onChange} edit={setEdit} update={update} />
-          {edit && <ProviderEditor edit={edit} rows={config.providers} proxy={proxy} onChange={onChange}
-            close={() => setEdit(undefined)} update={providers => update({ providers })} />}
-        </>
-      )}
+      {!blocked && <DohSettings config={config} health={health} disabled={disabled} proxy={proxy}
+        edit={edit} setEdit={setEdit} onChange={onChange} update={update} />}
       {readError && <div className="doh-line"><span className="text-danger">{readError}</span>
         <Button size="sm" variant="secondary" onPress={retry}>重新检查</Button></div>}
       {error && <div className="doh-line">

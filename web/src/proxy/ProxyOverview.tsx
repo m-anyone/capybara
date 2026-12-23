@@ -7,6 +7,7 @@ import { Editor } from "./Editor";
 import { KernelCard } from "./KernelCard";
 import { isKernelInstall } from "./KernelProgress";
 import { inventory } from "./model";
+import { NodeDNSCard } from "./NodeDNSCard";
 import { ProxyTrafficSection } from "./traffic/ProxyTrafficSection";
 import type { ProxyPanel, SessionChange } from "./useProxy";
 
@@ -72,6 +73,7 @@ export function ProxyOverview({ panel, pending, onChange, openUpdate }: Props) {
         setStopRevision(panel.state.service.revision);
       }} />}
       {!installed && kernel}
+      {panel?.state.nodeDNS && <NodeDNSCard panel={panel} saved={panel.state.nodeDNS} />}
       <ProxyTrafficSection onChange={onChange} pendingService={pending} />
       {installed && kernel}
       {panel && stopRevision && (

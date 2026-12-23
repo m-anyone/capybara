@@ -26,7 +26,7 @@ export function useDohOutlets(onChange: SessionChange, active: boolean) {
     if ("members" in selected) return nodes?.empty(selected) ? "分组为空" : "";
     return selected.nodes.length ? "" : "订阅暂无节点";
   }
-  return { outlets, find, problem, needsSubscription, retry, error, loading: !saved && !error };
+  return { outlets, find, problem, needsSubscription, retry, error, loading: !saved && !error, nodeDNS: saved?.nodeDNS?.enabled };
 }
 
 export type DohOutlets = ReturnType<typeof useDohOutlets>;

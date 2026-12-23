@@ -55,7 +55,7 @@ export interface DohCommand {
 
 export interface DohTest { providers: DohProvider[]; domain?: string }
 
-function validConfig(config: DohConfig) {
+export function validDohConfig(config: DohConfig) {
   return typeof config?.enabled === "boolean" && typeof config.fallback === "boolean"
     && typeof config.strategy === "string" && Object.hasOwn(strategies, config.strategy) && validProviders(config.providers);
 }
@@ -78,7 +78,7 @@ export async function loadDoh(signal?: AbortSignal) {
   if (response.status !== 200) throw responseError(response, "doh");
   const data = await readJSON<DohState>(response, "doh");
   const health = data?.health;
-  if (!isRevision(data?.revision) || !states.includes(data.state) || !validConfig(data.config)
+  if (!isRevision(data?.revision) || !states.includes(data.state) || !validDohConfig(data.config)
     || (health !== undefined && (!natural(health?.checkedAt) || !natural(health.changedAt)
       || !validResults(health.results, data.config.providers.length)))) throw responseError(response, "doh", 0);
   return data;
@@ -93,7 +93,7 @@ export async function loadDohSetup(signal?: AbortSignal) {
 }
 
 export async function setupDoh({ action, revision, config }: DohCommand) {
-  if (!isRevision(revision) || !validConfig(config) || !["install", "apply", "repair", "disable"].includes(action)) {
+  if (!isRevision(revision) || !validDohConfig(config) || !["install", "apply", "repair", "disable"].includes(action)) {
     throw new SessionError(400, "doh");
   }
   const response = await request("/api/session/doh/setup", "POST", { action, revision, config });
