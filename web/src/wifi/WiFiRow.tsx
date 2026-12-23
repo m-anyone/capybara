@@ -30,7 +30,7 @@ function AccessSummary({ network }: { network: WiFiNetwork }) {
         </Chip>
       ))}
       {!network.gateway && network.adminInherited && (
-        <Chip size="sm" variant="soft">管理页和 SSH 沿用系统规则</Chip>
+        <Chip size="sm" variant="soft">管理页沿用系统规则</Chip>
       )}
     </div>
   );
