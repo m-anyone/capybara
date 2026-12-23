@@ -62,7 +62,7 @@ func TestCoreProgramUpdate(t *testing.T) {
 }
 
 // 发送 CONNECT 后用本地节点的回显核对真实出口. Mihomo 可在评估路由规则前就返回 200.
-func probeProgramProxy(t *testing.T, addr string, user *url.Userinfo, target, want string) {
+func probeHTTPProxy(t *testing.T, addr string, user *url.Userinfo, target, want string) {
 	t.Helper()
 	conn, err := net.DialTimeout("tcp4", addr, 2*time.Second)
 	if err != nil {
@@ -140,12 +140,12 @@ func TestCoreMihomoProgramUpdate(t *testing.T) {
 	api, _ := launchLocalCore(ctx, t, binary, dir, c, cfg)
 	const release = "github.com:443"
 	original := programProxyURL(c).User
-	probeProgramProxy(t, addr, nil, release, "unauthorized")
+	probeHTTPProxy(t, addr, nil, release, "unauthorized")
 	for _, host := range []string{"api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com"} {
-		probeProgramProxy(t, addr, original, host+":443", "s1")
+		probeHTTPProxy(t, addr, original, host+":443", "s1")
 	}
 	for _, dst := range []string{"other.github.com:443", "github.com:80", "127.0.0.1:443"} {
-		probeProgramProxy(t, addr, original, dst, "")
+		probeHTTPProxy(t, addr, original, dst, "")
 	}
 	// 与 OpenWrt 使用相同的热重载, 核对切换出口, 成员消失和恢复直连.
 	for _, id := range []string{"g1", "g2", "g3", ""} {
@@ -161,10 +161,10 @@ func TestCoreMihomoProgramUpdate(t *testing.T) {
 		reloadLocalCore(ctx, t, api)
 		switch id {
 		case "g1":
-			probeProgramProxy(t, addr, original, release, "unauthorized")
-			probeProgramProxy(t, addr, programProxyURL(c).User, release, "s2")
+			probeHTTPProxy(t, addr, original, release, "unauthorized")
+			probeHTTPProxy(t, addr, programProxyURL(c).User, release, "s2")
 		case "g2", "g3":
-			probeProgramProxy(t, addr, programProxyURL(c).User, release, "")
+			probeHTTPProxy(t, addr, programProxyURL(c).User, release, "")
 		case "":
 			if localPortReady(ctx, port) {
 				t.Fatal("切换直连后仍在监听")

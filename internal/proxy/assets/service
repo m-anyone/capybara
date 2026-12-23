@@ -8,6 +8,7 @@ start_service() {
     mkdir -p /var/run/capybara-proxy || return 1
     /usr/bin/ucode /opt/capybara-proxy/network.uc start || return 1
     procd_open_instance core
+    procd_set_param env SAFE_PATHS=/var/run/capybara-proxy/picked
     procd_set_param command /opt/capybara-proxy/mihomo -d /opt/capybara-proxy/data -f /var/run/capybara-proxy/config.json
     procd_set_param respawn
     procd_close_instance

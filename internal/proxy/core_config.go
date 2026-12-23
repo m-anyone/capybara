@@ -130,6 +130,10 @@ func buildConfig(c Config) ([]byte, error) {
 			},
 		},
 	}
+	// 只有对应版本的独立转发器理解流量同步命令. 事务恢复仍可加载旧版模板.
+	if c.Enabled && c.Relay != "" && c.Relay == relayDigest() {
+		main["x-meter"] = c.Relay
+	}
 	configureCoreDNS(main, c)
 	if err := configureProgramUpdate(main, c); err != nil {
 		return nil, err

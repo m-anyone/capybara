@@ -7,6 +7,7 @@ function syncNetwork(action) {
         fs.unlink(runDir + "/active");
         applyBatch([], {macs:[]}, false, false, []);
         proxyRoutes(false);
+        meterStop();
         fs.unlink(stamp);
         fs.unlink(current);
         fs.unlink(dns);
@@ -33,7 +34,7 @@ function syncNetwork(action) {
     let local = sources.relay && length(sources.macs) ? localDNSDomains(cfg) : [];
     let snapshot = sprintf("%J",[ports,wan,sources,conf.template,local]);
     let force = action !== "watch" || fs.readfile(stamp) !== snapshot;
-    if (!force) return;
+    if (!force && (!fs.lstat(runDir + "/meter.helper") || fs.lstat(runDir + "/meter.ready"))) return;
 
     let main = json(fs.readfile(root + "/template.json"));
     // 断电后可能留下不同版本的模板和设备设置, 只允许存在于该模板的完整目标.
@@ -45,7 +46,7 @@ function syncNetwork(action) {
             if (row.mode !== "direct" && !main["x-dns-egress"][row.target]) exit(1);
     } else if (main["x-dns-egress"]) exit(1);
     main.rules = [...sources.rules, ...main.rules];
-    let content = sprintf("%J", main), changed = fs.readfile(current) !== content;
+    let content = meterPrepare(conf, main, sources), changed = fs.readfile(current) !== content;
     let starting = action === "start";
     proxyRoutes(true);
     if (starting || changed || action === "reload" || !fs.lstat(stamp)) {

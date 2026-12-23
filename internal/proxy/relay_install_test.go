@@ -172,7 +172,13 @@ func TestRelayUpgradeService(t *testing.T) {
 	if a < 0 || b < a {
 		t.Fatal("服务未定义 DNS 进程")
 	}
-	before := append(bytes.Clone(entry.content[:a]), entry.content[b:]...)
+	// 旧版的服务入口先后增加了 DNS 转发进程和选中节点的内存目录.
+	paths := []byte("    procd_set_param env SAFE_PATHS=" + runDir + "/picked\n")
+	before := bytes.Replace(append(bytes.Clone(entry.content[:a]), entry.content[b:]...), paths, nil, 1)
+	withDNS := bytes.Replace(entry.content, paths, nil, 1)
+	if !entry.legacy(withDNS) {
+		t.Fatal("升级前的 DNS 服务脚本摘要不匹配")
+	}
 	if err := os.WriteFile(entry.path, before, 0755); err != nil {
 		t.Fatal(err)
 	}

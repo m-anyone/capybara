@@ -118,7 +118,9 @@ CAPYBARA_TEST_MIHOMO="$PWD/build/mihomo" go test -race ./internal/proxy/... -cou
 - [`TestCoreMihomoRuleUpdate`](../internal/proxy/core_rule_update_test.go) 模拟规则源直连失败, 验证订阅出口手动更新, 分组出口定时更新和分组变空后保留本地规则.
 - [`TestCoreMihomoDNSTunnels`](../internal/proxy/core_dns_test.go) 核对两个回环隧道的出口, 以及空分组和未知来源的拒绝行为.
 
-执行 `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go test -c -o build/dns-proxy.test ./internal/proxy`, 将测试程序放到 OpenWrt 调试机的私有临时目录. 在该目录运行 `CAPYBARA_TEST_MIHOMO=/opt/capybara-proxy/mihomo ./dns-proxy.test -test.run '^TestPlatform(DNSRelay|Lifecycle|Netfilter)$' -test.v`. [DNS 转发集成测试](../internal/proxy/relay_linux_test.go)使用独立网络命名空间, 真实 Mihomo 和模拟 HTTPS 上游, 验证切换系统 DNS, 多出口隔离, 本地解析和空分组直连.
+执行 `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go test -c -o build/dns-proxy.test ./internal/proxy`, 将测试程序放到 OpenWrt 调试机的私有临时目录. 在该目录运行 `CAPYBARA_TEST_MIHOMO=/opt/capybara-proxy/mihomo ./dns-proxy.test -test.run '^TestPlatform(DNSRelay|Lifecycle|Netfilter|Traffic)$' -test.v`. [DNS 转发集成测试](../internal/proxy/relay_linux_test.go)使用独立网络命名空间, 真实 Mihomo 和模拟 HTTPS 上游, 验证切换系统 DNS, 多出口隔离, 本地解析和空分组直连.
+
+[代理流量集成测试](../internal/proxy/traffic_linux_test.go)使用两个模拟设备和两个含同名节点的订阅, 核对上下行计数, 订阅切换和卡皮巴拉自身的四类用量. 单独编译 `./internal/proxy/meter` 的测试程序后, 设置 `CAPYBARA_TEST_PROXY_METER=1` 并运行 `-test.run '^TestProxyMeterOpenWrt$' -test.v` 可验证已知长度的 UDP 包, 路由掩码冲突和计数表恢复. 这两项测试均在独立网络命名空间内运行.
 
 在隔离的 OpenWrt 测试机上, 按[环境要求](proxy.md#openwrt-环境与排查)安装并启用服务. 用两台 LAN 客户端分别选择全局代理和直连, 对同一公网 HTTP 目标建立新连接, 核对上游代理收到的请求. 停止卡皮巴拉主服务, 重载 fw4, 让设备重新获取地址, 再重启路由器, 每步复查出口和策略路由. 停用代理后确认两台设备均直连.
 
