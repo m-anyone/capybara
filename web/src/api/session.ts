@@ -138,8 +138,9 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
   update: {
     0: "更新状态响应异常, 请重新加载",
     400: "更新请求无效, 请重新检查版本",
-    409: "更新状态已变更, 请重新加载",
+    409: "更新状态已变更, 请核对最新版本和出口后重试",
     422: "在线更新需要安装在 /usr/bin/capybara 的 Linux ARM64 正式版",
+    424: "更新出口不可用, 请检查 Mihomo 服务与节点或更换出口后重试",
     503: "服务繁忙, 请稍后重试",
   },
   firmware: {

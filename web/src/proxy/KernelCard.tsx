@@ -89,7 +89,8 @@ export function KernelCard({ panel, confirm }: Props) {
           )}
           {installed && (
             <Button size="sm" variant="danger-soft" isDisabled={busy} onPress={() =>
-              confirm({ action: "uninstall", revision }, "卸载内核", "卸载 Mihomo 并停用代理, 已设置代理的设备将使用直连.")}>
+              confirm({ action: "uninstall", revision }, "卸载内核", "卸载 Mihomo 并停用代理, 已设置代理的设备将使用直连."
+                + (panel.state.programUpdateTarget ? " 卡皮巴拉更新出口将恢复为直连." : ""))}>
               <Icon name="trash" />卸载内核
             </Button>
           )}

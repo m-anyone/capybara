@@ -102,6 +102,8 @@ sha256sum /etc/init.d/capybara
 
 [程序更新](../internal/update)按三段数字比较 GitHub Release 版本. 正式版支持通过 `/usr/bin/capybara` 入口更新 Linux ARM64 程序, 程序属主需与运行用户一致. 可用 `ls -lnL /usr/bin/capybara` 核对实际文件的 UID. UTM 开发版通过 `make deploy-dev` 更新.
 
+在 "设置" 的 "版本更新" 中点击 "更换出口", 可选择直连或已有的 [Mihomo 订阅或分组](proxy.md). 检查版本和下载更新包都使用保存的出口. 开发版也可预先设置出口. 正式版仅支持下载并安装更高版本, 更新流程如下.
+
 1. 按 [GitHub Release 的大小和 SHA-256 摘要](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)校验压缩包, 提取 `capybara`.
 2. 重新校验程序内容和构建版本, 等待当前请求结束, 保存 SQLite 快照, 再以原有参数启动候选版本.
 3. 新版在一个 SQLite 事务中核对数据库结构和设置, 绑定端口, 核验管理入口并预检防火墙规则. 预检失败时回滚事务并启动原版本. 通过后原子替换 `/opt/capybara/capybara`, 同步安装目录, 更新管理脚本并核验规则, 最后提交事务.

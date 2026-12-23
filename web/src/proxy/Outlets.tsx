@@ -19,7 +19,7 @@ interface SelectProps {
   allowDirect?: boolean;
 }
 
-// 设备通过代理模式选择直连. 规则库的出口列表单独提供直连, 提交时使用空字符串.
+// 设备通过代理模式选择直连. 更新出口列表单独提供直连, 提交时使用空字符串.
 export function OutletSelect({ outlets, value, onChange, busy, allowDirect }: SelectProps) {
   return (
     <Select fullWidth isDisabled={busy} value={allowDirect && value === "" ? "direct" : value}
@@ -62,8 +62,9 @@ export function OutletHeader({ name, count, busy, add, children }: HeaderProps) 
 }
 
 export function DeleteOutlet({ original, ...props }: DialogProps & { original: Outlet }) {
-  const { groups, devices, rules } = props.panel.state;
+  const { groups, devices, rules, programUpdateTarget } = props.panel.state;
   const updatesRules = rules.updateTarget === original.id;
+  const updatesProgram = programUpdateTarget === original.id;
   const subscription = "nodes" in original;
   const affected = devices.filter(d => d.target === original.id);
   // 只在有设备引用该出口时补充显示名. 列表加载期间和读取失败时仍可按 MAC 定位.
@@ -71,11 +72,12 @@ export function DeleteOutlet({ original, ...props }: DialogProps & { original: O
   const byMAC = new Map(saved?.devices.map(d => [d.mac, d]));
   const refs = subscription ? groups.filter(group => group.members.some(m => m.subscription === original.id)) : [];
   return (
-    <Editor {...props} action="删除" danger disabled={updatesRules || !!(affected.length || refs.length)}
+    <Editor {...props} action="删除" danger disabled={updatesRules || updatesProgram || !!(affected.length || refs.length)}
       title={subscription ? "删除订阅" : "删除分组"}
       command={{ action: "delete", id: original.id, revision: original.revision }}>
       <p>确认删除 <strong>{original.name}</strong>?</p>
       {updatesRules && <p className="text-danger">规则库正在使用此出口, 请先在分流规则中更换更新出口.</p>}
+      {updatesProgram && <p className="text-danger">卡皮巴拉版本更新正在使用此出口, 请先在设置中更换更新出口.</p>}
       {!!affected.length && <div>使用此出口的设备有 {affected.length} 台, 请先在设备管理中更换出口.
         <ul className="mt-2 space-y-1">{affected.map(({ mac }) => {
           const device = byMAC.get(mac.toLowerCase());

@@ -23,6 +23,7 @@ export function proxyState(): ProxyState {
       { id: "g1", name: "已失效", revision: "4".repeat(32), strategy: "url-test", members: [{ subscription: "s0", node: "旧节点" }] },
     ],
     devices: [],
+    programUpdateRevision: "9".repeat(32),
     rules: { direct: ["example.org"], proxy: ["203.0.113.12"], revision: "5".repeat(32), updateRevision: "6".repeat(32) },
   };
 }
