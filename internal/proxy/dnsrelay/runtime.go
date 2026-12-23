@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	filter "capybara/internal/dnsrules/runtime"
 )
 
 // 两个运行时文件都原子替换. 每次新请求先核对配置 inode, 旧出口连接池随之释放.
@@ -38,7 +40,8 @@ func (rt *runtime) configure(info os.FileInfo) error {
 		return err
 	}
 	r := &resolver{
-		clients: make(map[netip.Addr]string), local: domainSet(s.Local, true),
+		ruleSocket: filepath.Join(rt.dir, "../capybara-dns", filter.Socket),
+		clients:    make(map[netip.Addr]string), local: domainSet(s.Local, true),
 		direct: domainSet(s.Direct, false), proxy: domainSet(s.Proxy, false),
 		system: systemDNS, exits: map[string]exchange{},
 		empty: func(ctx context.Context, target string) bool { return groupEmpty(ctx, s.Secret, target) },

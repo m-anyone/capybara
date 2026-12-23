@@ -28,6 +28,15 @@ var relayDigest = sync.OnceValue(func() string {
 	return hex.EncodeToString(h.Sum(nil))
 })
 
+// 独立域名规则服务安装程序副本. 代理停用, 升级或移除后仍可继续运行.
+func DNSRelayBinary() (string, []byte, error) {
+	data, err := platformFiles.ReadFile("assets/dnsrelay")
+	if err != nil || relayDigest() == "" {
+		return "", nil, ErrStorage
+	}
+	return relayDigest(), data, nil
+}
+
 func (m *Manager) relayPath(hash string) string { return m.path("dnsrelay-" + hash) }
 
 func verifyRelay(path, hash string) error {
