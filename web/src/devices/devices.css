@@ -28,8 +28,6 @@
 /* 长 SSID 可换行, 图标与第一行文字居中对齐. */
 .device-network-name svg { @apply my-0 self-start; height: 1lh; }
 .device-search { width: min(100%, 264px); min-width: 0; justify-self: end; }
-.device-search .input-group__prefix { color: var(--muted); }
-.device-search .input-group__input { padding-inline-start: 12px; }
 .device-line {
   @apply grid items-start gap-x-3 gap-y-1 rounded-xl p-3 text-left;
   grid-template-columns: minmax(0, 1.2fr) minmax(120px, .8fr) minmax(0, 1fr) minmax(100px, .65fr) 16px;

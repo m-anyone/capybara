@@ -1,7 +1,8 @@
-import { Checkbox, InputGroup, Label, TextField } from "@heroui/react";
+import { Checkbox, Label, TextField } from "@heroui/react";
 import { useState, type ReactNode } from "react";
 import type { Member, Subscription } from "../api/proxy";
 import { Icon } from "../components/Icon";
+import { SearchInput } from "../components/SearchInput";
 import { memberKey, nodeStatus } from "./model";
 import { NodeLabel } from "./NodeLabel";
 
@@ -66,13 +67,7 @@ export function MemberChoices({ subscriptions, unknown, members, onChange, busy 
     <>
       <p className="text-muted">选择整个订阅会合并其中已选的节点. 订阅更新后, 新节点自动加入分组.</p>
       <TextField fullWidth value={query} onChange={setQuery} isReadOnly={busy} aria-label="搜索订阅或节点">
-        <InputGroup fullWidth>
-          {/* 镜圈偏左上, 向右下微调 1px 让视觉中心对齐. */}
-          <InputGroup.Prefix className="h-auto shrink-0 self-stretch text-muted *:translate-px">
-            <Icon name="search" />
-          </InputGroup.Prefix>
-          <InputGroup.Input className="ps-3" type="search" placeholder="订阅名称或节点名称" autoComplete="off" />
-        </InputGroup>
+        <SearchInput placeholder="订阅名称或节点名称" />
       </TextField>
       {choices.length ? (
         <ul className="proxy-nodes shrink-0">

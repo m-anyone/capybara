@@ -64,8 +64,6 @@
 }
 .rule-mode[data-selected="true"] .rule-count { --chip-bg: color-mix(in oklab, currentColor 20%, transparent); }
 .rule-filters > .grid { flex: 1 1 17rem; max-width: 24rem; }
-.rule-filters .input-group__input { padding-inline-start: 8px; }
-.rule-filters .input-group__input::placeholder { font-size: 14px; }
 .rule-filters .select__trigger { padding-inline: 10px 24px; }
 .proxy-stats, .proxy-facts {
   display: grid;
@@ -114,7 +112,5 @@
 @media (max-width: 359px) {
   .rule-filters .tabs__tab { padding-inline: 2px; gap: 3px; }
   .rule-count { padding-inline: 2px; }
-  .rule-filters .input-group__prefix { padding-inline: 6px; }
-  .rule-filters .input-group__input { padding-inline: 6px; }
   .kernel-actions .button > svg { display: none; }
 }
