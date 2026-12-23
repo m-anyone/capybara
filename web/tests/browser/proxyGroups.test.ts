@@ -50,8 +50,8 @@ async function open(t: TestContext, width: number, state = proxyState(), view = 
   return { page, state, writes, button, tab, labels, dialog };
 }
 
-async function center(tab: Locator) {
-  const rect = (await tab.boundingBox())!;
+async function center(element: Locator) {
+  const rect = (await element.boundingBox())!;
   return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
 }
 
@@ -137,6 +137,20 @@ for (const kind of ["分组", "订阅"]) {
 }
 
 for (const width of [320, 1280]) {
+  test(width + "px 分组搜索框的放大镜居中, 文字与分隔线留有间距", async t => {
+    const { tab, button, dialog } = await open(t, width);
+    await tab("工作").tap();
+    await button("编辑").tap();
+    const search = dialog.getByRole("searchbox", { name: "搜索订阅或节点" });
+    const prefix = dialog.locator(".input-group__prefix");
+    const lens = await center(prefix.locator("svg circle"));
+    assert.ok(Math.abs(lens.x - (await center(prefix)).x) <= 1);
+    assert.ok(Math.abs(lens.y - (await center(search)).y) <= 1);
+    assert.ok(await search.evaluate(input => parseFloat(getComputedStyle(input).paddingInlineStart) >= 8));
+    await prefix.tap();
+    assert.ok(await search.evaluate(input => input === document.activeElement));
+  });
+
   test(width + "px 整个订阅合并已选节点, 更新后按来源展开并同步标签计数", async t => {
     const { page, tab, button, dialog, writes, state } = await open(t, width);
     const count = (name: string, n: number) => tab(name).locator(".chip").getByText(String(n), { exact: true }).waitFor();
