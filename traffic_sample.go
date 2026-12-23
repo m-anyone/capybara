@@ -49,9 +49,14 @@ func sampleTraffic(parent context.Context, device *openwrt.Client, db *store.Sto
 		_ = device.SyncWiFiMeter(ctx)
 		wifi <- traffic.SampleWiFi(ctx, device, db)
 	}()
+	meter := make(chan error, 1)
+	go func() {
+		_ = device.SyncDeviceMeter(ctx)
+		meter <- traffic.SampleDeviceMeter(ctx, device, db)
+	}()
 	err := traffic.CaptureDevices(ctx, device, db)
 	if errors.Is(err, openwrt.ErrNLBWMissing) || errors.Is(err, traffic.ErrNotDaily) || errors.Is(err, openwrt.ErrNLBWStopped) {
 		err = nil
 	}
-	return errors.Join(<-wan, <-wifi, <-usage, err)
+	return errors.Join(<-wan, <-wifi, <-usage, <-meter, err)
 }

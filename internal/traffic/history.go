@@ -60,18 +60,19 @@ type History struct {
 	BeginResetRecovery func() func()
 	resetMu            sync.Mutex
 
-	mu      sync.Mutex
-	cache   *archives
-	done    chan struct{}
-	cancel  context.CancelFunc
-	closed  bool
-	fault   string
-	idle    *time.Timer
-	idleAt  time.Time
-	current map[string]*deviceSample
-	rateMu  sync.Mutex
-	rates   rateSample
-	storage storageMonitor
+	mu         sync.Mutex
+	cache      *archives
+	done       chan struct{}
+	cancel     context.CancelFunc
+	closed     bool
+	fault      string
+	idle       *time.Timer
+	idleAt     time.Time
+	current    map[string]*deviceSample
+	rateMu     sync.Mutex
+	rates      rateSample
+	meterRates meterRates
+	storage    storageMonitor
 }
 
 type sample struct {
