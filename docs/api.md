@@ -88,13 +88,20 @@ SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/
 | `POST /save` | 提交 `id`, `revision`, `timezone`, `name` 和 `plans`. 自定义脚本另传 `code`, `interpreter`, `timeout` (分钟), 重启预设另传 `action: "reboot"`. 新建时 ID 和版本均传空串, 编辑时保留任务类型. 返回保存的 `id`. |
 | `POST /run` | 提交自定义脚本的 `id` 和 `revision`, 独立执行器登记后返回运行记录. 断线时先查历史再决定是否重新运行. |
 | `POST /reboot` | 提交重启预设的 `id` 和 `revision`. 受理返回 202, 系统忙返回 423, 重复请求返回 429. 断线后通过会话状态核对重启结果. |
-| `POST /delete`, `POST /repair` | 提交 `id` 和 `revision`. 删除任务或恢复已启用计划的 cron 服务, 成功返回 204. |
+| `POST /delete` | 提交 `id`, 任务 `revision` 和打开删除确认框时的 `backupRevision`. 自动备份开启时取 `GET /backup` 的 `deleteRevision`, 同时登记对应远程删除. 关闭时传空串. 成功返回 204. |
+| `POST /repair` | 提交 `id` 和 `revision`, 恢复已启用计划的 cron 服务, 成功返回 204. |
+| `GET /backup` | 返回 `revision`, `configured`, `enabled`, `running`, `lastAt`, `nextAt` 及可选的 `cron`, `error`. 开启时另带 `deleteRevision`, 用于核对删除目标. |
+| `POST /backup` | 提交 `action` (`enable`, `disable`, `sync`, `repair`) 和 `GET /backup` 的 `revision`. 返回当前状态, 后台上传期间轮询 GET. |
+| `POST /remote` | 提交 `{}`, 返回 `tasks` 数组. 每项为[备份内容](webdav.md#定时任务备份)及 `local` (本机已有该 ID) 和单条远程 `revision`. |
+| `POST /restore` | 提交 `id`, 已核对的远程 `revision` 和本机 `timezone`. 在本机按原 ID 新建任务, 全部计划关闭. 返回 `id`. |
 | `POST /history` | 提交 `id` 获取单个任务最近 100 条记录. 空串返回所有定时任务最近 30 条记录. |
 | `POST /output` | 提交任务 `id` 和运行记录 `runId`, 返回合并输出 `output`. |
 
 任务列表和详情通过 `action` 区分预设. 缺少 `/bin/ubus` 时重启预设带有 `missingAction: true`. 自定义脚本的 `interpreter` 可选 `sh`, `bash` 或 `python3`. 每条计划包含 `kind` (`step`, `hour`, `daily`, `week`, `month` 或 `cron`), 布尔值 `enabled` 和[五字段表达式](openwrt.md#任务和运行计划) `cron`. 仅手动运行可提交空数组.
 
-HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423 表示任务正在运行, 424 表示缺少所需的命令或服务. 发生冲突时重新读取最新配置, 核对后重新确认. 对应的系统恢复任务 ID 为 `tasks`.
+备份设置版本, 删除目标版本和单条远程版本均为 32 位小写十六进制字符串. 远程列表与恢复均可在自动备份关闭时使用. 远程版本按当前目录和单条内容核对, 同一 ID 已存在时保留本机任务并返回 412. 任务备份重试与 WebDAV 同步共用 `rules-sync` 恢复入口.
+
+HTTP 409 表示受管配置冲突, 412 表示任务, 备份目标或时区已变更, 423 表示任务正在运行或正在处理备份, 424 表示缺少所需的命令或服务. 发生冲突时重新读取最新配置, 核对后重新确认. 对应的系统恢复任务 ID 为 `tasks`.
 
 ## 设备管理
 
