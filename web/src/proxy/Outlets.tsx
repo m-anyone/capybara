@@ -17,16 +17,17 @@ interface SelectProps {
   onChange: (value: string) => void;
   busy: boolean;
   allowDirect?: boolean;
+  label?: string;
 }
 
-// 设备通过代理模式选择直连. 更新出口列表单独提供直连, 提交时使用空字符串.
-export function OutletSelect({ outlets, value, onChange, busy, allowDirect }: SelectProps) {
+// 设备通过代理模式选择直连. 更新和 DoH 出口列表单独提供直连, 提交时使用空字符串.
+export function OutletSelect({ outlets, value, onChange, busy, allowDirect, label }: SelectProps) {
   return (
     <Select fullWidth isDisabled={busy} value={allowDirect && value === "" ? "direct" : value}
       placeholder="选择分组或订阅" onChange={id => {
         if (typeof id === "string") onChange(id === "direct" ? "" : id);
       }}>
-      <Label>{allowDirect ? "更新出口" : "代理出口"}</Label>
+      <Label>{label ?? (allowDirect ? "更新出口" : "代理出口")}</Label>
       <Select.Trigger><Select.Value className="truncate" /><Select.Indicator /></Select.Trigger>
       <Select.Popover className="zone-popover"><ListBox>
         {allowDirect && <ListBox.Item id="direct" textValue="直连">直连</ListBox.Item>}

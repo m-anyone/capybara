@@ -4,6 +4,7 @@ import { strategies, type DohCommand, type DohConfig, type DohState } from "../a
 import { Icon } from "../components/Icon";
 import { ServiceSetupButton } from "../components/ServiceSetup";
 import { ProviderEditor, type Edit } from "./ProviderEditor";
+import { useDohOutlets } from "./ProviderOutlet";
 import { Providers } from "./Providers";
 import { useDoh, type SessionChange } from "./useDoh";
 
@@ -48,6 +49,7 @@ export default function DohCard({ onChange }: { onChange: SessionChange }) {
   const [edit, setEdit] = useState<Edit>();
   const panel = useDoh(onChange, !!draft || !!edit, () => setDraft(undefined));
   const { saved, busy, error, readError, send, retry } = panel;
+  const proxy = useDohOutlets(onChange, !!(edit && !edit.remove) || !!(draft ?? saved?.config)?.providers.some(p => p.target));
   if (!saved) return (
     <Card className="doh-card">
       <Card.Title><Icon name="lock" />加密 DNS (DoH)</Card.Title>
@@ -125,9 +127,9 @@ export default function DohCard({ onChange }: { onChange: SessionChange }) {
                 : "严格加密. 所有服务商不可用时, 默认上游解析暂停, 直到加密服务恢复."}</p>
             </div>
           </div>
-          <Providers key={JSON.stringify(config.providers)} config={config} health={health} disabled={disabled}
+          <Providers key={JSON.stringify(config.providers)} config={config} health={health} disabled={disabled} proxy={proxy}
             onChange={onChange} edit={setEdit} update={update} />
-          {edit && <ProviderEditor edit={edit} rows={config.providers} onChange={onChange}
+          {edit && <ProviderEditor edit={edit} rows={config.providers} proxy={proxy} onChange={onChange}
             close={() => setEdit(undefined)} update={providers => update({ providers })} />}
         </>
       )}
