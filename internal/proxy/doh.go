@@ -16,6 +16,11 @@ func (m *Manager) BindDoH(device *openwrt.Client) {
 	m.dohReference = device.DoHUsesOutlet
 }
 
+// BindDNSRules 在启动时登记订阅出口引用. 删除检查已持有代理锁, 回调只读取原子发布的快照.
+func (m *Manager) BindDNSRules(reference func(string) (bool, error)) {
+	m.feedReference = reference
+}
+
 // LockDoHOutlets 只返回仍存在的出口, 便于一次测试逐个报告已被删除的服务商出口.
 // 保存未启用的设置时只核对引用, 实际请求前另核对内核和转发器.
 func (m *Manager) LockDoHOutlets(ctx context.Context, ids []string, running bool) (map[string]*url.URL, func(), error) {

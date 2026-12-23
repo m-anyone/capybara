@@ -16,8 +16,10 @@ const ruleSyncHour = "0 * * * *"
 type syncCommand string
 
 const (
-	rulesCommand syncCommand = "sync-rules"
-	hostsCommand syncCommand = "sync-hosts"
+	rulesCommand     syncCommand = "sync-rules"
+	hostsCommand     syncCommand = "sync-hosts"
+	feedsCommand     syncCommand = "sync-dns-subscriptions"
+	updateDNSCommand syncCommand = "update-dns"
 )
 
 func syncCommandFor(hosts bool) syncCommand {
@@ -68,8 +70,10 @@ func (m cronManager) readRuleSync(cmd syncCommand) (cronFile, bool, error) {
 
 // 独立执行器在同步锁内核对当前任务. 中断或停用后的旧 cron 触发保持现场.
 func (c *Client) RuleSyncEnabled(hosts bool) (bool, error) {
+	return c.syncEnabled(syncCommandFor(hosts))
+}
+func (c *Client) syncEnabled(cmd syncCommand) (bool, error) {
 	m := cronManager{c, c.timezoneCronPath}
-	cmd := syncCommandFor(hosts)
 	if r, phase, err := m.ruleSyncRecord(); err != nil {
 		return false, err
 	} else if phase != "" && r.Command == cmd {
@@ -80,13 +84,16 @@ func (c *Client) RuleSyncEnabled(hosts bool) (bool, error) {
 }
 
 func (c *Client) RuleSyncSchedule(ctx context.Context, hosts bool) (RuleSyncSchedule, error) {
+	return c.syncSchedule(ctx, syncCommandFor(hosts))
+}
+func (c *Client) syncSchedule(ctx context.Context, cmd syncCommand) (RuleSyncSchedule, error) {
 	unlock, err := lockCron(ctx)
 	if err != nil {
 		return RuleSyncSchedule{}, err
 	}
 	defer unlock()
 	m := cronManager{c, c.timezoneCronPath}
-	s, _, _, err := m.inspectRuleSync(ctx, syncCommandFor(hosts))
+	s, _, _, err := m.inspectRuleSync(ctx, cmd)
 	if errors.Is(err, ErrCronConflict) {
 		return RuleSyncSchedule{Cron: "conflict", Revision: Revision("conflict")}, nil
 	}
@@ -136,6 +143,9 @@ func (m cronManager) inspectRuleSync(ctx context.Context, cmd syncCommand) (Rule
 
 // 启用和“启动并启用 cron”共用入口. 停用只撤销本功能的受管行.
 func (c *Client) SetRuleSyncSchedule(ctx context.Context, hosts, enabled bool, expected string) error {
+	return c.setSyncSchedule(ctx, syncCommandFor(hosts), enabled, expected)
+}
+func (c *Client) setSyncSchedule(ctx context.Context, cmd syncCommand, enabled bool, expected string) error {
 	unlock, err := lockTimezone(ctx)
 	if err != nil {
 		return err
@@ -148,7 +158,6 @@ func (c *Client) SetRuleSyncSchedule(ctx context.Context, hosts, enabled bool, e
 	if err := m.resumeRuleSync(ctx); err != nil {
 		return errors.Join(ErrRuleSyncPending, err)
 	}
-	cmd := syncCommandFor(hosts)
 	s, file, state, err := m.inspectRuleSync(ctx, cmd)
 	if err != nil {
 		return err

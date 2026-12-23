@@ -15,18 +15,19 @@ import (
 )
 
 type Manager struct {
-	mu           sync.Mutex
-	verified     verifiedBinary
-	latest       atomic.Pointer[kernelRelease]
-	client       *http.Client
-	deps         func(context.Context) error
-	inspect      func(context.Context, string, string) error
-	root         string
-	apply        func(context.Context, Config, bool) error
-	ready        func(context.Context, Config) bool
-	check        func(Config, bool) error
-	preflight    func(context.Context, Config) error
-	dohReference func(string) (bool, error)
+	mu            sync.Mutex
+	verified      verifiedBinary
+	latest        atomic.Pointer[kernelRelease]
+	client        *http.Client
+	deps          func(context.Context) error
+	inspect       func(context.Context, string, string) error
+	root          string
+	apply         func(context.Context, Config, bool) error
+	ready         func(context.Context, Config) bool
+	check         func(Config, bool) error
+	preflight     func(context.Context, Config) error
+	dohReference  func(string) (bool, error)
+	feedReference func(string) (bool, error)
 }
 
 func New() *Manager {
@@ -196,6 +197,15 @@ func (m *Manager) Execute(ctx context.Context, q Command, upload io.Reader, prog
 		}
 		if used {
 			return errors.New("加密 DNS 正在使用此出口, 请先在 DNS 页面更换出口或停用 DoH")
+		}
+	}
+	if q.Action == "delete" && m.feedReference != nil {
+		used, err := m.feedReference(q.ID)
+		if err != nil {
+			return errors.New("读取域名规则订阅失败, 请核对后重试")
+		}
+		if used {
+			return errors.New("域名规则订阅正在使用此出口, 请先在 DNS 页面更换请求出口")
 		}
 	}
 	if progress == nil {

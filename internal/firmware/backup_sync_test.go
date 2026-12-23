@@ -27,10 +27,14 @@ func TestBuildBackupSync(t *testing.T) {
 	for _, legacy := range []bool{false, true} {
 		root, db, base := backupFixture(t, legacy)
 		want := map[string]string{
-			base + "/webdav.json":       `{"config":{"username":"user","password":"secret"}}`,
-			base + "/webdav-rules.json": `{"base":[{"value":"example.com"}]}`,
-			base + "/webdav-hosts.json": `{"base":[{"name":"router.home"}]}`,
-			proxyConfig:                 `{"rules":{"direct":["example.com"]}}`,
+			base + "/webdav.json":                   `{"config":{"username":"user","password":"secret"}}`,
+			base + "/webdav-rules.json":             `{"base":[{"value":"example.com"}]}`,
+			base + "/webdav-hosts.json":             `{"base":[{"name":"router.home"}]}`,
+			base + "/webdav-dns-subscriptions.json": `{"base":[]}`,
+			dnsConfig:                               `{"Rules":[]}`,
+			dnsDir + "/enhanced":                    "0123456789abcdef0123456789abcdef",
+			dnsDir + "/rules":                       "manifest",
+			proxyConfig:                             `{"rules":{"direct":["example.com"]}}`,
 			openwrt.RootCrontabPath: "15 0 * * * echo keep\n" +
 				"0 * * * * /usr/bin/capybara sync-rules # capybara-sync-rules-v1\n" +
 				"0 * * * * /usr/bin/capybara sync-hosts # capybara-sync-hosts-v1\n",

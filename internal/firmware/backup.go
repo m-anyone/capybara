@@ -79,7 +79,7 @@ func replacedBySnapshot(name string) bool {
 		}
 		return taskData.MatchString(base) || webDAVData(base)
 	}
-	return cronTemp.MatchString(name) || slices.Contains(syncJournals, name)
+	return dnsData(name) || cronTemp.MatchString(name) || slices.Contains(syncJournals, name)
 }
 
 func copyNative(ctx context.Context, dst *tar.Writer, root, native string, history historyFiles) error {
@@ -94,8 +94,11 @@ func copyNative(ctx context.Context, dst *tar.Writer, root, native string, histo
 	}
 	defer gz.Close()
 	// 原生清单可能先恢复代理二进制或脚本. 在解包其内容前创建私有目录.
-	if history[proxyConfig] != nil {
-		if err := dst.WriteHeader(&tar.Header{Name: proxyDir[1:] + "/", Typeflag: tar.TypeDir, Mode: 0700}); err != nil {
+	for _, item := range []struct{ dir, config string }{{proxyDir, proxyConfig}, {dnsDir, dnsConfig}} {
+		if history[item.config] == nil {
+			continue
+		}
+		if err := dst.WriteHeader(&tar.Header{Name: item.dir[1:] + "/", Typeflag: tar.TypeDir, Mode: 0700}); err != nil {
 			return err
 		}
 	}
