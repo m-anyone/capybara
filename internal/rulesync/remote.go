@@ -22,6 +22,10 @@ func (j Job) upload(ctx context.Context, cfg webdav.Config, s *saved, rows []ite
 	}
 	// 在第一个远端写入前一起保存上传快照和本次锁标识, 断电后可分别确认内容和清理锁.
 	s.Upload = rows
+	return j.writeRemote(ctx, cfg, s, body, version)
+}
+
+func (j Job) writeRemote(ctx context.Context, cfg webdav.Config, s *saved, body []byte, version string) error {
 	if s.UseMove {
 		s.Owner = newRevision()
 	}
@@ -31,7 +35,7 @@ func (j Job) upload(ctx context.Context, cfg webdav.Config, s *saved, rows []ite
 	if !s.UseMove {
 		return cfg.WriteResource(ctx, j.Resource(), body, version)
 	}
-	err = cfg.WriteLocked(ctx, j.Resource(), s.Owner, body, version)
+	err := cfg.WriteLocked(ctx, j.Resource(), s.Owner, body, version)
 	// 写入超时或被取消时仍给清理单独的时间. 清理失败时保留同一标识供后台重试.
 	if cleanupErr := j.cleanupWrite(context.WithoutCancel(ctx), cfg, s); cleanupErr != nil {
 		return errors.Join(err, cleanupErr)

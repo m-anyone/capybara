@@ -38,6 +38,9 @@ func (j Job) run(ctx context.Context, cmd Command) error {
 		return err
 	}
 	err = j.sync(ctx, c, &s, cmd)
+	if j.backup {
+		s.TaskRetry = webdav.Retryable(err) || s.Owner != "" || errors.Is(err, ErrStorage)
+	}
 	s.Error = ""
 	if err != nil {
 		s.Error = err.Error()
@@ -62,6 +65,9 @@ func (j Job) sync(ctx context.Context, c settings, s *saved, cmd Command) error 
 			return err
 		}
 		s.Verified, s.UseMove = c.Revision, useMove
+	}
+	if j.backup {
+		return j.backupTasks(ctx, c, s)
 	}
 	for range 4 {
 		data, etag, err := j.readRemote(ctx, c.Config, s.UseMove)

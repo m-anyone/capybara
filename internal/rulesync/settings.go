@@ -3,6 +3,7 @@ package rulesync
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"capybara/internal/dnsconfig"
 	"capybara/internal/openwrt"
@@ -33,6 +34,9 @@ type Manager struct {
 	device Device
 	rules  Rules
 	dns    *dnsconfig.Manager
+	tasks  TaskStore
+	// 仅串行化任务备份设置的本地提交和删除确认. 上传期间仍可编辑或删除任务.
+	taskSettings sync.Mutex
 }
 
 func New(root string, device Device, rules Rules) *Manager {
@@ -41,8 +45,9 @@ func New(root string, device Device, rules Rules) *Manager {
 
 type Job struct {
 	*Manager
-	hosts bool
-	feeds bool
+	hosts  bool
+	feeds  bool
+	backup bool
 }
 
 func (m *Manager) For(hosts bool) Job { return Job{Manager: m, hosts: hosts} }
@@ -102,6 +107,16 @@ func (m *Manager) Configure(ctx context.Context, action, revision string, cfg we
 		return s.settings(), nil
 	}
 	if cfg.Address != s.Config.Address || cfg.Username != s.Config.Username {
+		// 任务备份含明文脚本. 变更目标时由用户在新目录明确开启.
+		if m.tasks != nil {
+			on, err := m.Job(webdav.Tasks).enabled()
+			if err != nil {
+				return Settings{}, err
+			}
+			if on {
+				return Settings{}, errors.New("请先关闭定时任务的 WebDAV 自动备份, 再更换目录或账号")
+			}
+		}
 		if action == "clear" {
 			for _, j := range m.jobs() {
 				enabled, err := j.enabled()
@@ -126,5 +141,7 @@ func (m *Manager) Configure(ctx context.Context, action, revision string, cfg we
 		s.Endpoint = newRevision()
 	}
 	s.Revision, s.Config = newRevision(), cfg
+	m.taskSettings.Lock()
+	defer m.taskSettings.Unlock()
 	return s.settings(), m.write(filename, s)
 }
