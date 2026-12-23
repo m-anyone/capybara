@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,11 +17,28 @@ const ruleSyncHour = "0 * * * *"
 type syncCommand string
 
 const (
-	rulesCommand     syncCommand = "sync-rules"
-	hostsCommand     syncCommand = "sync-hosts"
-	feedsCommand     syncCommand = "sync-dns-subscriptions"
-	updateDNSCommand syncCommand = "update-dns"
+	rulesCommand       syncCommand = "sync-rules"
+	hostsCommand       syncCommand = "sync-hosts"
+	feedsCommand       syncCommand = "sync-dns-subscriptions"
+	backupTasksCommand syncCommand = "backup-tasks"
+	updateDNSCommand   syncCommand = "update-dns"
 )
+
+// 命令入口, 中断恢复和时区重载共用同一组每小时计划.
+var syncCommands = [...]syncCommand{rulesCommand, hostsCommand, feedsCommand, backupTasksCommand, updateDNSCommand}
+
+func IsSyncCommand(name string) bool {
+	return slices.Contains(syncCommands[:], syncCommand(name))
+}
+
+func hasSyncSchedule(body string) bool {
+	for _, cmd := range syncCommands {
+		if present, _ := cmd.present(body); present {
+			return true
+		}
+	}
+	return false
+}
 
 func syncCommandFor(hosts bool) syncCommand {
 	if hosts {
@@ -29,8 +47,16 @@ func syncCommandFor(hosts bool) syncCommand {
 	return rulesCommand
 }
 
+func (cmd syncCommand) expression() string {
+	// 任务备份错开整点重启和规则同步, 预览与 crond 读取同一表达式.
+	if cmd == backupTasksCommand {
+		return "7 * * * *"
+	}
+	return ruleSyncHour
+}
+
 func (cmd syncCommand) line() string {
-	return ruleSyncHour + " " + layout.Bin + " " + string(cmd) + " # capybara-" + string(cmd) + "-v1"
+	return cmd.expression() + " " + layout.Bin + " " + string(cmd) + " # capybara-" + string(cmd) + "-v1"
 }
 
 var (
@@ -100,14 +126,14 @@ func (c *Client) syncSchedule(ctx context.Context, cmd syncCommand) (RuleSyncSch
 	if err == nil && s.Enabled && s.Cron == "" {
 		// 预览沿用路由器本地时区, 支持半小时和 45 分钟的 UTC 偏移.
 		if now, _, readErr := tasks.RouterTime(ctx); readErr == nil {
-			s.NextAt = nextRuleSync(now)
+			s.NextAt = cmd.next(now)
 		}
 	}
 	return s, err
 }
 
-func nextRuleSync(now time.Time) int64 {
-	next, err := tasks.Preview([]tasks.Plan{{Kind: "hour", Enabled: true, Cron: ruleSyncHour}}, now)
+func (cmd syncCommand) next(now time.Time) int64 {
+	next, err := tasks.Preview([]tasks.Plan{{Kind: "hour", Enabled: true, Cron: cmd.expression()}}, now)
 	if err != nil || len(next) == 0 {
 		return 0
 	}

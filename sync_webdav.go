@@ -38,6 +38,9 @@ func syncCommand(command string) error {
 	m := rulesync.New("/", device, p)
 	m.BindDNS(d)
 	switch command {
+	case "backup-tasks":
+		m.BindTasks(openwrt.NewTaskManager(device))
+		return m.Job(webdav.Tasks).Auto(ctx)
 	case "sync-dns-subscriptions":
 		if err := m.Job(webdav.Subscriptions).Auto(ctx); err != nil {
 			return err

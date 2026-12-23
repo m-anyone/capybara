@@ -16,7 +16,10 @@ const (
 )
 
 var (
-	webDAVFiles  = []string{"webdav.json", "webdav-rules.json", "webdav-hosts.json", "webdav-dns-subscriptions.json"}
+	webDAVFiles = []string{
+		"webdav.json", "webdav-rules.json", "webdav-hosts.json", "webdav-dns-subscriptions.json",
+		"webdav-tasks.json", "webdav-task-deletions.json",
+	}
 	syncJournals = []string{dnsDir + "/transaction.json", "/etc/crontabs/.capybara-sync-rules.pending", "/etc/crontabs/.capybara-sync-rules.cleanup", proxyDir + "/transaction.json"}
 )
 
