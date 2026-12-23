@@ -57,7 +57,7 @@ export function TrafficResetDialog({ device, onClose, onRefresh, onMismatch, onC
             {!finished && (
               <>
                 <p>卡皮巴拉将按此 MAC 地址重新统计每日流量和各时段汇总. 重置后无法撤销.</p>
-                <p className="text-sm text-muted">其他设备的统计和 OpenWrt 原始归档(含损坏记录)均保留.</p>
+                <p className="text-sm text-muted">代理流量, 其他设备的统计和 OpenWrt 原始归档(含损坏记录)均保留.</p>
               </>
             )}
             {(loadError || error) && <p role="alert" className="text-danger">{loadError || error}</p>}

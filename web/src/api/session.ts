@@ -57,7 +57,7 @@ export interface Session {
 
 type Action = "session" | "proxy" | "webdav" | "tasks" | "hostname" | "saveHostname" | "rebootNow" | "power" | "timezone" | "saveTimezone"
   | "hosts" | "saveHosts" | "doh" | "devices" | "deviceAlias" | "deviceBlocks" | "deviceHostname" | "deviceIP" | "deviceForget"
-  | "traffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
+  | "traffic" | "proxyTraffic" | "trafficSetup" | "trafficArchive" | "trafficReset" | "resetChanged"
   | "wifi" | "wifiEdit" | "wifiDelete" | "wifiRadio" | "wifiRecovered" | "wifiHealth"
   | "limits" | "logs" | "settings" | "update" | "firmware" | "firmwareRecovery" | "firmwareUpdate" | "recovery";
 type SystemSettings = {
@@ -69,6 +69,7 @@ type SystemSettings = {
   "/api/session/timezone": { zone: string; revision: string };
 };
 type Endpoint = "/api/session" | "/api/session/proxy" | TaskEndpoint | keyof SystemSettings
+  | `/api/session/proxy-traffic?${string}`
   | "/api/session/webdav" | "/api/session/proxy/rules-sync" | "/api/session/hosts/sync"
   | "/api/session/doh" | "/api/session/doh/setup" | "/api/session/doh/test"
   | "/api/session/reboot" | "/api/session/tasks/reboot" | "/api/session/power-history"
@@ -111,6 +112,11 @@ const errors: Record<Action, Partial<Record<number, string>>> = {
     412: "WebDAV 设置或同步内容已变化, 请核对最新状态后重新确认",
     423: "系统正在处理其他任务, 请稍后重试",
     503: "WebDAV 同步暂时不可用, 请稍后重试",
+  },
+  proxyTraffic: {
+    0: "代理流量响应异常, 请重新加载",
+    400: "请核对统计范围和筛选条件",
+    503: "代理流量暂时无法读取, 请稍后重试",
   },
   proxy: {
     0: "代理服务响应异常, 请重新加载",

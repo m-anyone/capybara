@@ -8,7 +8,6 @@ import { Subscriptions } from "./Subscriptions";
 import { useProxy, type SessionChange } from "./useProxy";
 
 const views = {
-  proxy: ProxyOverview,
   "proxy-subscriptions": Subscriptions,
   "proxy-groups": Groups,
   "proxy-rules": Rules,
@@ -16,7 +15,7 @@ const views = {
 
 export function ProxyPage({ page, onChange }: { page: Page; onChange: SessionChange }) {
   const { panel, error, retry } = useProxy(onChange, page === "proxy" ? 5000 : 30000);
-  const View = views[page];
+  const View = page === "proxy" ? null : views[page];
   const task = panel?.state.task;
   const showInKernelCard = task && page === "proxy" && (isKernelInstall(task) || task.action === "check-update");
   const actionPage = task?.action === "refresh-rules" ? "proxy-rules"
@@ -35,7 +34,9 @@ export function ProxyPage({ page, onChange }: { page: Page; onChange: SessionCha
       {task?.state === "failed" && !showInKernelCard && actionPage === page && (
         <p role="alert" className="text-danger">{task.reason || "代理任务失败, 请重试"}</p>
       )}
-      {panel ? <View panel={panel} /> : !error && <Spinner className="mx-auto my-10" />}
+      {!panel && !error && <Spinner className="mx-auto my-10" />}
+      {View ? panel && <View panel={panel} />
+        : <ProxyOverview panel={panel} pending={!panel && !error} onChange={onChange} />}
     </div>
   );
 }

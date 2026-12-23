@@ -45,11 +45,19 @@ function TrafficBars({ days, ceiling, current }: { days: ChartDay[]; ceiling: nu
   );
 }
 
-export function TrafficDaily({ rows, legacyUntil }: { rows: DailyTraffic[]; legacyUntil?: string }) {
+interface Props {
+  rows: DailyTraffic[];
+  legacyUntil?: string;
+  // 代理页在图表上方统一展示所选日期与用量, 选日同时控制下方排行.
+  selection?: { date?: string; onChange: (date: string) => void };
+}
+
+export function TrafficDaily({ rows, legacyUntil, selection }: Props) {
   const days = chartDays(rows);
   const { ceiling, ticks, peak } = chartScale(days);
   // 采样刷新时按日期找回选中的历史记录. 默认跟随当天, 重置后回到最新记录.
-  const [selected, setSelected] = useState<string>();
+  const [localDate, setSelected] = useState<string>();
+  const selected = selection ? selection.date : localDate;
   const last = days.length - 1;
   const index = selected ? days.findIndex(day => day.date === selected) : last;
   const current = index < 0 ? last : index;
@@ -63,6 +71,7 @@ export function TrafficDaily({ rows, legacyUntil }: { rows: DailyTraffic[]; lega
   const label = day.state === "ready" ? values.map(item => item.name + " " + item.value).join(", ") : status[day.state];
 
   function select(i: number) {
+    if (selection) return selection.onChange(days[Math.min(last, Math.max(0, i))].date);
     setSelected(i >= last ? undefined : days[Math.max(0, i)].date);
   }
   function onKeyDown(event: KeyboardEvent) {
@@ -77,13 +86,17 @@ export function TrafficDaily({ rows, legacyUntil }: { rows: DailyTraffic[]; lega
   // 整个绘图区都能选日, 小屏查看 90 天时可横向拖动, 再用前后按钮微调.
   function pick(event: PointerEvent<HTMLDivElement>) {
     if (!event.isPrimary) return;
+    if (selection) {
+      if (event.type === "pointerdown") event.currentTarget.setPointerCapture(event.pointerId);
+      else if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    }
     const { left, width } = event.currentTarget.getBoundingClientRect();
     select(Math.floor((event.clientX - left) / width * days.length));
   }
 
   return (
     <section className="traffic-daily">
-      <div className="traffic-day-heading">
+      {!selection && <div className="traffic-day-heading">
         <h3 className="font-semibold">{legacy ? "旧周期流量" : "每日流量"}</h3>
         <div className="traffic-day-picker">
           <Button size="sm" variant="ghost" isIconOnly aria-label="前一天" isDisabled={current === 0}
@@ -101,16 +114,17 @@ export function TrafficDaily({ rows, legacyUntil }: { rows: DailyTraffic[]; lega
           ))}
           {day.state !== "ready" && <div><dt className="traffic-gap"><span className="sr-only">状态</span></dt><dd>{label}</dd></div>}
         </dl>
-      </div>
+      </div>}
       <div className="traffic-chart">
         <div className="traffic-scale" aria-hidden="true">
           {ticks.map((tick, i) => <span key={i}>{tick}</span>)}
         </div>
         <div className="traffic-plot" role="slider" tabIndex={0} aria-label="每日流量"
           aria-valuemin={1} aria-valuemax={days.length} aria-valuenow={current + 1}
-          aria-valuetext={day.date + (legacy ? ", 旧周期, " : ", ") + label} onKeyDown={onKeyDown}
+          aria-valuetext={selection && !selected ? "整个时段, 按方向键选日" : day.date + (legacy ? ", 旧周期, " : ", ") + label}
+          onKeyDown={onKeyDown}
           onPointerDown={pick} onPointerMove={pick}>
-          <TrafficBars days={days} ceiling={ceiling} current={current} />
+          <TrafficBars days={days} ceiling={ceiling} current={selection && (!selected || index < 0) ? -1 : current} />
           {!peak && days.every(item => item.state === "ready") && <span className="traffic-zero">暂无流量</span>}
         </div>
         <ChartDates days={days} limit={7} />

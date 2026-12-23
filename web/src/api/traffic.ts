@@ -7,7 +7,7 @@ import { archiveIssue, type ArchiveIssue } from "./trafficArchive.ts";
 export type Bytes = { upload: number; download: number };
 type TrafficState = "ready" | "loading" | "incomplete";
 export type DailyTraffic = { date: string } & (
-  | ({ state: "ready" } & Bytes)
+  | ({ state: "ready" | "incomplete" } & Bytes)
   | { state: "loading" | "incomplete" | "unavailable" }
 );
 
@@ -43,10 +43,10 @@ export function firstTrafficDate(start: string, days: number): string {
   return routerClock(start, (1 - days) * 86_400_000).toISOString().slice(0, 10);
 }
 
-function readDaily(rows: DailyTraffic[], start: string, current: Bytes, state: TrafficState): DailyTraffic[] {
-  // 当天缺少零点快照时, 首项只用于实时差分, 避免将计数器基线画成当日流量.
+function readDaily(rows: DailyTraffic[], start: string, current: Bytes, state: TrafficState, confirmed: boolean): DailyTraffic[] {
+  // WAN 和设备当天缺少零点快照时, 首项只用于实时差分. 代理按增量统计, 可以保留已确认的部分.
   let previous = start.slice(0, 10);
-  const daily: DailyTraffic[] = [state === "ready"
+  const daily: DailyTraffic[] = [state === "ready" || (confirmed && state === "incomplete")
     ? { date: previous, state, upload: current.upload, download: current.download }
     : { date: previous, state }];
   const first = firstTrafficDate(start, 90);
@@ -55,7 +55,7 @@ function readDaily(rows: DailyTraffic[], start: string, current: Bytes, state: T
       || !validRouterTime(row.date + "T00:00:00Z")) continue;
     const { date, state } = row;
     previous = date;
-    if (state === "ready" && validBytes(row)) {
+    if ((state === "ready" || (confirmed && state === "incomplete")) && "upload" in row && validBytes(row)) {
       daily.push({ date, state, download: row.download, upload: row.upload });
     } else {
       daily.push({ date, state: state === "loading" || state === "unavailable" ? state : "incomplete" });
@@ -65,7 +65,7 @@ function readDaily(rows: DailyTraffic[], start: string, current: Bytes, state: T
 }
 
 // WAN 和设备共用统计响应. 单独校验可选的历史数据, 状态页的其它读数独立可用.
-export function readTrafficHistory(data?: TrafficHistory): TrafficHistory | undefined {
+export function readTrafficHistory(data?: TrafficHistory, confirmed = false): TrafficHistory | undefined {
   if (!data || !validRouterTime(data.start)
     || !Array.isArray(data.totals) || data.totals.length > 5 || !validBytes(data.totals[0])
     || (data.states !== undefined && (!Array.isArray(data.states)
@@ -77,16 +77,16 @@ export function readTrafficHistory(data?: TrafficHistory): TrafficHistory | unde
   for (let i = 1; i < 5; i++) {
     const state = data.states === undefined ? "ready" : data.states[i];
     const value = data.totals[i];
-    if (state === "ready" && validBytes(value)) {
+    if ((state === "ready" || (confirmed && state === "incomplete")) && validBytes(value)) {
       totals.push(value);
-      states.push("ready");
+      states.push(state);
     } else {
       totals.push(null);
       states.push(state === "loading" && i < data.totals.length ? "loading" : "incomplete");
     }
   }
   const result: TrafficHistory = { start: data.start, totals, states };
-  if (Array.isArray(data.daily)) result.daily = readDaily(data.daily, data.start, totals[0], states[0]);
+  if (Array.isArray(data.daily)) result.daily = readDaily(data.daily, data.start, totals[0], states[0], confirmed);
   if (data.resetAt !== undefined && validRouterTime(data.resetAt)) result.resetAt = data.resetAt;
   if (typeof data.legacyUntil === "string" && data.legacyUntil <= data.start.slice(0, 10)
     && validRouterTime(data.legacyUntil + "T00:00:00Z")) result.legacyUntil = data.legacyUntil;

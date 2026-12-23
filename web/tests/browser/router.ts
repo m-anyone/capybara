@@ -1,6 +1,7 @@
 import type { Page } from "playwright";
 import { simulateWiFi } from "../../dev/wifiSimulation.ts";
 import { proxyState } from "../proxyFixture.ts";
+import { proxyReport } from "../proxyTrafficFixture.ts";
 import { presets } from "../../src/api/dohProviders.ts";
 
 const routerTime = "2026-12-20T09:10:11+08:00";
@@ -76,6 +77,9 @@ export async function openRouter(page: Page, signedIn = true) {
       return signedIn ? route.fulfill({ json: session }) : route.fulfill({ status: 401 });
     }
     if (pathname === "/api/session/tasks/history") return route.fulfill({ json: [] });
+    if (pathname === "/api/session/proxy-traffic" && req.method() === "GET") {
+      return route.fulfill({ json: proxyReport(new URL(req.url()).searchParams) });
+    }
     if (pathname.startsWith("/api/")) {
       const json = data.get(pathname.slice("/api/session/".length));
       return json && req.method() === "GET" ? route.fulfill({ json }) : route.fulfill({ status: 404 });

@@ -76,6 +76,7 @@ export function DeleteOutlet({ original, ...props }: DialogProps & { original: O
       title={subscription ? "删除订阅" : "删除分组"}
       command={{ action: "delete", id: original.id, revision: original.revision }}>
       <p>确认删除 <strong>{original.name}</strong>?</p>
+      {subscription && <p className="text-muted">历史代理流量按原统计日期保留 90 天, 订阅将标记为已删除.</p>}
       {updatesRules && <p className="text-danger">规则库正在使用此出口, 请先在分流规则中更换更新出口.</p>}
       {updatesProgram && <p className="text-danger">卡皮巴拉版本更新正在使用此出口, 请先在设置中更换更新出口.</p>}
       {!!affected.length && <div>使用此出口的设备有 {affected.length} 台, 请先在设备管理中更换出口.

@@ -2,6 +2,7 @@
 @import "@heroui/styles/components/progress-bar.css" layer(components);
 @import "@heroui/styles/components/scroll-shadow.css" layer(components);
 @import "@heroui/styles/components/tabs.css" layer(components);
+@import "./traffic/traffic.css";
 
 .proxy-page { font-size: 14px; overflow-wrap: anywhere; }
 .proxy-page a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
