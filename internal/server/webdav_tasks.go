@@ -16,7 +16,7 @@ type syncTasks struct {
 	mu       sync.Mutex
 	stopping bool
 	wg       sync.WaitGroup
-	workers  [3]syncWorker
+	workers  [webdav.Tasks + 1]syncWorker
 }
 
 type syncWorker struct {
@@ -36,11 +36,18 @@ func (t *syncTasks) stop() {
 	t.wg.Wait()
 }
 
-func (a *api) recoverSync(ctx context.Context) bool {
+func (a *api) recoverSync(ctx context.Context, startup bool) bool {
 	if a.dav == nil {
 		return false
 	}
-	err := a.dav.Recover(ctx)
+	recover := a.dav.Recover
+	if startup {
+		recover = a.dav.RecoverOnStart
+	}
+	err := recover(ctx)
+	if errors.Is(err, openwrt.ErrTaskPending) {
+		a.scheduleRecovery(recoverTasks)
+	}
 	blocked := errors.Is(err, openwrt.ErrCronConflict) || errors.Is(err, rulesync.ErrStorage)
 	a.davBlocked.Store(blocked)
 	return err != nil && !blocked
@@ -134,6 +141,9 @@ func (a *api) runSync(ctx context.Context, resource webdav.Resource, work func(c
 			}
 		}
 		cancel()
+		if resource == webdav.Tasks && errors.Is(err, openwrt.ErrTaskPending) {
+			a.scheduleRecovery(recoverTasks)
+		}
 		if resource == webdav.Subscriptions && err == nil {
 			a.startPendingDNS(ctx)
 		}

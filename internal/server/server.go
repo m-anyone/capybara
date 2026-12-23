@@ -134,6 +134,9 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	}
 	if device, ok := client.(rulesync.Device); ok {
 		a.dav = rulesync.New("/", device, manager)
+		if store, ok := rt.Tasks.(rulesync.TaskStore); ok {
+			a.dav.BindTasks(store)
+		}
 		if native, ok := client.(*openwrt.Client); ok {
 			a.dns = dnsconfig.New(dnsconfig.Root, native, manager, platform.Apply)
 			manager.BindDNSRules(a.dns.UsesOutlet)
@@ -153,6 +156,9 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	for _, suffix := range []string{"", "/save", "/delete", "/run", "/reboot", "/detail", "/history", "/output", "/repair", "/preview"} {
 		mux.Handle(tasksPath+suffix, origin.Handler(http.HandlerFunc(a.taskRequest)))
 	}
+	mux.Handle(taskBackupPath, origin.Handler(http.HandlerFunc(a.syncRequest)))
+	mux.Handle(taskRemotePath, origin.Handler(http.HandlerFunc(a.taskRemote)))
+	mux.Handle(taskRestorePath, origin.Handler(http.HandlerFunc(a.taskRemote)))
 	mux.Handle(sessionPath+"/power-history", origin.Handler(http.HandlerFunc(a.powerHistory)))
 	mux.Handle(sessionPath+"/timezone", origin.Handler(a.setting(a.timezone)))
 	mux.Handle(sessionPath+"/hosts", origin.Handler(a.setting(a.hosts)))

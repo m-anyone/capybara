@@ -85,6 +85,7 @@ func (a *api) webdavSettings(w http.ResponseWriter, r *http.Request) {
 			a.syncAfterSave(r.Context(), false)
 			a.syncAfterSave(r.Context(), true)
 			a.syncResource(r.Context(), webdav.Subscriptions)
+			a.syncResource(r.Context(), webdav.Tasks)
 		}
 	}
 	if err != nil {
@@ -124,6 +125,8 @@ func (a *api) syncRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	resource := webdav.ProxyRules
 	switch r.URL.Path {
+	case taskBackupPath:
+		resource = webdav.Tasks
 	case hostsSyncPath:
 		resource = webdav.Hosts
 	case feedSyncPath:
@@ -133,7 +136,11 @@ func (a *api) syncRequest(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		var cmd rulesync.Command
 		var choices syncChoices
-		if !readObject(w, r, 64<<10, map[string]any{"action": &cmd.Action, "revision": &cmd.Revision, "choices": &choices}) {
+		fields := map[string]any{"action": &cmd.Action, "revision": &cmd.Revision}
+		if resource != webdav.Tasks {
+			fields["choices"] = &choices
+		}
+		if !readObject(w, r, 64<<10, fields) {
 			return
 		}
 		if !openwrt.ValidRevision(cmd.Revision) {

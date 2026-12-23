@@ -38,7 +38,7 @@ func (a *api) AdoptSystemConfig(ctx context.Context) {
 	if a.recoverDNS(ctx) {
 		a.scheduleRecovery(recoverDNS)
 	}
-	if a.recoverSync(ctx) {
+	if a.recoverSync(ctx, true) {
 		a.scheduleRecovery(recoverSync)
 	}
 	if a.recoverDeviceIP(ctx) {

@@ -2,6 +2,7 @@ package diagnostics
 
 // 动作和原因使用固定代码. 展示文本由服务端生成, 读取系统日志时也使用相同的白名单.
 var actions = map[string]string{
+	"tasks.backup": "管理定时任务备份", "tasks.remote": "查看远程任务", "tasks.restore": "恢复远程任务",
 	"tasks.read": "读取定时任务", "tasks.preview": "预览运行计划", "tasks.save": "保存定时任务", "tasks.delete": "删除定时任务",
 	"tasks.run": "手动运行任务", "tasks.repair": "修复定时任务服务", "tasks.history": "查看任务运行记录",
 	"proxy.read": "读取代理状态", "proxy.edit": "管理代理", "proxy.upload": "上传代理内核", "proxy.task": "代理后台操作",

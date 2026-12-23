@@ -13,6 +13,8 @@ var operations = map[string]string{
 	"GET /tasks": "tasks.read", "POST /tasks/detail": "tasks.read", "POST /tasks/preview": "tasks.preview",
 	"POST /tasks/save": "tasks.save", "POST /tasks/delete": "tasks.delete", "POST /tasks/run": "tasks.run", "POST /tasks/repair": "tasks.repair",
 	"POST /tasks/history": "tasks.history", "POST /tasks/output": "tasks.history",
+	"GET /tasks/backup": "tasks.read", "POST /tasks/backup": "tasks.backup",
+	"POST /tasks/remote": "tasks.remote", "POST /tasks/restore": "tasks.restore",
 	"GET /webdav": "service.settings", "POST /webdav": "service.webdav",
 	"GET /proxy/rules-sync": "proxy.read", "POST /proxy/rules-sync": "proxy.sync",
 	"GET /hosts/sync": "hosts.list", "POST /hosts/sync": "hosts.sync",
