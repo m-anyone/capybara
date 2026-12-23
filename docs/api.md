@@ -35,6 +35,17 @@ SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/
 - `GET /api/session/hosts` 返回自定义 DNS 记录和版本. PUT 提交 `hosts` 数组和原 `revision`. 每条记录包含 `name` 和 `ip`. HTTP 409 表示同名冲突, 412 表示列表已变化, 423 表示有待应用的 DHCP 修改.
 - `GET /api/session/power-history` 查询开关机记录, `POST /api/session/reboot` 请求立即重启.
 
+## 域名规则
+
+[规则和订阅](network.md#设备管理与-dns)使用登录后的同源接口, POST 携带 `X-Capybara-Request: 1` 和 JSON. 旧的 `/api/session/hosts` 接口继续读写已启用的精确 IP 映射.
+
+- `GET /api/session/dns-rules` 返回 `rules`, `revision`, `subscriptions`, `subscriptionsRevision`, `customRevision`, `presetRevision`, `running` 和可选的 `error`. 订阅按自定义在前, 预置在后的优先级排列. 订阅配置还可带 `count`, `ignored`, `updatedAt` (Unix 秒), `error`, `pending` 和 `updating`.
+- 同路径 POST 的 `action` 为 `rules` 时提交自定义规则的 `revision` 和完整 `rules` 数组. 每条包含 `name`, `match` (exact, suffix, subdomains), `action` (map, block, allow), `ipv4`, `ipv6`, `remark`, `enabled`. 空地址和备注使用空字符串.
+- `action` 为 `reorder` 时提交布尔值 `preset`, 该组完整有序的 `ids` 和 `revision`. 自定义订阅使用 `customRevision`, 预置订阅使用 `presetRevision`. 两组分别按 ID 序列校验版本, 组内靠前的来源优先匹配.
+- 订阅保存, 删除和更新的 `revision` 填写原 `subscriptionsRevision`. `action` 为 `save` 时提交 `subscription` 对象, 包含 `id` (新增时空字符串), `name`, `url`, `format` (auto, domains, hosts, adguard, dnsmasq), `action`, `preset`, `target` (直连为空字符串), `enabled`, `updateHours` (0 手动, 1, 12 或 24). 预置项可修改最后三个字段.
+- `action` 为 `delete` 或 `update` 时提交 `id`, 更新时空字符串表示全部已启用的订阅. 更新任务在后台执行, 通过 GET 查询进度和各来源的结果. 版本变化返回 412, 任务占用返回 423. 系统恢复任务 ID 为 `dns-rules`.
+- `GET /api/session/dns-rules/lookup?name=ads.example.org` 返回 `action`, `source`, `name`, `ipv4`, `ipv6`. `default` 表示沿用默认解析路径.
+
 ## 加密 DNS
 
 [DoH 接口](../internal/server/doh.go)要求同源请求和已登录的会话. POST 携带 `X-Capybara-Request: 1`, 提交最多 32 KiB 的 JSON 对象.
@@ -53,6 +64,17 @@ SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/
 服务运行时 `state` 为 `running` (加密解析), `fallback` (使用系统 DNS, 查询可能以明文传输) 或 `failed` (加密上游不可用). `health` 提供最近检查时间 `checkedAt` 和状态切换时间 `changedAt` (Unix 秒), `results` 按服务商顺序返回延迟 `latencyMs` 和故障原因 `reason`. 支持 `servers.bind` 统计的 dnsmasq 还会提供各上游累计的 `queries` 和 `errors`. 配置操作中断后可在[系统恢复](#服务设置与恢复)中查看 `doh` 任务.
 
 日志接口返回 `dns` 模块的故障, 回退和恢复事件. `dns.fallback` 表示切换至系统 DNS, `dns.upstream` 的 `failed` 和 `recovered` 分别表示加密解析失败和恢复.
+
+## DNS 统计
+
+`GET /api/session/dns-stats?range=24h` 返回域名规则与 DoH 共用的统计. 支持 `1h`, `24h` (默认), `7d`, `30d`, 对应 60 秒, 300 秒, 3600 秒和 86400 秒的 `step`. 时间戳采用 Unix 秒.
+
+- `points` 按时间升序排列. `at` 为一段时间的起点, `rules`, `doh`, `upstream` 分别标记规则计数, 健康检查和上游计数是否有采样.
+- `queries`, `blocked`, `mapped`, `allowed` 为设备查询, 本地拦截, 映射和显式放行量. `requests`, `failures` 为 DoH 上游查询和失败量. `checks`, `healthy`, `latencyMs`, `latencyCount` 为检查轮数, 成功轮数, 成功探测总毫秒数和次数. `fallbacks`, `fallbackSeconds` 为进入回退的次数和持续秒数.
+- `sources` 按订阅 ID 或 `manual` 汇总拦截量. `hits` 按 `匹配方式:规则名` 汇总自定义规则命中, `subscriptionHits` 按订阅 ID 汇总全部命中. `live` 表示规则服务可用, `sampledAt` 为最近一次定时采样, `warning` 为可选的采样提示.
+- `enhanced` 和 `revision` 表示本机增强统计开关与版本. `domains` 和 `devices` 为从 `since` 起累计的拦截排行, 每项有 `name` 和 `count`. 详见[统计口径](dns-runtime.md#dns-统计).
+
+同一路径 POST 提交 `{"revision":"<当前版本>","enhanced":true}` 切换增强统计并返回新快照. 需要登录会话, 同源校验和 `X-Capybara-Request: 1`. 版本变化时返回 412, 重新读取后可再次确认.
 
 ## 定时任务
 
@@ -157,10 +179,11 @@ HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423
 
 ## WebDAV 同步
 
-[使用与文件格式](webdav.md). 三个接口均需登录和同源校验. 写操作均使用 POST 和 JSON, 带 `X-Capybara-Request: 1`.
+[使用与文件格式](webdav.md). 各接口均需登录和同源校验. 写操作均使用 POST 和 JSON, 带 `X-Capybara-Request: 1`.
 
 - `GET /api/session/webdav` 返回 `revision`, `address`, `username` 和 `hasPassword`. POST 提交 `action` (`test`, `save`, `clear`), 当前 `revision`, `address`, `username`, `password`. 测试使用本次草稿并返回已保存设置, 清除时三个文本字段传空字符串.
-- `GET /api/session/proxy/rules-sync` 和 `GET /api/session/hosts/sync` 分别返回 `revision`, `configured`, `enabled`, `running`, `lastAt` 和 `nextAt` (Unix 秒, 0 表示暂无). 可选字段有 `error`, `cron`, `missing` 和 `conflicts`. 每个冲突包含 `id` 以及上次同步、本地、远端三份记录 `base`, `local`, `remote`. 缺少的记录表示该端没有此项.
+- `GET /api/session/proxy/rules-sync`, `GET /api/session/hosts/sync` 和 `GET /api/session/dns-subscriptions/sync` 分别返回 `revision`, `configured`, `enabled`, `running`, `lastAt` 和 `nextAt` (Unix 秒, 0 表示暂无). 可选字段有 `error`, `cron`, `missing` 和 `conflicts`. 每个冲突包含 `id` 以及上次同步, 本地, 远端三份记录 `base`, `local`, `remote`. 缺少的记录表示该端没有此项.
+- 自定义订阅排序冲突的每份记录包含 `order` 数组, 按对应顺序列出双方共有订阅的 `id` 和 `name`. 此项冲突可与订阅内容冲突分别选择.
 - 同路径 POST 提交 `action` (`enable`, `disable`, `sync`, `resolve`, `restore`, `repair`), 原 `revision` 和 `choices`. 处理冲突时用 `choices` 将每个冲突 ID 映射到 `local` 或 `remote`, 其余操作传 `{}`. 请求返回当前状态, 后台同步期间轮询 GET. 状态过期返回 412, 正在处理时返回 423. 系统恢复任务 ID 为 `rules-sync`.
 
 ## 服务设置与恢复
