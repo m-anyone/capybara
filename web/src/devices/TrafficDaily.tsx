@@ -1,6 +1,6 @@
 import { Button } from "@heroui/react";
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
-import { formatBytes, type DailyTraffic } from "../api/traffic";
+import { confirmedTraffic, formatBytes, type DailyTraffic } from "../api/traffic";
 import { Icon } from "../components/Icon";
 import { chartDays, chartScale, dateTicks, totalTrend, type ChartDay } from "./trafficChart";
 
@@ -63,12 +63,16 @@ export function TrafficDaily({ rows, legacyUntil, selection }: Props) {
   const current = index < 0 ? last : index;
   const day = days[current];
   const legacy = legacyUntil && day.date <= legacyUntil;
-  const values = day.state === "ready" ? [
-    { series: "download", name: "下载", value: formatBytes(day.download) },
-    { series: "upload", name: "上传", value: formatBytes(day.upload) },
-    { series: "total", name: "合计", value: formatBytes(day.download + day.upload) },
+  // 数据不完整的日期在图上保留缺口, 选中后可查看已确认的用量.
+  const bytes = confirmedTraffic(day.state, "upload" in day ? day : null);
+  const values = bytes ? [
+    { series: "download", name: "下载", value: formatBytes(bytes.download) },
+    { series: "upload", name: "上传", value: formatBytes(bytes.upload) },
+    { series: "total", name: "合计", value: formatBytes(bytes.download + bytes.upload) },
   ] : [];
-  const label = day.state === "ready" ? values.map(item => item.name + " " + item.value).join(", ") : status[day.state];
+  const partial = bytes && day.state === "incomplete";
+  const label = [day.state === "ready" ? "" : status[day.state], ...values.map(item => item.name + " " + item.value)]
+    .filter(Boolean).join(", ");
 
   function select(i: number) {
     if (selection) return selection.onChange(days[Math.min(last, Math.max(0, i))].date);
@@ -98,6 +102,7 @@ export function TrafficDaily({ rows, legacyUntil, selection }: Props) {
     <section className="traffic-daily">
       {!selection && <div className="traffic-day-heading">
         <h3 className="font-semibold">{legacy ? "旧周期流量" : "每日流量"}</h3>
+        {partial && <span className="text-xs text-muted">已确认部分</span>}
         <div className="traffic-day-picker">
           <Button size="sm" variant="ghost" isIconOnly aria-label="前一天" isDisabled={current === 0}
             onPress={() => select(current - 1)}><Icon name="chevron" /></Button>
@@ -112,7 +117,7 @@ export function TrafficDaily({ rows, legacyUntil, selection }: Props) {
               <dd>{value}</dd>
             </div>
           ))}
-          {day.state !== "ready" && <div><dt className="traffic-gap"><span className="sr-only">状态</span></dt><dd>{label}</dd></div>}
+          {!bytes && <div><dt className="traffic-gap"><span className="sr-only">状态</span></dt><dd>{label}</dd></div>}
         </dl>
       </div>}
       <div className="traffic-chart">

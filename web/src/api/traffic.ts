@@ -38,13 +38,19 @@ export function validBytes(value?: Bytes | null): value is Bytes {
     && Number.isSafeInteger(value.download) && value.download >= 0;
 }
 
+// WiFi 和代理的增量统计保留已确认的部分用量. 只有统计完整时才能确认零流量.
+export function confirmedTraffic(state: DailyTraffic["state"] | "missing", value?: Bytes | null, includePartial = true) {
+  if (!value || state === "ready") return value ?? null;
+  return includePartial && state === "incomplete" && value.download + value.upload > 0 ? value : null;
+}
+
 // 按归档所用的路由器本地日期计算窗口, 避免浏览器时区和缺档日期改变范围.
 export function firstTrafficDate(start: string, days: number): string {
   return routerClock(start, (1 - days) * 86_400_000).toISOString().slice(0, 10);
 }
 
 function readDaily(rows: DailyTraffic[], start: string, current: Bytes, state: TrafficState, confirmed: boolean): DailyTraffic[] {
-  // WAN 和设备当天缺少零点快照时, 首项只用于实时差分. 代理按增量统计, 可以保留已确认的部分.
+  // WAN 和设备当天缺少零点快照时, 首项只用于实时差分. 代理和 WiFi 可以保留已确认的部分.
   let previous = start.slice(0, 10);
   const daily: DailyTraffic[] = [state === "ready" || (confirmed && state === "incomplete")
     ? { date: previous, state, upload: current.upload, download: current.download }

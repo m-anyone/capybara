@@ -1,6 +1,6 @@
 import { validSource, validSubscription, type ProxyFilter, type ProxyUsage } from "../../api/proxyTraffic.ts";
 import { validRouterTime } from "../../api/time.ts";
-import type { Bytes, TrafficHistory } from "../../api/traffic.ts";
+import { confirmedTraffic, type Bytes, type TrafficHistory } from "../../api/traffic.ts";
 import { defaultTrafficPeriodIndex, periods, trafficPeriod } from "../../devices/trafficPeriods.ts";
 
 export type View = "source" | "subscription";
@@ -50,9 +50,8 @@ export function selectedUsage(history: TrafficHistory, { period, date }: Pick<Se
   const { daily } = trafficPeriod(history, period);
   const day = date ? daily.find(row => row.date === date) : undefined;
   const state = date ? day?.state ?? "missing" : history.states[period];
-  // 数据不完整时仍可查到已确认的用量, 只有完整的零值才能说明当天没有流量.
   const bytes = date ? (day && "upload" in day ? day : null) : history.totals[period];
-  const value = state === "ready" || (state === "incomplete" && bytes && total(bytes) > 0) ? bytes : null;
+  const value = confirmedTraffic(state, bytes);
   return { daily, state, value };
 }
 

@@ -56,6 +56,8 @@
 
 SSID 长度为 1-32 个 UTF-8 字节. 加密网络密码为 8-63 个可打印 ASCII 字符. 2.4 GHz 和 5 GHz 默认使用 WPA2+3, 6 GHz 使用 WPA3. 双频热点共用名称, 加密方式和网段. 运行状态由 netifd 和 hostapd 按频段核对, 连接设备按 hostapd 或 iwinfo 的关联列表在热点内按 MAC 去重.
 
+WiFi 列表默认显示每个热点近 7 天的总流量. 列表和详情都可以筛选 "总流量", "公网" 和 "局域网". 点击用量打开 [WiFi 流量](#wifi-流量), 可切换当天, 近 3 天, 近 7 天, 近 30 天和近 90 天, 查看上传, 下载, 合计及每日趋势.
+
 每个新 WiFi 使用独立的 IPv4 /24 网段, 网桥, DHCP 地址池和 [OpenWrt fw4](https://github.com/openwrt/firewall4/blob/master/root/usr/share/firewall4/templates/ruleset.uc) 区域. 各个 WiFi 之间的转发默认拒绝. 同一个 WiFi 内的设备可以互访. 权限分别设置, 更改开关保持原有网段. 新建时默认允许公网访问, 有线 LAN 互访和管理访问默认关闭.
 
 ### 健康检查
@@ -104,7 +106,8 @@ OpenWrt 在开机, 防火墙重载和接口变化时执行下列脚本. 卡皮�
 
 | 脚本 | 配置与作用 |
 | --- | --- |
-| `/etc/hotplug.d/iface/94-capybara-access` | 由 `/etc/config/firewall` 中的三个 `capybara_access_*` include 注册. 管理访问规则, 按 `capybara_wifi_limit` 为独立网桥生成上下行限速规则. |
+| `/etc/hotplug.d/iface/94-capybara-access` | 由 `/etc/config/firewall` 中的三个 `capybara_access_*` include 注册. 管理访问规则, 按 `capybara_wifi_limit` 为独立网桥生成上下行限速规则, 并独立更新热点流量计数器. |
+| `/etc/hotplug.d/net/96-capybara-wifi-traffic` | 网卡新增, 改名和移除时核对热点与无线接口的对应关系, 覆盖网桥持续在线的情况. |
 | `/etc/hotplug.d/iface/95-capybara-limits` | 由 fw4 和接口事件调用. 根据 `/etc/config/capybara` 中最多 256 条 MAC 限速设置, 在内网逻辑接口上通过 [nftables netdev 钩子](https://netfilter.org/projects/nftables/manpage.html#lbAF) 更新 `netdev capybara_limits` 表. |
 
 热点内所有设备和频段共用限速额度, 设备 MAC 限速同时生效. 上下行分别合并计算 IPv4 和 IPv6 流量. 限速使用令牌桶丢弃超额的数据包, 允许短时突发. 覆盖经过内网逻辑接口的流量, 包括访问路由器自身的流量. 同网段直连流量和部分经过 [流量分载](https://docs.kernel.org/networking/nf_flowtable.html) 的流量可能绕过限速.
@@ -122,6 +125,10 @@ nft -n list chain inet fw4 capybara_ssh
 nft -n list table inet capybara_wire
 logread -e capybara-access
 
+# WiFi 公网与局域网双向计数
+nft -n list table netdev capybara_wifi_traffic
+logread -e capybara-wifi-traffic
+
 # 设备限速
 nft -n list table netdev capybara_limits
 logread -e capybara-limits
@@ -129,13 +136,25 @@ logread -e capybara-limits
 
 ## 流量采样与归档
 
-状态页的路由器流量和设备流量均按路由器时区的自然日统计, 每天 00:00 换日. 当天及近 3, 7, 30, 90 天都包含今天, 最多保留 90 天. 开始采样的第一天按实际起算时间展示. 旧周期数据保留原日期并单独标注, 仅供逐日查看. 各档汇总和设备列表排序使用自然日数据.
+路由器, WiFi 和设备流量均按路由器时区的自然日统计, 每天 00:00 换日. 当天及近 3, 7, 30, 90 天都包含今天, 最多保留 90 天. 开始采样的第一天按实际起算时间展示. 旧周期数据保留原日期并单独标注, 仅供逐日查看. 各档汇总和设备列表排序使用自然日数据.
 
-OpenWrt cron 每个整点调用 `/usr/bin/capybara sample-traffic`. 服务启动时建立初始基准, 零点采样结算前一天, 其余整点更新 WAN 基准并补采缺失的设备分界. Web 服务停止后 cron 继续采样. 零点当分钟缺少有效采样, 无法拆分的日期会标为 "数据不完整".
+OpenWrt cron 每个整点调用 `/usr/bin/capybara sample-traffic`. 服务启动时建立初始基准, 零点采样结算前一天, 其余整点更新 WAN 和 WiFi 基准并补采缺失的设备分界. Web 服务停止后 cron 继续采样. 零点当分钟缺少有效采样, 无法拆分的日期会标为 "数据不完整".
 
 ### 路由器流量
 
 状态页默认展示近 7 天. 统计使用 WAN 网络设备的收发字节, 包含路由器自身流量. 接口名称和编号, 系统启动标识及最近读数共同用于识别重启, 断线和接口重建. 接口意外重建或掉电时, 上次采样后尚未保存的字节可能丢失. 页面刷新只在内存中续算当前值, SQLite 保存 1 条采样基准和至多 90 条日统计. 卡片底部单独显示当前 WAN 接口累计值.
+
+### WiFi 流量
+
+每个热点按终端视角计算流量. 热点接收的字节算上传, 发送的字节算下载. 双频合一的热点分别计算两个接口的增量后合计. 设备切换热点时, 已产生的流量归原热点, 后续流量归新热点.
+
+分类使用 [nftables 的 netdev 钩子](https://netfilter.org/projects/nftables/manpage.html) 在每个无线接口独立计数. 上传按目标地址, 下载按来源地址区分. 局域网包含路由器自身地址, 本地 IPv4 和 IPv6 网段, 内网下发的 IPv6 前缀, 私有地址, 链路本地地址, 组播及非 IP 帧. 其余 IP 流量计入公网. 公网值反映终端与公网地址的通信, 可能包含被防火墙拦截的尝试. [硬件分载](https://docs.kernel.org/networking/nf_flowtable.html) 和无线设备内部直转的流量可能绕过计数器.
+
+同一天的分类记录完整时, 总量等于公网与局域网之和. 升级前, 当天中途开始分类或分类计数缺失时, 总量使用[无线接口收发字节](https://docs.kernel.org/networking/statistics.html#procfs). 两种计数对链路层头部的处理可能不同. 分类依赖内核支持 netdev 的 ingress 和 egress 双向计数.
+
+各类历史从首次采样开始. 卡皮巴拉创建的热点使用分组标记关联历史, 改名和切换频段后继续累计. 原有 OpenWrt 热点按命名配置段或匿名段的网卡, 网段和 SSID 组合识别, 身份变化后重新起算.
+
+WiFi 列表刷新时用最新计数预览当天用量. 修改无线配置前补采旧接口, 保存后核对新接口. 突然断电或重建接口时, 上次采样后的部分用量可能丢失. 受影响的时段标注 "数据不完整", 保留已确认的用量. "0 B" 表示确认的零流量, "—" 表示暂时缺少可展示的读数.
 
 ### 代理流量
 
