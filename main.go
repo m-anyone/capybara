@@ -123,6 +123,7 @@ func run(addr, path string, args []string) error {
 			ctx, stop := context.WithTimeout(context.Background(), 3*time.Second)
 			defer stop()
 			_ = traffic.CaptureWAN(ctx, device, db)
+			_ = sampleProxyTraffic(ctx, device, db)
 			return powerErr
 		}
 		return configure(context.Background(), db, args[1:], os.Stdout)

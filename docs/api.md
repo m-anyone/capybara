@@ -123,6 +123,26 @@ HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423
 - `GET /api/session/traffic-reset?mac=...` 读取重置基准的 `revision`. POST 提交 `mac` 和 `revision`, 需要确认头 `X-Capybara-Confirm: reset-device-traffic`. 204 表示完成, 202 表示等待有效采样, 412 带 `X-Capybara-Reset-Changed: 1` 表示重置基准已变化.
 - `POST /api/session/traffic-setup` 提交操作前看到的状态 `expected`, 取值为 `missing`, `stopped`, `monthly` 或 `mismatch`. GET 查询进度, 收到 `changed` 后刷新服务状态并等待用户重新确认.
 
+### 代理流量
+
+[`GET /api/session/proxy-traffic`](../internal/server/proxy_traffic.go) 使用登录会话与同源校验. 例如 `?days=7&source=capybara` 查询卡皮巴拉近 7 天的代理用量. 各参数均可省略, 每个参数最多出现一次, 格式错误返回 HTTP 400.
+
+| 参数 | 取值 |
+| --- | --- |
+| `days` | 1, 3, 7 (默认), 30 或 90, 包含路由器本地当天. |
+| `source` | 设备的小写 MAC 或 `capybara`. 省略时汇总全部来源. |
+| `subscription` | 实际使用的订阅 ID, 如 `s1234567890abcdef`. 分组按选中节点所属的订阅分别累计. |
+| `date` | 路由器本地日期 `YYYY-MM-DD`. 指定后各列表只汇总这一天, 图表保留完整历史. |
+
+响应包含 `history`, `devices`, `subscriptions`, `features` 和可选的 `reason`.
+
+- `history` 同时应用来源和订阅筛选, 提供与设备流量一致的 `start`, `resetAt`, `daily`, `totals` 和 `states`. `ready` 表示完整字节数, `incomplete` 表示当前已确认的部分用量. 暂停、计数异常或日期超出范围时, `reason` 提供说明.
+- 三个列表都返回 `{id, name, upload, download}` 数组, 单位为字节. `devices` 应用订阅筛选, `subscriptions` 应用来源筛选. 已移除的订阅标注 `deleted: true`, 历史按原 ID 保留 90 天. 已选项在零流量时仍可取得名称.
+- `source=capybara` 时, `features` 按订阅筛选后列出 `dns` (代理 DNS), `test` (节点测速及未归属流量), `rules` (分流规则库更新) 和 `update` (卡皮巴拉更新). 其他来源返回空数组.
+- 多个页面在同一秒共用代理计数读数. 查询在内存中续算, 整点采样和启停时在 SQLite 事务内保存增量与计数基准.
+- 设备流量重置和忘记设备后, 代理历史继续按原 MAC 保留. 已忘记的设备标注 `deleted: true`, 最后一次别名或设备名随对应的 90 天历史到期. 同一 MAC 重连后恢复显示当前名称.
+- 持续启用期间计数器重建或错过零点结算时, 受影响的日期标为 `incomplete`. 该时段的列表保留已确认用量, `reason` 提示记录不完整.
+
 ## WiFi
 
 - `/api/session/wifi` 通过 GET 读取, POST 新增, PATCH 编辑, PUT 更新访问权限, DELETE 删除.

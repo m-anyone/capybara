@@ -17,6 +17,8 @@ import (
 )
 
 type proxyFixture struct {
+	usage       proxy.TrafficSnapshot
+	usageErr    error
 	updateProxy func(context.Context, string) (*url.URL, error)
 	devices     []proxy.Device
 	action      func(proxy.Command, io.Reader, func(proxy.Progress)) error
@@ -30,6 +32,10 @@ func (f *proxyFixture) ProgramUpdateProxy(ctx context.Context, target string) (*
 		return f.updateProxy(ctx, target)
 	}
 	return nil, nil
+}
+
+func (f *proxyFixture) Traffic(context.Context) (proxy.TrafficSnapshot, error) {
+	return f.usage, f.usageErr
 }
 
 func (f *proxyFixture) State(context.Context) (proxy.State, error) {

@@ -64,6 +64,7 @@ type api struct {
 	dohBlocked   atomic.Bool
 	testingDoH   atomic.Bool
 	proxy        proxyManager
+	proxyReads   proxyTrafficReads
 	proxyTask    proxyTask
 	dav          *rulesync.Manager
 	davTasks     syncTasks
@@ -144,6 +145,7 @@ func NewWithRuntime(client router, web fs.FS, db *store.Store, rt Runtime) Handl
 	mux.Handle(rulesSyncPath, origin.Handler(http.HandlerFunc(a.syncRequest)))
 	mux.Handle(hostsSyncPath, origin.Handler(http.HandlerFunc(a.syncRequest)))
 	mux.Handle(proxyPath, origin.Handler(http.HandlerFunc(a.proxyRequest)))
+	mux.Handle(sessionPath+"/proxy-traffic", origin.Handler(http.HandlerFunc(a.proxyTraffic)))
 	mux.Handle(proxyPath+"/upload", origin.Handler(http.HandlerFunc(a.proxyUpload)))
 	mux.Handle(sessionPath+"/devices", origin.Handler(http.HandlerFunc(a.devices)))
 	mux.Handle(sessionPath+"/device-rates", origin.Handler(http.HandlerFunc(a.deviceRates)))

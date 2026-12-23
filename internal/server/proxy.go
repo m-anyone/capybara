@@ -20,6 +20,7 @@ import (
 const proxyPath = sessionPath + "/proxy"
 
 type proxyManager interface {
+	Traffic(context.Context) (proxy.TrafficSnapshot, error)
 	State(context.Context) (proxy.State, error)
 	Devices() ([]proxy.Device, error)
 	DeviceProxyRunning(context.Context) (bool, error)
@@ -236,6 +237,9 @@ func (a *api) saveProxy(ctx context.Context, q proxy.Command) error {
 	defer cancel()
 	err := a.proxy.Execute(ctx, q, nil, nil)
 	a.proxyResult(err)
+	if err == nil && (q.Action == "subscription" || q.Action == "delete" || q.Action == "device" && q.Mode == "direct") {
+		a.sampleProxyUsage(ctx)
+	}
 	if err == nil && (q.Action == "rules" || q.Action == "rule" || q.Action == "delete-rule") {
 		a.syncAfterSave(ctx, false)
 	}
