@@ -111,6 +111,9 @@ func failureReason(action string, status int) string {
 		}
 		return "conflict"
 	case 424:
+		if action == "service.check" || action == "service.download" {
+			return "proxy"
+		}
 		if deviceIP {
 			return "device_ip_pending"
 		}

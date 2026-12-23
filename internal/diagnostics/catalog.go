@@ -70,6 +70,7 @@ var reasons = map[string]string{
 	"busy":       "系统忙",
 	"no_release": "暂无公开版本", "rate_limit": "GitHub 请求次数过多", "release": "发布文件无效",
 	"verification": "更新文件校验失败", "storage": "写入更新文件失败", "network": "连接 GitHub 失败", "restart": "新版本启动失败",
+	"proxy":         "通过代理连接 GitHub 失败",
 	"space":         "在线升级所需存储空间不足",
 	"management":    "管理端口防火墙安装或核验失败",
 	"not_installed": "流量服务未安装", "stopped": "流量服务未运行", "daily": "流量统计周期需要调整",

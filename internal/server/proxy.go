@@ -23,6 +23,7 @@ type proxyManager interface {
 	State(context.Context) (proxy.State, error)
 	Devices() ([]proxy.Device, error)
 	DeviceProxyRunning(context.Context) (bool, error)
+	ProgramUpdateProxy(context.Context, string) (*url.URL, error)
 	Check(proxy.Command) error
 	UploadSize(revision string) (int64, error)
 	Execute(context.Context, proxy.Command, io.Reader, func(proxy.Progress)) error
@@ -161,7 +162,7 @@ func readProxyCommand(w http.ResponseWriter, r *http.Request) (proxy.Command, bo
 		fields["original"] = &optionalField{&original}
 	case "delete-rule":
 		fields["original"] = &original
-	case "rule-update-target":
+	case "rule-update-target", "program-update-target":
 		// 明确提交空字符串才切回直连, 区分 JSON null.
 		fields["target"] = &updateTarget
 	case "delete", "refresh", "test":
@@ -184,8 +185,8 @@ func readProxyCommand(w http.ResponseWriter, r *http.Request) (proxy.Command, bo
 		w.WriteHeader(http.StatusBadRequest)
 		return q, false
 	}
-	if q.Action == "rule-update-target" {
-		if updateTarget == nil {
+	if q.Action == "rule-update-target" || q.Action == "program-update-target" {
+		if updateTarget == nil || q.Action == "program-update-target" && *updateTarget != "" && !proxy.ValidOutletID(*updateTarget) {
 			w.WriteHeader(400)
 			return q, false
 		}
@@ -208,7 +209,7 @@ func (a *api) proxyRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(95 * time.Second))
 	switch q.Action {
-	case "subscription", "group", "subscription-order", "group-order", "device", "delete", "rules", "rule", "delete-rule", "rule-update-target":
+	case "subscription", "group", "subscription-order", "group-order", "device", "delete", "rules", "rule", "delete-rule", "rule-update-target", "program-update-target":
 		finish := a.beginActivity(w, sharedChange)
 		if finish == nil {
 			proxyError(w, proxy.ErrBusy)

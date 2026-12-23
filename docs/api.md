@@ -88,7 +88,7 @@ HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423
 
 [代理接口](../internal/server/proxy.go)要求同源请求和已登录的会话 Cookie. POST 另需 `X-Capybara-Request: 1`, 非浏览器客户端应携带与管理页面协议和主机一致的 `Origin`.
 
-- `GET /api/session/proxy` 返回 `service`, `task`, `subscriptions`, `subscriptionOrderRevision`, `groups`, `groupOrderRevision`, `devices` 和 `rules`. 订阅和分组分别按标签顺序返回, 各自的排序版本仅由对应的 ID 列表及顺序决定. 可选的 `rules.remarks` 以 `rules.direct` 或 `rules.proxy` 中的规范地址为键, 仅包含有备注的规则. 订阅地址与控制器口令仅保存在路由器. 时间使用 Unix 秒, 节点延迟使用毫秒, 流量和速率分别使用字节和字节每秒.
+- `GET /api/session/proxy` 返回 `service`, `task`, `subscriptions`, `subscriptionOrderRevision`, `groups`, `groupOrderRevision`, `devices`, `rules`, `programUpdateTarget` 和 `programUpdateRevision`. 订阅和分组分别按标签顺序返回, 各自的排序版本仅由对应的 ID 列表及顺序决定. 可选的 `rules.remarks` 以 `rules.direct` 或 `rules.proxy` 中的规范地址为键, 仅包含有备注的规则. 订阅地址与控制器口令仅保存在路由器. 时间使用 Unix 秒, 节点延迟使用毫秒, 流量和速率分别使用字节和字节每秒.
 - `POST /api/session/proxy` 提交最多 256 KiB 的 JSON 对象, 包含 `action`, 对应资源的原 `revision` 和下表所列字段. 新建订阅或分组时省略 `id` 并传空字符串版本, 首次设置某个 MAC 也传空字符串版本.
 - `POST /api/session/proxy/upload?revision=...` 携带 `service.packageRevision`, 以 `application/octet-stream` 原样提交 `service.downloadUrl` 对应的压缩包, `Content-Length` 为 `service.size`. 首次安装或同版本重装后启用, 升级时保留原启停状态.
 
@@ -103,6 +103,7 @@ HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423
 | `delete-rule` | `rules.revision` | 传入 `original: {mode, value, remark?}` 删除规则及其备注. 单条操作在写锁内核对原值, 原备注和目标地址, 其它条目可独立修改. |
 | `rules` | `rules.revision` | 兼容整表提交, `direct` 和 `proxy` 为两个完整的字符串数组, 按规范地址保留现有备注. |
 | `rule-update-target` | `rules.updateRevision` | `target` 为已有的订阅或分组 ID, 空字符串表示直连. 手动和每日更新共用此出口, GET 在 `rules.updateTarget` 返回选中的 ID, 直连时省略. |
+| `program-update-target` | `programUpdateRevision` | `target` 为已有的订阅或分组 ID, 空字符串表示直连. GET 在 `programUpdateTarget` 返回当前值. 卡皮巴拉与规则库分别保存更新出口. |
 | `delete` | 订阅或分组 | 对应的 `id`. |
 | `refresh`, `test` | 订阅 | 订阅 `id`, 分别执行更新和延迟检测. |
 | `refresh-rules` | `rules.updateRevision` | 按已保存的出口更新域名和 IP 规则库. |
@@ -147,6 +148,7 @@ HTTP 409 表示受管配置冲突, 412 表示任务版本或时区已变更, 423
 
 ## 程序与固件更新
 
-- `/api/session/update` 使用 GET 读取本机更新状态. 开发版返回空的 `current` 和 `supported: false`, 三种更新操作均返回 HTTP 422. 正式版通过 POST 按顺序执行 `check`, `download` 和 `restart`. 下载和重启需携带已检查的版本号.
+- `/api/session/update` 使用 GET 读取本机更新状态. 开发版返回空的 `current` 和 `supported: false`, 三种更新操作均返回 HTTP 422. 正式版通过 POST 按顺序执行 `check`, `download` 和 `restart`. 下载和重启需携带已检查的 `version`, 仅接受高于当前版本的正式版.
+- `check` 和 `download` 的 `target` 取自 `GET /api/session/proxy` 返回的 `programUpdateTarget`, 省略或传空字符串表示直连. HTTP 409 时重新核对版本和出口, 424 时检查 Mihomo 服务和出口, 503 时等待当前任务完成. 代理连接失败时任务返回 `reason: "proxy"`. `restart` 使用已校验的本地程序, 只需提交 `action` 和 `version`.
 - `/api/session/firmware` 使用 GET 读取本机 OpenWrt 版本和任务进度. POST 提交 `action` 和 `expected`, 分别为 `check`, `setup`, `download`, `install` 中的一项及上次读取的 `revision`. HTTP 202 表示已受理, 412 时重新读取并确认, 423 时等待冲突的任务完成.
 - 在支持[保留 ext4 容量](openwrt.md#保留-ext4-根文件系统容量)的设备上, 固件状态的 `rootBytes` 表示当前根文件系统的总字节数, 包括文件系统开销. 分区信息与目标容量由服务端读取并绑定到 `revision`. 下载进度中的 `size` 表示已下载的镜像字节数.
