@@ -21,7 +21,7 @@ func (j Job) Auto(ctx context.Context) error {
 		return err
 	}
 	defer release()
-	on, err := j.device.RuleSyncEnabled(j.hosts)
+	on, err := j.enabled()
 	if err != nil || !on {
 		return err
 	}
@@ -76,7 +76,7 @@ func (j Job) sync(ctx context.Context, c settings, s *saved, cmd Command) error 
 				return err
 			}
 		}
-		local, revision, err := j.local(ctx)
+		local, revision, err := j.local(ctx, s)
 		if err != nil {
 			return err
 		}
@@ -84,7 +84,7 @@ func (j Job) sync(ctx context.Context, c settings, s *saved, cmd Command) error 
 		if err != nil || next == nil {
 			return err
 		}
-		if !equalRules(local, next) {
+		if !j.equalRules(local, next) {
 			// 本机先走原有事务并核验. 断电后按两端实际内容决定合并基线.
 			s.Pending = &pending{revision, next, remote}
 			if err := j.save(*s); err != nil {
@@ -95,16 +95,16 @@ func (j Job) sync(ctx context.Context, c settings, s *saved, cmd Command) error 
 			}
 			s.Pending = nil
 		}
-		if missing || !equalRules(next, remote) {
+		if missing || !j.equalRules(next, remote) {
 			// 记录本次已纳入本机的远端版本. 条件写入失败后可在这个版本上重放本地差异.
 			if !missing {
 				s.Base = remote
 			}
-			current, _, err := j.local(ctx)
+			current, _, err := j.local(ctx, s)
 			if err != nil {
 				return err
 			}
-			if !equalRules(current, next) {
+			if !j.equalRules(current, next) {
 				if cmd.Action == "resolve" || cmd.Action == "restore" {
 					return ErrChanged
 				}
@@ -139,6 +139,9 @@ func (j Job) sync(ctx context.Context, c settings, s *saved, cmd Command) error 
 func (j Job) compare(s *saved, cmd Command, local []item, revision string, remote []item, etag string) ([]item, error) {
 	if local == nil {
 		if len(s.Base) > 0 || len(s.Upload) > 0 {
+			if j.feeds {
+				return nil, errors.New("本机域名订阅配置文件缺失, 请恢复后同步")
+			}
 			return nil, errors.New("本机代理配置文件缺失, 请恢复后同步")
 		}
 		local = []item{}
@@ -159,9 +162,9 @@ func (j Job) compare(s *saved, cmd Command, local []item, revision string, remot
 	}
 	if s.Upload != nil {
 		// 上次写入的响应丢失, 且远端又有修改时, 逐条确认才能避免回填已删除的记录.
-		if equalRules(remote, s.Upload) {
+		if j.equalRules(remote, s.Upload) {
 			s.Base = s.Upload
-		} else if !equalRules(remote, s.Base) {
+		} else if !j.equalRules(remote, s.Base) {
 			s.Review = true
 		}
 	}

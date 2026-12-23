@@ -23,13 +23,13 @@ func (j Job) recoverLocal(ctx context.Context, s *saved) error {
 	if p == nil {
 		return nil
 	}
-	current, rev, err := j.local(ctx)
+	current, rev, err := j.local(ctx, s)
 	if err != nil {
 		return err
 	}
-	if equalRules(current, p.Target) {
+	if j.equalRules(current, p.Target) {
 		// UCI 原子提交后可能还没重载 dnsmasq, 原有 SetHosts 重试会补做此步.
-		if j.hosts {
+		if j.hosts && !j.extended() {
 			if err := j.apply(ctx, p.Before, p.Target); err != nil {
 				return err
 			}
@@ -65,8 +65,7 @@ func (m *Manager) Recover(ctx context.Context) error {
 		return err
 	}
 	var result error
-	for _, hosts := range []bool{false, true} {
-		j := m.For(hosts)
+	for _, j := range m.jobs() {
 		if s, err := j.state(c); err != nil {
 			result = errors.Join(result, err)
 		} else if s.Pending != nil || s.Owner != "" {

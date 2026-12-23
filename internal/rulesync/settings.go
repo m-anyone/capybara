@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"capybara/internal/dnsconfig"
 	"capybara/internal/openwrt"
 	"capybara/internal/proxy"
 	"capybara/internal/webdav"
@@ -31,18 +32,20 @@ type Manager struct {
 	root   string
 	device Device
 	rules  Rules
+	dns    *dnsconfig.Manager
 }
 
 func New(root string, device Device, rules Rules) *Manager {
-	return &Manager{root, device, rules}
+	return &Manager{root: root, device: device, rules: rules}
 }
 
 type Job struct {
 	*Manager
 	hosts bool
+	feeds bool
 }
 
-func (m *Manager) For(hosts bool) Job { return Job{m, hosts} }
+func (m *Manager) For(hosts bool) Job { return Job{Manager: m, hosts: hosts} }
 
 type Settings struct {
 	Revision    string `json:"revision"`
@@ -61,8 +64,8 @@ func (m *Manager) Settings() (Settings, error) {
 }
 
 func (m *Manager) Configure(ctx context.Context, action, revision string, cfg webdav.Config) (Settings, error) {
-	for _, hosts := range []bool{false, true} {
-		release, err := m.For(hosts).lock()
+	for _, j := range m.jobs() {
+		release, err := j.lock()
 		if err != nil {
 			return Settings{}, err
 		}
@@ -100,19 +103,18 @@ func (m *Manager) Configure(ctx context.Context, action, revision string, cfg we
 	}
 	if cfg.Address != s.Config.Address || cfg.Username != s.Config.Username {
 		if action == "clear" {
-			for _, hosts := range []bool{false, true} {
-				enabled, err := m.device.RuleSyncEnabled(hosts)
+			for _, j := range m.jobs() {
+				enabled, err := j.enabled()
 				if err != nil {
 					return Settings{}, err
 				}
 				if enabled {
-					return Settings{}, errors.New("请先关闭分流规则和域名映射的 WebDAV 同步")
+					return Settings{}, errors.New("请先关闭分流规则, 域名规则和订阅的 WebDAV 同步")
 				}
 			}
 		}
 		// 更换目录或账号前清理旧目录的锁. 仅更新密码时保留端点, 可用新凭据重试清理.
-		for _, hosts := range []bool{false, true} {
-			j := m.For(hosts)
+		for _, j := range m.jobs() {
 			prev, err := j.state(s)
 			if err != nil {
 				return Settings{}, err

@@ -48,7 +48,7 @@ func newDirectory(t *testing.T) *directory {
 		}
 		name := strings.TrimPrefix(r.URL.Path, "/user/")
 		marker := d.move && strings.HasPrefix(name, "capybara-")
-		if strings.Contains(name, "/") || name != "hosts.json" && name != "proxy-rules.json" && !strings.HasPrefix(name, "capybara-test-") && !marker {
+		if strings.Contains(name, "/") || name != "hosts.json" && name != "dns-subscriptions.json" && name != "proxy-rules.json" && !strings.HasPrefix(name, "capybara-test-") && !marker {
 			t.Errorf("错误路径 %q", r.URL.Path)
 			w.WriteHeader(403)
 			return

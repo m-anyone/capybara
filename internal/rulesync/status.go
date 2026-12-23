@@ -42,13 +42,13 @@ func (j Job) inspect(ctx context.Context) (Status, string, error) {
 	if err != nil {
 		return Status{}, "", err
 	}
-	cron, err := j.device.RuleSyncSchedule(ctx, j.hosts)
+	cron, err := j.schedule(ctx)
 	if err != nil {
 		return Status{}, "", err
 	}
 	s := Status{Configured: c.Config.Address != "", Enabled: cron.Enabled, Cron: cron.Cron, NextAt: cron.NextAt, LastAt: state.LastAt}
 	s.cleanup = state.Owner != ""
-	s.Revision = openwrt.Revision([]any{c.Revision, j.hosts, cron.Revision, state.Missing, state.Conflict})
+	s.Revision = openwrt.Revision([]any{c.Revision, j.Resource(), cron.Revision, state.Missing, state.Conflict})
 	if s.Enabled {
 		s.Error = state.Error
 		s.Missing = state.Missing != ""
@@ -90,7 +90,7 @@ func (j Job) Start(ctx context.Context, cmd Command) (func(context.Context) erro
 		if cmd.Action == "enable" && s.Enabled || cmd.Action != "enable" && !s.Enabled {
 			return nil, ErrChanged
 		}
-		err = j.device.SetRuleSyncSchedule(ctx, j.hosts, on, expected)
+		err = j.setSchedule(ctx, on, expected)
 		if err != nil || (!on && !s.cleanup) {
 			return nil, err
 		}
@@ -123,6 +123,6 @@ func (j Job) Start(ctx context.Context, cmd Command) (func(context.Context) erro
 }
 
 func (j Job) Enabled() bool {
-	enabled, err := j.device.RuleSyncEnabled(j.hosts)
+	enabled, err := j.enabled()
 	return err == nil && enabled
 }

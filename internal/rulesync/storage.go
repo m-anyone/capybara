@@ -96,6 +96,9 @@ func (j Job) running() bool {
 }
 
 func (j Job) file() string {
+	if j.feeds {
+		return "webdav-dns-subscriptions.json"
+	}
 	if j.hosts {
 		return "webdav-hosts.json"
 	}
@@ -125,6 +128,14 @@ func (j Job) state(c settings) (saved, error) {
 	}
 	if s.Owner != "" && (!s.UseMove || !openwrt.ValidRevision(s.Owner)) {
 		return saved{}, ErrStorage
+	}
+	if j.hosts && j.extended() {
+		s.Base = upgradeHosts(s.Base)
+		s.Upload = upgradeHosts(s.Upload)
+		if s.Pending != nil {
+			s.Pending.Target = upgradeHosts(s.Pending.Target)
+			s.Pending.Remote = upgradeHosts(s.Pending.Remote)
+		}
 	}
 	if (s.Base != nil && j.validate(s.Base) != nil) || (s.Upload != nil && j.validate(s.Upload) != nil) || (s.Pending != nil && !j.validPending(s.Pending)) {
 		return saved{}, ErrStorage
