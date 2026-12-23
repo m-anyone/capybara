@@ -19,7 +19,7 @@ var wifiMeterShell = `(
 ` + wifiMeterProgram + `
 CAPYBARA_WIFI_METER
 ) || logger -t capybara-wifi-traffic 'Failed to refresh WiFi traffic counters'
-`
+` + deviceMeterShell
 
 // 共享网桥保持在线时可能只有网卡事件. 等待 netifd 公布 AP 后再核实所有接口,
 // 后台任务关闭继承的标准流, 让 hotplug 继续处理其它网卡.
