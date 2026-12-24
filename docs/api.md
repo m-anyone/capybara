@@ -93,8 +93,8 @@ SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/
 | `POST /reboot` | 提交重启预设的 `id` 和 `revision`. 受理返回 202, 系统忙返回 423, 重复请求返回 429. 断线后通过会话状态核对重启结果. |
 | `POST /delete` | 提交 `id`, 任务 `revision` 和打开删除确认框时的 `backupRevision`. 自动备份开启时取 `GET /backup` 的 `deleteRevision`, 同时登记对应远程删除. 关闭时传空串. 成功返回 204. |
 | `POST /repair` | 提交 `id` 和 `revision`, 恢复已启用计划的 cron 服务, 成功返回 204. |
-| `GET /backup` | 返回 `revision`, `configured`, `enabled`, `running`, `lastAt`, `nextAt` 及可选的 `cron`, `error`. 开启时另带 `deleteRevision`, 用于核对删除目标. |
-| `POST /backup` | 提交 `action` (`enable`, `disable`, `sync`, `repair`) 和 `GET /backup` 的 `revision`. 返回当前状态, 后台上传期间轮询 GET. |
+| `GET /backup` | 返回 [WebDAV 任务状态](#webdav-同步), 自动备份开启时另带 `deleteRevision`, 用于核对删除目标. |
+| `POST /backup` | 提交 `action` (`enable`, `disable`, `sync`, `schedule`, `repair`) 和 `GET /backup` 的 `revision`. 仅 `schedule` 附带 `plan`. 返回当前状态, 后台上传期间轮询 GET. |
 | `POST /remote` | 提交 `{}`, 返回 `tasks` 数组. 每项为[备份内容](webdav.md#定时任务备份)及 `local` (本机已有该 ID) 和单条远程 `revision`. |
 | `POST /restore` | 提交 `id`, 已核对的远程 `revision` 和本机 `timezone`. 在本机按原 ID 新建任务, 全部计划关闭. 返回 `id`. |
 | `POST /history` | 提交 `id` 获取单个任务最近 100 条记录. 空串返回所有定时任务最近 30 条记录. |
@@ -193,9 +193,11 @@ HTTP 409 表示受管配置冲突, 412 表示任务, 备份目标或时区已变
 [使用与文件格式](webdav.md). 各接口均需登录和同源校验. 写操作均使用 POST 和 JSON, 带 `X-Capybara-Request: 1`.
 
 - `GET /api/session/webdav` 返回 `revision`, `address`, `username` 和 `hasPassword`. POST 提交 `action` (`test`, `save`, `clear`), 当前 `revision`, `address`, `username`, `password`. 测试使用本次草稿并返回已保存设置, 清除时三个文本字段传空字符串.
-- `GET /api/session/proxy/rules-sync`, `GET /api/session/hosts/sync` 和 `GET /api/session/dns-subscriptions/sync` 分别返回 `revision`, `configured`, `enabled`, `running`, `lastAt` 和 `nextAt` (Unix 秒, 0 表示暂无). 可选字段有 `error`, `cron`, `missing` 和 `conflicts`. 每个冲突包含 `id` 以及上次同步, 本地, 远端三份记录 `base`, `local`, `remote`. 缺少的记录表示该端没有此项.
+- `GET /api/session/proxy/rules-sync`, `GET /api/session/proxy/outlets-sync`, `GET /api/session/hosts/sync`, `GET /api/session/dns-subscriptions/sync` 和 `GET /api/session/tasks/backup` 分别返回任务版本 `revision`, 连接版本 `connectionRevision`, `configured`, `enabled`, `running`, 周期 `plan`, 上次成功时间 `lastAt` 和下次定时执行时间 `nextAt` (Unix 秒, 0 表示暂无). 可选字段有路由器时区 `timezone`, `error` 和 cron 服务状态 `cron`. 双向同步另有可选的 `missing` 和 `conflicts`. 每个冲突包含 `id` 以及上次同步, 本地, 远端三份记录 `base`, `local`, `remote`. 缺少的记录表示该端没有此项.
+- 所有同步和备份任务均支持 `schedule` 修改周期并保留自动开关. 仅此操作提交 `plan`, 例如 `{"kind":"week","time":"08:30","day":1}`. `kind` 可选 `hour`, `daily`, `week`. `time` 使用 24 小时制 `HH:MM`, 每小时的小时位填 `00`. 每周的 `day` 为 0 到 6 (周日到周六), 其余周期填 0. `enabled` 关闭时仍可用 `sync` 执行一次, 双向同步支持继续处理冲突和恢复丢失的文件.
 - 自定义订阅排序冲突的每份记录包含 `order` 数组, 按对应顺序列出双方共有订阅的 `id` 和 `name`. 此项冲突可与订阅内容冲突分别选择.
-- 同路径 POST 提交 `action` (`enable`, `disable`, `sync`, `resolve`, `restore`, `repair`), 原 `revision` 和 `choices`. 处理冲突时用 `choices` 将每个冲突 ID 映射到 `local` 或 `remote`, 其余操作传 `{}`. 请求返回当前状态, 后台同步期间轮询 GET. 状态过期返回 412, 正在处理时返回 423. 系统恢复任务 ID 为 `rules-sync`.
+- 代理订阅与分组共用 `/api/session/proxy/outlets-sync`. 订阅冲突的 `proxySubscription` 包含 `id`, `name`, `autoUpdate`, `updateHours` 和脱敏地址版本 `addressRevision`. 分组冲突的 `proxyGroup` 包含 `id`, `name`, `strategy` 和有序的 `members`, 每个成员附带来源名称 `subscriptionName`. 两种标签的排序冲突分别用 `order` 表示, 可根据 ID 前缀 `s` 或 `g` 区分.
+- 各双向同步的同路径 POST 提交 `action` (`enable`, `disable`, `schedule`, `sync`, `resolve`, `restore`, `repair`), 原 `revision` 和 `choices`. 处理冲突时用 `choices` 将每个冲突 ID 映射到 `local` 或 `remote`, 其余操作传 `{}`. 请求返回当前状态, 后台同步期间轮询 GET. 状态过期返回 412, 正在处理时返回 423. 系统恢复任务 ID 为 `rules-sync`.
 
 ## 服务设置与恢复
 

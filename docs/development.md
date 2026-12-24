@@ -90,7 +90,7 @@ capybara config -session-ttl 72h
 
 ### WebDAV 同步测试
 
-在项目根目录执行 `go test -race ./internal/webdav ./internal/rulesync ./internal/server ./internal/openwrt ./internal/proxy ./internal/firmware`. 用例通过本机临时 HTTP 服务模拟两台路由器共用一个目录, 覆盖条件写入, 离线删除, 逐条冲突确认, DNS 重载中断, 计划恢复和备份. 前端构建后在 `web` 目录执行 `node --test tests/browser/webdav.test.ts tests/browser/taskBackup.test.ts` 检查手机和桌面交互.
+在项目根目录执行 `go test -race ./internal/webdav ./internal/rulesync ./internal/server ./internal/openwrt ./internal/proxy ./internal/firmware`. 用例通过本机临时 HTTP 服务模拟两台路由器共用一个目录, 覆盖条件写入, 离线删除, 逐条冲突确认, DNS 重载中断, 计划恢复和备份. 前端构建后在 `web` 目录执行 `node --test tests/browser/webdav.test.ts tests/browser/outletSync.test.ts tests/browser/taskBackup.test.ts tests/browser/syncPlan.test.ts` 检查手机和桌面交互.
 
 在 OpenWrt ARM64 调试机验证独立命令时, 先在开发机编译 `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go test -c -ldflags="-s -w" -o build/webdav-openwrt.test .`. 将测试程序放到调试虚拟机的私有临时目录, 执行以下命令.
 
@@ -98,7 +98,7 @@ capybara config -session-ttl 72h
 CAPYBARA_TEST_WEBDAV=1 ./webdav-openwrt.test -test.run '^TestWebDAVStandaloneOpenWrt$' -test.timeout=60s -test.v
 ```
 
-[集成测试](../sync_webdav_linux_test.go)为每次调用创建独立进程, 在临时根目录将旧版每小时计划迁移到每日计划, 重复启动后检查 cron 只重载一次. 通过回环 WebDAV 服务和真实 UCI 验证下载, 重复执行, 保留管理员记录及上传本机修改. 测试用 cron 和 dnsmasq 脚本记录重载次数. 任务备份用例验证独立进程间的上传, 删除回执, 停用后保留副本及逐条恢复. 恢复重启预设后检查原 ID, 关闭的计划, root 任务表和 ubus 调用记录.
+[集成测试](../sync_webdav_linux_test.go)为每次调用创建独立进程, 在临时根目录将旧版每小时计划迁移到每日计划, 再设置每小时备份, 重复启动后核对周期和 cron 重载次数. 通过回环 WebDAV 服务和真实 UCI 验证下载, 重复执行, 保留管理员记录及上传本机修改. 测试用 cron 和 dnsmasq 脚本记录重载次数. 代理同步用例验证独立进程应用订阅和分组, 保护本机 DoH 引用, 并在更换出口后重试删除. 任务备份用例验证独立进程间的上传, 删除回执, 停用后保留副本, 逐条恢复和手动备份. 恢复重启预设后检查原 ID, 关闭的计划, root 任务表和 ubus 调用记录.
 
 ### 代理集成测试
 
