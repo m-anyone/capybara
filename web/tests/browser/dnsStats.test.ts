@@ -11,7 +11,7 @@ after(async () => { await browser?.close(); });
 
 async function open(t: TestContext, width: number, empty = false) {
   const page = await browser.newPage({
-    viewport: { width, height: width < 980 ? 640 : 900 }, hasTouch: true, isMobile: width < 980, reducedMotion: "reduce", locale: "zh-CN",
+    viewport: { width, height: width < 980 ? 640 : 900 }, hasTouch: true, isMobile: width < 980, reducedMotion: "reduce", locale: "zh-CN", timezoneId: "America/Los_Angeles",
   });
   t.after(() => page.close());
   page.setDefaultTimeout(5500);
@@ -74,17 +74,24 @@ async function open(t: TestContext, width: number, empty = false) {
 }
 
 for (const width of [320, 390, 1280]) {
-  test(width + "px 共享统计范围, 指标切换, 手机点选和键盘选时, 时间轴完整显示", async t => {
+  test(width + "px 共享统计范围, 指标切换, 手机点选和键盘选日, 时间轴完整显示", async t => {
     const { page, card, doh, openRules, reads } = await open(t, width);
-    assert.deepEqual(reads, ["24h"]);
+    assert.deepEqual(reads, ["7d"]);
+    assert.deepEqual(await card.locator(".traffic-range button").allTextContents(), ["当天", "近3天", "近7天", "近30天", "近90天"]);
+    assert.equal(await card.locator('.traffic-range [aria-pressed="true"]').innerText(), "近7天");
+    await card.getByText("按路由器时间每天 00:00 起算").waitFor();
     assert.equal(await page.locator(".host-list,.doh-card").count(), 0);
     await card.getByText("规则服务运行中").waitFor();
     await doh.getByText("运行正常").waitFor();
-    await doh.getByText("99.72%").waitFor();
-    await card.getByText("20.23%").waitFor();
+    await doh.getByText("99.75%").waitFor();
+    await card.getByText("18.5%").waitFor();
     const chart = card.getByRole("slider");
+    await card.locator("time").getByText("2026-12-23").waitFor();
+    await card.getByRole("button", { name: "前一天" }).tap();
+    await card.locator("time").getByText("2026-12-22").waitFor();
+    await card.getByRole("button", { name: "后一天" }).tap();
     await chart.tap();
-    assert.ok(Number(await chart.getAttribute("aria-valuenow")) < 200);
+    assert.ok(Number(await chart.getAttribute("aria-valuenow")) < 7);
     await chart.press("Home");
     assert.equal(await chart.getAttribute("aria-valuenow"), "1");
     await chart.press("ArrowRight");
@@ -93,20 +100,24 @@ for (const width of [320, 390, 1280]) {
     await doh.getByRole("slider", { name: "平均探测延迟趋势" }).waitFor();
     await card.getByRole("button", { name: /拦截率/ }).tap();
     await card.getByRole("slider", { name: "拦截率趋势" }).waitFor();
-    for (const [label, size] of [["1 小时", 60], ["30 天", 30], ["7 天", 168]] as const) {
+    await card.getByRole("button", { name: "当天" }).tap();
+    await card.getByText("42,900 次").waitFor();
+    assert.equal(await page.locator(".dns-trend,button.dns-metric").count(), 0);
+    assert.equal(await doh.locator('.traffic-range [aria-pressed="true"]').innerText(), "当天");
+    for (const [label, size] of [["近3天", 3], ["近30天", 30], ["近90天", 90], ["近7天", 7]] as const) {
       await card.getByRole("button", { name: label, exact: true }).tap();
       await card.locator('[role="slider"][aria-valuemax="' + size + '"]').waitFor();
       assert.equal(await doh.getByRole("button", { name: label, exact: true }).getAttribute("aria-pressed"), "true");
       assert.ok(await page.locator(".dns-dates:visible span").evaluateAll(els => els.length >= 6 && els.every(e => e.clientHeight <= 17)));
-      assert.ok(await page.locator(".dns-card,.dns-summary,.dns-range,.dns-ranking,.dns-metric").evaluateAll(els =>
+      assert.ok(await page.locator(".dns-card,.dns-summary,.traffic-range,.dns-ranking,.dns-metric").evaluateAll(els =>
         els.every(el => el.scrollWidth <= el.clientWidth + 1)));
     }
-    assert.deepEqual(reads, ["24h", "1h", "30d", "7d"]);
+    assert.deepEqual(reads, ["7d", "1d", "3d", "30d", "90d", "7d"]);
     const rules = await openRules();
-    await rules.getByText(/近 7 天 命中/).first().waitFor();
+    await rules.getByText(/近7天命中/).first().waitFor();
     await rules.getByRole("tab", { name: "订阅" }).tap();
-    await rules.getByText(/近 7 天 命中.*拦截/).first().waitFor();
-    assert.deepEqual(reads, ["24h", "1h", "30d", "7d"]);
+    await rules.getByText(/近7天命中.*拦截/).first().waitFor();
+    assert.deepEqual(reads, ["7d", "1d", "3d", "30d", "90d", "7d"]);
   });
 }
 
@@ -121,7 +132,7 @@ test("增强统计按用户选择启用, 估算排行独立于时段, 关闭后�
   await enhanced.getByText("192.168.1.100").waitFor();
   await enhanced.getByRole("button", { name: /查看全部/ }).tap();
   assert.equal(await enhanced.getByRole("listitem").count(), 20);
-  await card.getByRole("button", { name: "7 天", exact: true }).tap();
+  await card.getByRole("button", { name: "近3天", exact: true }).tap();
   await enhanced.getByText("ads.example.org").waitFor();
   await toggle.tap();
   await enhanced.getByText("ads.example.org").waitFor({ state: "hidden" });
@@ -158,8 +169,8 @@ test("只有探测数据时可用率仍可查看, 规则默认打开自定义, �
 
 test("折叠侧栏可切换 DNS 子页, 加密 DNS 独立加载, 浏览器返回时保留概览时段", async t => {
   const { page, card, reads } = await open(t, 1280);
-  await card.getByRole("button", { name: "7 天", exact: true }).tap();
-  await card.locator('[role="slider"][aria-valuemax="168"]').waitFor();
+  await card.getByRole("button", { name: "近3天", exact: true }).tap();
+  await card.locator('[role="slider"][aria-valuemax="3"]').waitFor();
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button("收起侧边栏").tap();
   await button("DNS").tap();
@@ -168,9 +179,9 @@ test("折叠侧栏可切换 DNS 子页, 加密 DNS 独立加载, 浏览器返回
   await button("添加服务商").waitFor();
   assert.equal(new URL(page.url()).hash, "#dns-doh");
   assert.equal(await page.locator(".dns-overview,.host-list").count(), 0);
-  assert.deepEqual(reads, ["24h", "7d"]);
+  assert.deepEqual(reads, ["7d", "3d"]);
   await page.goBack();
-  await card.locator('[role="slider"][aria-valuemax="168"]').waitFor();
+  await card.locator('[role="slider"][aria-valuemax="3"]').waitFor();
   await button("展开侧边栏").tap();
   assert.equal(await page.locator('#dns-menu [aria-current="page"]').innerText(), "概览");
   await button("域名规则").tap();

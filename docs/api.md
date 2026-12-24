@@ -69,9 +69,10 @@ SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/
 
 ## DNS 统计
 
-`GET /api/session/dns-stats?range=24h` 返回域名规则与 DoH 共用的统计. 支持 `1h`, `24h` (默认), `7d`, `30d`, 对应 60 秒, 300 秒, 3600 秒和 86400 秒的 `step`. 时间戳采用 Unix 秒.
+`GET /api/session/dns-stats?range=7d` 返回域名规则与 DoH 共用的统计. 支持 `1d` (当天), `3d`, `7d` (默认), `30d` 和 `90d`, 均包含当天. 原来请求 `1h` 或 `24h` 的客户端可改用 `1d` 查看当天累计.
 
-- `points` 按时间升序排列. `at` 为一段时间的起点, `rules`, `doh`, `upstream` 分别标记规则计数, 健康检查和上游计数是否有采样.
+- `start` 为路由器当天零点的 RFC 3339 时间, 含时区偏移. `points` 按日期升序排列, 每天一个点. `step` 为 86400, `at` 为各天起点的 Unix 秒数, 夏令时切换时相邻起点的实际间隔随之变化.
+- `rules`, `doh`, `upstream` 分别标记当天规则计数, 健康检查和上游计数是否有采样.
 - `queries`, `blocked`, `mapped`, `allowed` 为设备查询, 本地拦截, 映射和显式放行量. `requests`, `failures` 为 DoH 上游查询和失败量. `checks`, `healthy`, `latencyMs`, `latencyCount` 为检查轮数, 成功轮数, 成功探测总毫秒数和次数. `fallbacks`, `fallbackSeconds` 为进入回退的次数和持续秒数.
 - `sources` 按订阅 ID 或 `manual` 汇总拦截量. `hits` 按 `匹配方式:规则名` 汇总自定义规则命中, `subscriptionHits` 按订阅 ID 汇总全部命中. `live` 表示规则服务可用, `sampledAt` 为最近一次定时采样, `warning` 为可选的采样提示.
 - `enhanced` 和 `revision` 表示本机增强统计开关与版本. `domains` 和 `devices` 为从 `since` 起累计的拦截排行, 每项有 `name` 和 `count`. 详见[统计口径](dns-runtime.md#dns-统计).
