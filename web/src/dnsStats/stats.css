@@ -1,11 +1,15 @@
+.dns-card { padding: 24px 26px; gap: 16px; font-size: 14px; overflow-wrap: anywhere; }
+.dns-card .card__title { flex-wrap: wrap; }
+@media (max-width: 680px) {
+  .dns-card { padding: 16px; gap: 14px; }
+}
 .dns-summary, .dns-rankings {
   container-type: inline-size;
   font-variant-numeric: tabular-nums;
 }
 .dns-summary, .dns-ranking { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
-.doh-card .dns-summary { border-block: 1px solid var(--separator); padding-block: 12px; }
 .dns-heading { display: flex; gap: 8px; font-size: 15px; font-weight: 600; align-items: center; min-height: 32px; }
-.dns-heading svg, .dns-summary .activity { color: var(--accent); }
+.dns-heading svg { color: var(--accent); }
 .dns-range .button { padding-inline: 12px; }
 .dns-metrics {
   display: grid;
@@ -65,7 +69,7 @@
 .dns-dates span:first-child { transform: none; }
 .dns-dates span:last-child { transform: translateX(-100%); }
 .dns-dates:last-child { display: none; }
-.dns-rankings { display: flex; flex-wrap: wrap; gap: 24px; padding-top: 16px; border-top: 1px solid var(--separator); }
+.dns-rankings { display: flex; flex-wrap: wrap; gap: 24px; }
 .dns-ranking { flex: 1; min-width: 0; }
 .dns-ranking + .dns-ranking { border-left: 1px solid var(--separator); padding-left: 24px; }
 .dns-ranking .host-line { min-height: 32px; }

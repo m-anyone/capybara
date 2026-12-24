@@ -13,7 +13,7 @@ import { StatusActions } from "../status/StatusActions";
 import { StatusPage } from "../status/StatusPage";
 import { useStatus } from "../status/useStatus";
 import { WiFiPage } from "../wifi/WiFiPage";
-import { isProxyPage, useNavigation } from "./navigation";
+import { isDnsPage, isProxyPage, useNavigation } from "./navigation";
 import { PageHeader } from "./PageHeader";
 import { Sidebar } from "./Sidebar";
 
@@ -66,9 +66,9 @@ export default function Overview({ session, onChange }: Props) {
             <SystemPage session={session} onRename={status.rename} onChange={onChange} />
           )}
           {navigation.page === "settings" && <SettingsPage runtimeUser={session.runtimeUser} onChange={onChange} />}
-          {navigation.page === "hosts" && (
+          {isDnsPage(navigation.page) && (
             <Suspense fallback={<Spinner className="mx-auto my-10" />}>
-              <DnsPage onChange={onChange} />
+              <DnsPage page={navigation.page} onChange={onChange} />
             </Suspense>
           )}
         </div>

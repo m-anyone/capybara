@@ -12,12 +12,24 @@ export function isProxyPage(page: string): page is ProxyPage {
   return Object.hasOwn(proxyPages, page);
 }
 
+// 域名规则沿用原来的 hosts 地址, 保留已有书签.
+export const dnsPages = {
+  dns: { title: "DNS 概览", icon: "hosts" },
+  "dns-doh": { title: "加密 DNS", icon: "lock" },
+  hosts: { title: "域名规则", icon: "hosts" },
+} as const;
+
+export type DnsPage = keyof typeof dnsPages;
+export function isDnsPage(page: string): page is DnsPage {
+  return Object.hasOwn(dnsPages, page);
+}
+
 export const pages = {
   status: { title: "状态", icon: "activity" },
   devices: { title: "设备管理", icon: "devices" },
   wifi: { title: "WiFi", icon: "wifi" },
   ...proxyPages,
-  hosts: { title: "DNS", icon: "hosts" },
+  ...dnsPages,
   tasks: { title: "定时任务", icon: "terminal" },
   speed: { title: "测速", icon: "speed" },
   logs: { title: "日志", icon: "logs" },

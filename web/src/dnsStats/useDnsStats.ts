@@ -10,8 +10,8 @@ export function useDnsStats() {
   return useContext(StatsContext)!;
 }
 
-// 两张卡片共享同一时段和快照. 新的选择和写入会取消旧的读取, 控制面板退出后停止轮询.
-export function useDnsReport(onChange: (session: null) => void) {
+// 概览图表和规则命中次数共用同一时段和快照. 切到加密 DNS 时暂停轮询并保留时段.
+export function useDnsReport(onChange: (session: null) => void, active: boolean) {
   const [period, setPeriod] = useState<Period>("24h");
   const [report, setReport] = useState<DnsStats>();
   const [error, setError] = useState("");
@@ -24,7 +24,7 @@ export function useDnsReport(onChange: (session: null) => void) {
 
   useEffect(() => () => saving.current?.abort(), []);
   useEffect(() => {
-    if (busy) return;
+    if (!active || busy) return;
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
       clearTimeout(timer);
@@ -51,7 +51,7 @@ export function useDnsReport(onChange: (session: null) => void) {
       reading.current?.abort();
       document.removeEventListener("visibilitychange", load);
     };
-  }, [period, attempt, onChange, busy]);
+  }, [period, attempt, onChange, busy, active]);
 
   function select(next: Period) {
     if (saving.current || period === next) return;
