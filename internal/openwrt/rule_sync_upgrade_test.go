@@ -18,21 +18,20 @@ func TestRuleSyncIntervals(t *testing.T) {
 	zone := time.FixedZone("UTC+05:45", 345*60)
 	now := time.Date(2026, 12, 31, 11, 47, 0, 0, zone)
 	midnight := time.Date(2027, 1, 1, 0, 0, 0, 0, zone)
-	for cmd, minute := range map[syncCommand]int{rulesCommand: 0, hostsCommand: 3, backupTasksCommand: 7} {
+	for cmd, minute := range map[syncCommand]int{rulesCommand: 0, hostsCommand: 3, feedsCommand: 5, backupTasksCommand: 7} {
+		plan := cmd.defaultPlan()
 		next := midnight.Add(time.Duration(minute) * time.Minute)
 		for _, from := range []time.Time{now, next.Add(-time.Minute)} {
-			if got := cmd.next(from); got != next.Unix() {
+			if got := plan.next(from); got != next.Unix() {
 				t.Fatal("daily preview", cmd, from, got)
 			}
 		}
-		if got := cmd.next(next); got != next.AddDate(0, 0, 1).Unix() {
+		if got := plan.next(next); got != next.AddDate(0, 0, 1).Unix() {
 			t.Fatal("expected next day", cmd, got)
 		}
 	}
-	for _, cmd := range []syncCommand{feedsCommand, updateDNSCommand} {
-		if cmd.next(now) != now.Add(13*time.Minute).Unix() {
-			t.Fatal("expected next hour", cmd)
-		}
+	if updateDNSCommand.defaultPlan().next(now) != now.Add(13*time.Minute).Unix() {
+		t.Fatal("expected next hour for content updates")
 	}
 }
 
