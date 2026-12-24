@@ -140,6 +140,8 @@ CAPYBARA_TEST_ARM64_MIHOMO_GZ="$PWD/build/mihomo-linux-arm64-v1.19.35.gz" go tes
 
 标签 `1.2.3` 对应 `build/capybara-1.2.3-linux-arm64.tar.gz`. 在线更新器按发布标签匹配包名. 压缩包根目录只包含 `capybara`, 属主和组为 `root:root` (UID 和 GID 均为 0), 权限为 `0755`. 构建时会核对这些属性和解包后的程序内容.
 
-[发布脚本](../deploy/release.py)在首次过渡时将同一份压缩包以版本名和旧名 `capybara-linux-arm64.tar.gz` 同时上传. 后续发布检测到已有双包正式版后, 只上传带版本号的压缩包. 使用旧版更新器的设备需在过渡版仍为最新版时在线升级, 错过后可手动安装新版.
+[发布脚本](../deploy/release.py)在构建前分页读取 GitHub Releases, 筛选低于目标版本的正式版, 按三段数字降序去重, 取前 30 个作为直接升级的来源. 草稿和预发布跳过. 名单中仍有 0.0.1 至 0.0.6 时, 同时上传内容相同的旧名附件 `capybara-linux-arm64.tar.gz`, 供这些版本的更新器使用.
+
+工作流通过 `CAPYBARA_UPGRADE_FROM` 将同一份名单编入程序并写入发布说明首行, 例如 `<!-- capybara-upgrade-from:1.0.2,1.0.1 -->`. 编辑发布说明时保留这一行. 检查更新时从这行读取名单, 试运行时用程序内置的名单复核. 发布前核对即将移出名单的版本, 移除仅用于这些旧版本的兼容代码和测试. 仍可由受支持版本保留下来的旧数据格式和配置继续按实际内容迁移.
 
 本地执行 `make build` 时默认使用当前提交上最高的 `x.y.z` 标签, 缺少匹配标签时显示 "开发版", 生成 `build/capybara-linux-arm64.tar.gz`. 执行 `make deploy-dev` 时始终构建并部署开发版, 包括当前提交带有发布标签的情况.

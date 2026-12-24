@@ -208,6 +208,7 @@ HTTP 409 表示受管配置冲突, 412 表示任务, 备份目标或时区已变
 ## 程序与固件更新
 
 - `/api/session/update` 使用 GET 读取本机更新状态. 开发版返回空的 `current` 和 `supported: false`, 三种更新操作均返回 HTTP 422. 正式版通过 POST 按顺序执行 `check`, `download` 和 `restart`. 下载和重启需携带已检查的 `version`, 仅接受高于当前版本的正式版.
+- 目标版本支持从此前最近 30 个正式版升级. 当前版本超出范围时, 检查结果为 `state: "failed"`, `reason: "incompatible"`, `current` 和 `latest` 分别给出本机和目标版本. 缺少有效兼容名单时返回 `reason: "release"`. 下载和重启时重新核对已检查的名单, 过期或不兼容的请求返回 HTTP 409.
 - `check` 和 `download` 的 `target` 取自 `GET /api/session/proxy` 返回的 `programUpdateTarget`, 省略或传空字符串表示直连. HTTP 409 时重新核对版本和出口, 424 时检查 Mihomo 服务和出口, 503 时等待当前任务完成. 代理连接失败时任务返回 `reason: "proxy"`. `restart` 使用已校验的本地程序, 只需提交 `action` 和 `version`.
 - `/api/session/firmware` 使用 GET 读取本机 OpenWrt 版本和任务进度. POST 提交 `action` 和 `expected`, 分别为 `check`, `setup`, `download`, `install` 中的一项及上次读取的 `revision`. HTTP 202 表示已受理, 412 时重新读取并确认, 423 时等待冲突的任务完成.
 - 在支持[保留 ext4 容量](openwrt.md#保留-ext4-根文件系统容量)的设备上, 固件状态的 `rootBytes` 表示当前根文件系统的总字节数, 包括文件系统开销. 分区信息与目标容量由服务端读取并绑定到 `revision`. 下载进度中的 `size` 表示已下载的镜像字节数.

@@ -110,11 +110,16 @@ sha256sum /etc/init.d/capybara
 
 [程序更新](../internal/update)按三段数字比较 GitHub Release 版本. 正式版支持通过 `/usr/bin/capybara` 入口更新 Linux ARM64 程序, 程序属主需与运行用户一致. 可用 `ls -lnL /usr/bin/capybara` 核对实际文件的 UID. UTM 开发版通过 `make deploy-dev` 更新.
 
+每个目标版本只支持从此前最近 30 个正式版直接升级. 例如从 1.0.0 起连续发布到 1.0.31, 1.0.1 可以直接升级到 1.0.31, 1.0.0 需要先安装中间版本. 跳号和跨主版本按实际发布的正式版数量计算.
+
+看到 "版本不兼容" 时, 先备份数据, 再从 [GitHub Releases](https://github.com/mebtte/capybara/releases) 选择当前版本之后 30 个正式版以内的中间版本手动升级. 每次确认新版本启动正常后, 在设置中重新检查更新.
+
 在 "设置" 的 "版本更新" 中点击 "更换出口", 可选择直连或已有的 [Mihomo 订阅或分组](proxy.md). 检查版本和下载更新包都使用保存的出口. 开发版也可预先设置出口. 正式版仅支持下载并安装更高版本, 更新流程如下.
 
-1. 按 [GitHub Release 的大小和 SHA-256 摘要](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)校验压缩包, 提取 `capybara`.
+1. 根据目标版本的兼容名单核对当前版本. 下载后按 [GitHub Release 的大小和 SHA-256 摘要](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)校验压缩包, 提取 `capybara`.
 2. 重新校验程序内容和构建版本, 等待当前请求结束, 保存 SQLite 快照, 再以原有参数启动候选版本.
-3. 新版在一个 SQLite 事务中核对数据库结构和设置, 绑定端口, 核验管理入口并预检防火墙规则. 预检失败时回滚事务并启动原版本. 通过后原子替换 `/opt/capybara/capybara`, 同步安装目录, 更新管理脚本并核验规则, 最后提交事务.
+3. 候选程序执行原程序的 `version` 命令, 用内置兼容名单复核来源版本. 校验失败时恢复原程序. 早期更新器发起的升级可能只显示回退提示, 可通过 `logread -e capybara` 查看原因.
+4. 新版在一个 SQLite 事务中核对数据库结构和设置, 绑定端口, 核验管理入口并预检防火墙规则. 预检失败时回滚事务并启动原版本. 通过后原子替换 `/opt/capybara/capybara`, 同步安装目录, 更新管理脚本并核验规则, 最后提交事务.
 
 写入新版程序前, 服务按解压后的实际大小检查可用空间. SQLite 快照和迁移日志各按当前数据库大小估算, 包含已有的 WAL 文件. 程序与数据库共用分区时合并计算, 分开存储时分别检查. 每个涉及的分区额外留出 4 MiB 供系统运行. 下载完成和确认重启时复查空间, 已写入的程序只计一次.
 
