@@ -30,6 +30,11 @@ func webDAVData(base string) bool {
 }
 
 func checkSyncPending(root string) error {
+	for _, dir := range serviceDirs {
+		if err := layout.CheckService(root, dir); err != nil {
+			return err
+		}
+	}
 	for _, name := range syncJournals {
 		if _, err := os.Lstat(filepath.Join(root, name)); !os.IsNotExist(err) {
 			return os.ErrInvalid
