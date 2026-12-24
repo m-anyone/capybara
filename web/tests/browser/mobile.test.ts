@@ -525,6 +525,7 @@ const pages = {
   "加密 DNS": ".doh-card .chip",
   "域名规则": ".host-actions",
   "定时任务": ".task-page .card",
+  "同步与备份": ".sync-row",
   "测速": ".speed-metrics",
   "日志": ".log-row",
   "系统": ".system-row:nth-child(3)",
@@ -562,7 +563,7 @@ test("短屏编辑表单可滚动到末尾并操作, 关闭后继续浏览", asy
   const page = await phone(t, 740, 320);
   for (const [title, trigger] of [
     ["域名规则", "添加规则"], ["WiFi", "添加 WiFi"], ["WiFi", "客厅 编辑 WiFi"], ["WiFi", "radio0 编辑网卡"],
-    ["系统", "编辑系统时区"], ["设置", "编辑运行端口"],
+    ["同步与备份", "配置 WebDAV"], ["系统", "编辑系统时区"], ["设置", "编辑运行端口"],
   ]) {
     await navigate(page, title);
     await button(page, trigger).tap();

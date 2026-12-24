@@ -19,6 +19,7 @@ import { Sidebar } from "./Sidebar";
 
 const ProxyPage = lazy(() => import("../proxy/ProxyPage").then(m => ({ default: m.ProxyPage })));
 const TasksPage = lazy(() => import("../tasks/TasksPage"));
+const SyncPage = lazy(() => import("../webdav/SyncPage"));
 const DnsPage = lazy(() => import("../dnsStats/DnsPage"));
 
 interface Props {
@@ -53,6 +54,11 @@ export default function Overview({ session, onChange }: Props) {
           {navigation.page === "tasks" && (
             <Suspense fallback={<Spinner className="mx-auto my-10" />}>
               <TasksPage actions={taskActions} onChange={onChange} />
+            </Suspense>
+          )}
+          {navigation.page === "sync" && (
+            <Suspense fallback={<Spinner className="mx-auto my-10" />}>
+              <SyncPage onChange={onChange} />
             </Suspense>
           )}
           {isProxyPage(navigation.page) && (

@@ -31,6 +31,7 @@ export const pages = {
   ...proxyPages,
   ...dnsPages,
   tasks: { title: "定时任务", icon: "terminal" },
+  sync: { title: "同步与备份", icon: "cloud" },
   speed: { title: "测速", icon: "speed" },
   logs: { title: "日志", icon: "logs" },
   system: { title: "系统", icon: "router" },
@@ -45,6 +46,7 @@ const oldTraffic = /^#proxy-traffic(?:\?|$)/;
 function currentPage(): Page {
   if (location.hash === oldPlanHash) return "tasks";
   if (location.hash.startsWith("#proxy?") || oldTraffic.test(location.hash)) return "proxy";
+  if (location.hash.startsWith("#sync?")) return "sync";
   const name = location.hash.slice(1);
   return Object.hasOwn(pages, name) ? name as Page : "status";
 }
@@ -71,8 +73,8 @@ export function useNavigation() {
       }
       setPage(next);
       setDrawer(false);
-      // 带筛选的代理概览由流量卡片在数据载入后定位.
-      if (!location.hash.startsWith("#proxy?")) window.scrollTo({ top: 0 });
+      // 带目标的页面在对应卡片载入后定位.
+      if (!/^#(proxy|sync)\?/.test(location.hash)) window.scrollTo({ top: 0 });
     }
     if (location.hash === oldPlanHash || oldTraffic.test(location.hash)) navigate();
     narrowScreen.addEventListener("change", resize);
@@ -85,7 +87,7 @@ export function useNavigation() {
 
   function select(next: Page) {
     setDrawer(false);
-    if (next === page && !location.hash.startsWith("#proxy?")) window.scrollTo({ top: 0 });
+    if (next === page && !/^#(proxy|sync)\?/.test(location.hash)) window.scrollTo({ top: 0 });
     else location.hash = next;
   }
 
