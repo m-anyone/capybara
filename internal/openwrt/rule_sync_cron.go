@@ -18,11 +18,12 @@ const (
 	hostsCommand       syncCommand = "sync-hosts"
 	feedsCommand       syncCommand = "sync-dns-subscriptions"
 	backupTasksCommand syncCommand = "backup-tasks"
+	outletsCommand     syncCommand = "sync-proxy-outlets"
 	updateDNSCommand   syncCommand = "update-dns"
 )
 
 // 命令入口, 中断恢复和时区重载共用同一组受管计划.
-var syncCommands = [...]syncCommand{rulesCommand, hostsCommand, feedsCommand, backupTasksCommand, updateDNSCommand}
+var syncCommands = [...]syncCommand{rulesCommand, hostsCommand, feedsCommand, backupTasksCommand, outletsCommand, updateDNSCommand}
 
 func IsSyncCommand(name string) bool {
 	return slices.Contains(syncCommands[:], syncCommand(name))
@@ -71,6 +72,15 @@ func (m cronManager) readRuleSync(cmd syncCommand) (cronFile, syncEntry, error) 
 // 独立执行器在同步锁内核对当前任务. 中断或停用后的旧 cron 触发保持现场.
 func (c *Client) RuleSyncEnabled(hosts bool) (bool, error) {
 	return c.syncEnabled(syncCommandFor(hosts))
+}
+
+// 代理订阅和分组共用一份快照和计划, 同步时一起校验成员引用.
+func (c *Client) ProxyOutletSyncEnabled() (bool, error) {
+	return c.syncEnabled(outletsCommand)
+}
+
+func (c *Client) ProxyOutletSyncSchedule(ctx context.Context) (RuleSyncSchedule, error) {
+	return c.syncSchedule(ctx, outletsCommand)
 }
 
 func (c *Client) syncEnabled(cmd syncCommand) (bool, error) {

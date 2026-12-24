@@ -45,6 +45,8 @@ func (cmd syncCommand) defaultPlan() SyncPlan {
 		return SyncPlan{Kind: "daily", Time: "00:05"}
 	case backupTasksCommand:
 		return SyncPlan{Kind: "daily", Time: "00:07"}
+	case outletsCommand:
+		return SyncPlan{Kind: "daily", Time: "00:09"}
 	case updateDNSCommand:
 		return SyncPlan{Kind: "hour", Time: "00:00"}
 	default:

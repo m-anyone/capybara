@@ -28,7 +28,7 @@ var assets embed.FS
 // 发布构建与侧边栏共用同一个版本标签.
 var version string
 
-const usage = "usage: capybara install | capybara uninstall | capybara [-db path] [-listen address] [config [options] | version | record-shutdown | sample-dns | sample-traffic | archive-traffic | sync-rules | sync-hosts | sync-dns-subscriptions | backup-tasks | update-dns | run-task trigger id revision]"
+const usage = "usage: capybara install | capybara uninstall | capybara [-db path] [-listen address] [config [options] | version | record-shutdown | sample-dns | sample-traffic | archive-traffic | sync-rules | sync-proxy-outlets | sync-hosts | sync-dns-subscriptions | backup-tasks | update-dns | run-task trigger id revision]"
 
 func main() {
 	flag.Usage = func() {
