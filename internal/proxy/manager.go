@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -147,8 +148,8 @@ func (m *Manager) Pending() bool {
 }
 
 func (m *Manager) Recover(ctx context.Context) error {
-	if _, err := os.Lstat(m.root); errors.Is(err, os.ErrNotExist) {
-		return nil
+	if present, err := m.hasRoot(); !present || err != nil {
+		return err
 	}
 	release, err := m.lock()
 	if err != nil {
@@ -157,6 +158,11 @@ func (m *Manager) Recover(ctx context.Context) error {
 	defer release()
 	if err := m.recoverLocked(ctx); err != nil {
 		return err
+	}
+	if root, managed := strings.CutSuffix(m.root, Root); managed {
+		if err := migratePlatformAssets(root); err != nil {
+			return err
+		}
 	}
 	return m.migrateRelay(ctx)
 }
