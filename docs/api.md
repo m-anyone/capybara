@@ -97,7 +97,7 @@ SQLite 文件通过 `/etc/capybara/capybara.db` 访问, 安装后实际位于 `/
 | `POST /backup` | 提交 `action` (`enable`, `disable`, `sync`, `schedule`, `repair`) 和 `GET /backup` 的 `revision`. 仅 `schedule` 附带 `plan`. 返回当前状态, 后台上传期间轮询 GET. |
 | `POST /remote` | 提交 `{}`, 返回 `tasks` 数组. 每项为[备份内容](webdav.md#定时任务备份)及 `local` (本机已有该 ID) 和单条远程 `revision`. |
 | `POST /restore` | 提交 `id`, 已核对的远程 `revision` 和本机 `timezone`. 在本机按原 ID 新建任务, 全部计划关闭. 返回 `id`. |
-| `POST /history` | 提交 `id` 获取单个任务最近 100 条记录. 空串返回所有定时任务最近 30 条记录. |
+| `POST /history` | 提交任务 `id` 获取最近 90 天的运行记录, 按运行编号 `id` 降序返回. 可选 `limit` 为 1 到 100, 默认 100. 翻页时传入上页末条记录的编号 `before`, 返回编号更小的记录. 提交 `{"id":""}` 汇总所有任务最近 30 条记录. |
 | `POST /output` | 提交任务 `id` 和运行记录 `runId`, 返回合并输出 `output`. |
 
 任务列表和详情通过 `action` 区分预设. 缺少 `/bin/ubus` 时重启预设带有 `missingAction: true`. 自定义脚本的 `interpreter` 可选 `sh`, `bash` 或 `python3`. 每条计划包含 `kind` (`step`, `hour`, `daily`, `week`, `month` 或 `cron`), 布尔值 `enabled` 和[五字段表达式](openwrt.md#任务和运行计划) `cron`. 仅手动运行可提交空数组.
