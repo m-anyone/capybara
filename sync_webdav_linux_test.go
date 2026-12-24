@@ -119,6 +119,16 @@ func TestWebDAVStandaloneOpenWrt(t *testing.T) {
 			t.Fatal("requires isolated root")
 		}
 		switch task {
+		case "migrate-layout":
+			if err := layout.PrepareData("/", true); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{layout.Proxy, layout.DNS} {
+				if err := layout.PrepareService("/", name); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return
 		case "recover-schedules":
 			if err := openwrt.New().RecoverRuleSyncSchedule(t.Context()); err != nil {
 				t.Fatal(err)
@@ -151,7 +161,7 @@ func TestWebDAVStandaloneOpenWrt(t *testing.T) {
 		t.Fatal("requires OpenWrt root")
 	}
 	root := t.TempDir()
-	for _, dir := range []string{"etc/config", "etc/crontabs", "etc/init.d", "etc/capybara", "tmp/.uci", "var/run", "opt", "bin", "dev"} {
+	for _, dir := range []string{"etc/config", "etc/crontabs", "etc/init.d", layout.DataLink, "tmp/.uci", "var/run", layout.Dir, layout.LegacyProxy, layout.LegacyDNS, "bin", "dev"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -261,8 +271,9 @@ func TestWebDAVStandaloneOpenWrt(t *testing.T) {
 		}
 		return string(data)
 	}
-	// 重复启动后仅重载一次, 后续各独立命令直接读取迁移后的计划.
+	// 在隔离根目录中迁移已保存的凭据和服务目录. 此后只启动各独立命令.
 	for range 2 {
+		launch("migrate-layout")
 		launch("recover-schedules")
 	}
 	if read(openwrt.RootCrontabPath) != "0 0 * * * "+rules+"3 0 * * * "+hosts+backupLine+outletsLine || read("/tmp/cron-events") != "reload\n" {
@@ -286,7 +297,7 @@ func TestWebDAVStandaloneOpenWrt(t *testing.T) {
 				LastAt int64
 				Error  string
 			}
-			if err := json.Unmarshal([]byte(read(filepath.Join(layout.DataLink, name))), &status); err != nil || status.LastAt == 0 || status.Error != "" {
+			if err := json.Unmarshal([]byte(read(filepath.Join(layout.Data, name))), &status); err != nil || status.LastAt == 0 || status.Error != "" {
 				t.Fatal(status, err)
 			}
 		}
@@ -302,7 +313,7 @@ func TestWebDAVStandaloneOpenWrt(t *testing.T) {
 		t.Fatal("unexpected task backup", backup)
 	}
 	launch("delete-backup-task")
-	queue := filepath.Join(root, layout.DataLink, "webdav-task-deletions.json")
+	queue := filepath.Join(root, layout.Data, "webdav-task-deletions.json")
 	if info, err := os.Stat(queue); err != nil || info.Mode() != 0600 {
 		t.Fatal("missing private deletion queue", err)
 	}
@@ -371,7 +382,7 @@ func checkStandaloneOutletDeletion(t *testing.T, put func(string, []byte, os.Fil
 		if err != nil {
 			t.Fatal(err)
 		}
-		put("/opt/capybara-doh/config.json", data, 0600)
+		put(layout.DoH+"/config.json", data, 0600)
 		if target != "" {
 			launch("check-outlet-in-use")
 			if read(proxy.Root+"/config.json") != config {
