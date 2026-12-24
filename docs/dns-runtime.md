@@ -33,7 +33,7 @@ OpenWrt cron 每分钟读取最近的计数, 暂存于 `/var/run/capybara-dns-st
 
 ## 服务启停与重载
 
-系统使用单个监听 53 端口的 dnsmasq 实例. `/etc/init.d/capybara-dns` 在开机时由 procd 启动, 从 `/opt/capybara-dns/rules` 加载已校验的本地规则及订阅缓存. 面板停运后, 解析和已发布规则继续生效. 服务热加载时保留上一份有效规则, 代理和面板通过 `/var/run/capybara-dns/lookup.sock` 共用规则表.
+系统使用单个监听 53 端口的 dnsmasq 实例. `/etc/init.d/capybara-dns` 在开机时由 procd 启动, 从 `/opt/capybara/dns/rules` 加载已校验的本地规则及订阅缓存. 面板停运后, 解析和已发布规则继续生效. 服务热加载时保留上一份有效规则, 代理和面板通过 `/var/run/capybara-dns/lookup.sock` 共用规则表.
 
 独立的 `inet capybara_dns` 表在 fw4 检查之后将查询交给 TCP/UDP 19058, 在回包进入连接跟踪前恢复源端口 53. 上行接口和有默认路由的设备从接入名单排除. 接口及配置事件触发重载, 每 10 秒补查网络和本地例外. 进程异常退出后由 procd 重新启动. 若服务持续无法续期, 接入名单在上次成功刷新 25 秒后过期, 直连查询自动恢复到 dnsmasq. 停用最后一条需要独立服务的规则或订阅后, 系统清理专用表并关闭开机自启.
 

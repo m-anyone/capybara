@@ -57,10 +57,10 @@
 
 支持单个在 53 端口提供服务的 dnsmasq 实例. 首次安装按需从 OpenWrt 软件源安装 `https-dns-proxy`, `ucode-mod-socket` 和 `ca-bundle`. 遇到第三方 DNS 接管、已有上游文件、多实例或未应用的 DHCP 修改时, 请先核对现有配置. 使用 procd 独立运行 `capybara-doh`, 卡皮巴拉停运后照常检查与切换.
 
-- `/opt/capybara-doh/config.json` 保存服务商、策略和启用前的上游. `/etc/config/dhcp` 只调整目标实例的默认上游和选择策略. 原有分域规则随当前配置保留.
-- `/etc/init.d/capybara-doh` 在 dnsmasq 前准备上游文件, 直连服务商按列表序号使用从 `127.0.0.1:19553` 开始的回环端口. 代理服务商按序号使用 `127.0.1.1:19053` 到 `127.0.1.8:19053`, 由独立的代理 DNS 转发器经 Mihomo 认证入口 `127.0.0.1:19057` 发起 HTTPS 请求. `/opt/capybara-doh/monitor.uc` 独立维护 `/var/run/capybara-doh/servers` 和 `health.json`. 上游变更时发送 SIGHUP, dnsmasq 重新读取上游并清空缓存.
+- `/opt/capybara/doh/config.json` 保存服务商、策略和启用前的上游. `/etc/config/dhcp` 只调整目标实例的默认上游和选择策略. 原有分域规则随当前配置保留.
+- `/etc/init.d/capybara-doh` 在 dnsmasq 前准备上游文件, 直连服务商按列表序号使用从 `127.0.0.1:19553` 开始的回环端口. 代理服务商按序号使用 `127.0.1.1:19053` 到 `127.0.1.8:19053`, 由独立的代理 DNS 转发器经 Mihomo 认证入口 `127.0.0.1:19057` 发起 HTTPS 请求. `/opt/capybara/doh/monitor.uc` 独立维护 `/var/run/capybara-doh/servers` 和 `health.json`. 上游变更时发送 SIGHUP, dnsmasq 重新读取上游并清空缓存.
 - `/lib/upgrade/keep.d/capybara-doh` 登记配置、开机链接和脚本. 自定义地址可能包含个人标识, 请妥善保管备份.
-- 配置变更前写入 `/opt/capybara-doh/transaction.json`. 程序启动时核对现场, 未完成的切换回滚到原配置, 已确认的切换继续清理. 遇到外部修改时保留现场, 可在 "设置" 的 "系统恢复" 中查看并重试. 另见 [HTTP 接口](api.md#加密-dns).
+- 配置变更前写入 `/opt/capybara/doh/transaction.json`. 程序启动时核对现场, 未完成的切换回滚到原配置, 已确认的切换继续清理. 遇到外部修改时保留现场, 可在 "设置" 的 "系统恢复" 中查看并重试. 另见 [HTTP 接口](api.md#加密-dns).
 
 ## 隔离测试
 

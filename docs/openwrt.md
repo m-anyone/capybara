@@ -7,17 +7,25 @@
 | 实际位置 | 用途 | OpenWrt 入口 |
 | --- | --- | --- |
 | `/opt/capybara/capybara` | 主程序 | `/usr/bin/capybara` |
-| `/opt/capybara/init.d/capybara` | procd 服务脚本 | `/etc/init.d/capybara` |
+| `/opt/capybara/init.d/` | 面板, 代理, 域名规则和 DoH 的 procd 服务脚本 | `/etc/init.d/capybara` 及各服务对应的入口 |
 | `/opt/capybara/data/` | SQLite 数据库, 任务脚本, WiFi 恢复记录和更新快照 | `/etc/capybara` |
-| `/opt/capybara/hooks/` | 管理入口和设备限速的独立脚本, nftables 规则和备份清单 | `/etc/hotplug.d/iface/`, `/etc/capybara-*.nft` 和 `/lib/upgrade/keep.d/` 中的对应文件 |
+| `/opt/capybara/hooks/` | 管理入口, 设备限速, WiFi 统计和代理的独立脚本, nftables 规则和备份清单 | `/etc/hotplug.d/`, `/etc/capybara-*.nft` 和 `/lib/upgrade/keep.d/` 中的对应文件 |
+| `/opt/capybara/proxy/` | Mihomo, DNS 转发器, 代理配置和缓存 | `/etc/init.d/capybara-proxy` |
+| `/opt/capybara/dns/` | 域名规则, 订阅缓存, 转发器和增强统计开关 | `/etc/init.d/capybara-dns` |
+| `/opt/capybara/doh/` | 加密 DNS 配置, 原始上游和监控脚本 | `/etc/init.d/capybara-doh` |
 
 [安装目录迁移](../internal/layout)在启动检查, 数据库提交和更新文件清理完成后执行. 迁移沿用当前进程, 保留开机自启状态, 配置, 会话和历史记录. `/opt` 需要在开机时可用, 旧文件与目标目录需位于支持原子交换的同一文件系统. 迁移中断后从已完成的步骤继续, 遇到自定义启动脚本或路径冲突时保留现场.
+
+升级时, 已存在的 `/opt/capybara-proxy`, `/opt/capybara-dns` 和 `/opt/capybara-doh` 分别迁至上表的对应目录. 旧路径保留为兼容链接, 让正在运行的服务和旧版转发器继续使用同一份配置. 新装按需创建各服务目录. 代理的接口和 DHCP 热插拔脚本分别存放在 `hooks/iface/` 和 `hooks/dhcp/`.
+
+迁移使用路由器本机文件, 离线也能完成. [WebDAV](webdav.md) 同步指定的规则和订阅, 备份定时任务. 设备策略, DoH 上游和本地历史随系统配置备份保留. 固件升级会核对服务入口, 脚本实体和独立程序, 恢复后的 DoH 可在面板启动前准备上游.
 
 在 "设置" 的 "系统恢复" 中查看迁移暂停的原因和路径. 若旧版仅提示核对安装文件, 可通过 SSH 读取入口和启动脚本摘要.
 
 ```sh
 ls -ldn /usr/bin/capybara /etc/init.d/capybara /etc/capybara /etc/rc.d/*capybara
-ls -ldn /opt /opt/capybara /opt/capybara/*
+ls -ldn /opt /opt/capybara /opt/capybara/* /opt/capybara-*
+ls -ldn /etc/init.d/capybara-* /opt/capybara/init.d/*
 sha256sum /etc/init.d/capybara
 ```
 
@@ -31,17 +39,17 @@ sha256sum /etc/init.d/capybara
 
 0.0.6 遇到表中的 477 字节脚本时会暂停迁移. 保留现有安装, 在线更新到包含此兼容修复的版本后, 卡皮巴拉会在启动时重新核对并继续迁移.
 
-若脚本有自定义内容, 请先备份并核对差异. 若 `/etc/capybara` 和 `/opt/capybara/data` 同时为实际目录, 请分别备份并确认正在使用的数据库. 处理冲突后点击 "重新检查", 卡皮巴拉会重新读取文件, 校验通过后继续迁移. 迁移完成时该任务从列表中移除.
+若脚本有自定义内容, 请先备份并核对差异. 若 `/etc/capybara` 和 `/opt/capybara/data` 同时为实际目录, 请分别备份并确认正在使用的数据库. 若某个独立服务的新旧路径同时为实际目录, 请分别备份并核对该服务的配置和恢复记录, 保留要继续使用的一份. 处理冲突后点击 "重新检查", 卡皮巴拉会重新读取文件, 校验通过后继续迁移. 迁移完成时该任务从列表中移除.
 
 卸载服务时移除受管的 procd 脚本和开关机链接, 保留程序, 数据和独立脚本. OpenWrt 继续管理 UCI 配置, cron 任务, 系统日志和 `/var/run` 中的临时文件. 系统固件升级的备份清单会同时保留独立网络脚本的入口和对应内容.
 
-[设备代理](proxy.md)单独部署在 `/opt/capybara-proxy`. `/etc/init.d/capybara-proxy` 通过 procd 管理 Mihomo, 独立 DNS 转发程序 `dnsrelay-<摘要>` 和监控进程. fw4 的 `capybara_proxy` include 和接口, DHCP 热插拔脚本负责重载. `config.json` 和 `template.json` 保存设置和内核模板, `data/` 保存订阅与规则缓存. `/var/run/capybara-proxy/` 中的 `config.json` 和 `dns.json` 包含当前设备地址, 出口映射和控制口令. `/lib/upgrade/keep.d/capybara-proxy` 登记升级保留项. 这些配置和备份含有私密信息, 应限制读取权限.
+[设备代理](proxy.md)单独部署在 `/opt/capybara/proxy`. `/etc/init.d/capybara-proxy` 通过 procd 管理 Mihomo, 独立 DNS 转发程序 `dnsrelay-<摘要>` 和监控进程. fw4 的 `capybara_proxy` include 和接口, DHCP 热插拔脚本负责重载. `config.json` 和 `template.json` 保存设置和内核模板, `data/` 保存订阅与规则缓存. `/var/run/capybara-proxy/` 中的 `config.json` 和 `dns.json` 包含当前设备地址, 出口映射和控制口令. `/lib/upgrade/keep.d/capybara-proxy` 登记升级保留项. 这些配置和备份含有私密信息, 应限制读取权限.
 
 [WebDAV 双向同步](webdav.md)由 cron 按各自的周期检查分流规则, 代理订阅与分组, 自定义域名规则和自定义域名订阅. 在 "同步与备份" 中可设置每小时, 每天或每周执行, 默认每天. 连接信息和同步快照随固件配置备份保留.
 
-[域名规则](dns-runtime.md)在 `/opt/capybara-dns` 中保存 `config.json`, 已发布的 `rules` 和按内容摘要命名的订阅文件. 启用定时更新后, cron 每小时调用 `/usr/bin/capybara update-dns`. 跨 UCI, 服务和计划的变更先保存 `transaction.json`, 提交后清理. 重启时恢复未完成的切换, 管理员修改过的冲突现场保留供核对.
+[域名规则](dns-runtime.md)在 `/opt/capybara/dns` 中保存 `config.json`, 已发布的 `rules` 和按内容摘要命名的订阅文件. 启用定时更新后, cron 每小时调用 `/usr/bin/capybara update-dns`. 跨 UCI, 服务和计划的变更先保存 `transaction.json`, 提交后清理. 重启时恢复未完成的切换, 管理员修改过的冲突现场保留供核对.
 
-[DNS 统计](dns-runtime.md#dns-统计)复用采样计划的安装和恢复流程. 检测到规则服务套接字, DoH 健康快照或待归档数据时, cron 每分钟调用 `/usr/bin/capybara -db '<数据库路径>' sample-dns`. Web 服务停止后采样仍由 crond 调用. `/opt/capybara-dns/enhanced` 保存增强统计开关和版本, 随固件配置备份保留.
+[DNS 统计](dns-runtime.md#dns-统计)复用采样计划的安装和恢复流程. 检测到规则服务套接字, DoH 健康快照或待归档数据时, cron 每分钟调用 `/usr/bin/capybara -db '<数据库路径>' sample-dns`. Web 服务停止后采样仍由 crond 调用. `/opt/capybara/dns/enhanced` 保存增强统计开关和版本, 随固件配置备份保留.
 
 ## 启动检查与恢复调度
 
@@ -51,7 +59,7 @@ sha256sum /etc/init.d/capybara
 
 手动重试通过 [恢复接口](api.md#服务设置与恢复)提交任务 ID 和版本, 与自动重试共用恢复逻辑. WiFi 恢复和限速脚本见[网络配置与流量统计](network.md).
 
-代理变更前写入 `/opt/capybara-proxy/transaction.json`, 启动或重载后确认控制器版本和网络配置. 中断后按阶段恢复原配置或继续清理旧文件. 设置页的恢复任务 ID 为 `proxy`.
+代理变更前写入 `/opt/capybara/proxy/transaction.json`, 启动或重载后确认控制器版本和网络配置. 中断后按阶段恢复原配置或继续清理旧文件. 设置页的恢复任务 ID 为 `proxy`.
 
 ## 系统参数
 
