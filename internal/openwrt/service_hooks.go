@@ -8,7 +8,7 @@ import (
 	"capybara/internal/layout"
 )
 
-const hookDir = layout.Dir + "/hooks"
+const hookDir = layout.Hooks
 
 type serviceHook struct {
 	name, entry, target string
